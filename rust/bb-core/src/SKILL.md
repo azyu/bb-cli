@@ -15,6 +15,7 @@ metadata:
 bb <command> <subcommand> [flags]
 bb api [flags] <endpoint>
 bb completion <shell>
+bb skill
 bb version
 ```
 

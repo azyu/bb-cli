@@ -13,9 +13,13 @@
 - Pull request remove request changes: `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/request-changes`
 - Pull request decline: `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/decline`
 - Pull request comment create: `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments`
+- Pull request comment get: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`
 - Pull request comment update: `PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`
+- Pull request comment resolve: `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}/resolve`
+- Pull request comment reopen: `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}/resolve`
 - Pull request comments list: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments`
 - Pull request diff: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diff`
+- Pull request diffstat: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diffstat`
 - Pull request statuses: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/statuses`
 - Pull request activity: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/activity`
 - Pipelines list: `GET /repositories/{workspace}/{repo_slug}/pipelines`
@@ -23,12 +27,15 @@
 - Pipeline steps: `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps`
 - Pipeline log: `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps/{step_uuid}/log`
 - Pipeline run: `POST /repositories/{workspace}/{repo_slug}/pipelines`
-- Issues list: `GET /repositories/{workspace}/{repo_slug}/issues`
-- Issue create: `POST /repositories/{workspace}/{repo_slug}/issues`
-- Issue update: `PUT /repositories/{workspace}/{repo_slug}/issues/{id}`
+- Pipeline stop: `POST /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/stopPipeline`
+- Commit reports list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
+- Commit report get/put/delete: `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`
+- Commit statuses list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses`
+- Commit status create: `POST /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses/build`
+- Commit status get/update: `GET|PUT /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses/build/{key}`
 
 Notes:
 - Observed behavior (not an officially documented contract): `Pipeline get` also accepts a build number in place of `{uuid}`, and `Pipelines list` ignores `q=build_number=<n>` (it returns the whole collection). Resolve build selectors with `GET /repositories/{workspace}/{repo_slug}/pipelines/{build_number}`; a missing build returns 404 with detail `Pipeline with build number '<n>' not found in repository ...`, which is what confirms the segment is read as a build number.
-- Wiki commands are intentionally excluded from this map because this project handles wiki operations through the wiki Git repository, not Bitbucket Cloud REST endpoints.
+- Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (`.../issues` returns `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 
 Use `bb api` for coverage gaps before adding a dedicated wrapper command.

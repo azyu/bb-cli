@@ -68,7 +68,7 @@ enum Commands {
         #[command(subcommand)]
         command: Option<pipeline::PipelineCommands>,
     },
-    /// Work with commits (Code Insights reports)
+    /// Work with commits (Code Insights reports and build statuses)
     Commit {
         #[command(subcommand)]
         command: Option<commit::CommitCommands>,
@@ -83,7 +83,7 @@ enum Commands {
 
 #[derive(Debug, clap::Args)]
 struct CompletionArgs {
-    /// Shell name supported by clap_complete
+    /// Target shell (bash, zsh, fish, or powershell)
     pub shell: Option<String>,
 }
 
