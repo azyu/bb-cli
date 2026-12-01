@@ -16,7 +16,7 @@ Use this skill when changing CLI UX shape, including:
 
 ## Command Contract Rules
 
-- Keep top-level command groups aligned with the current command surface: `auth`, `repo`, `pr`, `pipeline`, `issue`, `wiki`, `api`, `completion`, `version`.
+- Keep top-level command groups aligned with the current command surface: `auth`, `repo`, `pr`, `pipeline`, `commit`, `api`, `completion`, `version`, `skill`.
 - Use explicit flags for non-deterministic context (`--workspace`, `--repo`).
 - Keep human output concise and provide JSON mode for automation.
 - Avoid introducing flags/options not required by the current task.
@@ -33,5 +33,5 @@ Use this skill when changing CLI UX shape, including:
 
 - Contract template: `references/command-contract-template.md`
 - Active command contracts: `docs/command-contracts.md`
-- Shared implementation rules: `docs/SPEC.md`
+- Shared implementation rules: `docs/spec.md`
 - Project baseline: `docs/references.md`

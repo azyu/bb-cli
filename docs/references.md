@@ -125,7 +125,10 @@ Operational UX:
 - `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/request-changes`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/decline`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments`
+- `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`
 - `PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`
+- `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}/resolve`
+- `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}/resolve`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diff`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diffstat`
@@ -146,7 +149,7 @@ Operational UX:
 - `GET|PUT /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses/build/{key}`
   - The published OpenAPI lists `read:repository:bitbucket` for all four commit status operations, including `POST` and `PUT`.
 
-Command naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-changes`, `remove-request-changes`, `stop`). GitHub CLI aliases accepted: `view`→`get`, `edit`→`update`, `close`→`decline`, `checks`→`statuses`, `cancel`→`stop`.
+Command naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-changes`, `remove-request-changes`, `comment-resolve`/`comment-reopen`, `stop`). GitHub CLI aliases accepted: `view`→`get`, `edit`→`update`, `close`→`decline`, `checks`→`statuses`, `cancel`→`stop`.
 
 ## 6) Risks and Boundaries
 - Bitbucket Cloud and Bitbucket Data Center APIs differ significantly.
@@ -185,8 +188,8 @@ Rust migration decisions:
 - Toolchain target: Rust
 - Workspace shape: `bb-cli` + `bb-core`
 - Public binary name remains `bb`
-- Phase 1 established the MVP command set, and current follow-up work expands only the PR area:
-  - `bb auth login|status|logout`
+- Implemented command surface:
+  - `bb auth login|status|list|switch|logout`
   - `bb api`
   - `bb repo list`
   - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|activity`
@@ -194,6 +197,7 @@ Rust migration decisions:
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`
   - `bb completion`
   - `bb version`
+  - `bb skill`
 - PR command naming follows Bitbucket API titles. GitHub CLI aliases accepted (see §5 naming rule).
 - `bb pr checkout` remains out of scope because it requires local Git workflow design beyond a direct REST wrapper.
 - Go config/runtime compatibility is intentionally dropped for the Rust rewrite.

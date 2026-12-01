@@ -341,7 +341,6 @@ pub(super) struct PrDiffArgs {
     /// Print changed file paths instead of the raw diff
     #[arg(long)]
     pub(super) name_only: bool,
-    /// Authentication profile name
     /// Output format
     #[arg(long, default_value = "text")]
     pub(super) output: String,
@@ -366,7 +365,6 @@ pub(super) struct PrDiffstatArgs {
     /// Fetch all pages instead of the first page only
     #[arg(long)]
     pub(super) all: bool,
-    /// Authentication profile name
     /// Bitbucket Cloud API filter expression
     #[arg(long)]
     pub(super) q: Option<String>,
