@@ -118,6 +118,9 @@ pub(super) struct PipelineRunArgs {
     pub(super) repo: Option<String>,
     #[arg(long)]
     pub(super) branch: Option<String>,
+    /// Run the custom pipeline with this name from bitbucket-pipelines.yml
+    #[arg(long, value_name = "PATTERN")]
+    pub(super) custom: Option<String>,
     #[arg(long, default_value = "text")]
     pub(super) output: String,
 }
@@ -190,6 +193,7 @@ pub(super) fn map_request(command: Option<PipelineCommands>, profile: Option<Str
             workspace: args.workspace,
             repo: args.repo,
             branch: args.branch,
+            custom: args.custom,
             profile,
             output: args.output,
         }),

@@ -224,14 +224,31 @@ fn handle_pipeline_run<O: Write>(
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let branch = required_string("--branch is required", request.branch.as_deref())?;
+    let custom = request
+        .custom
+        .as_deref()
+        .map(|pattern| {
+            // Trim only to reject blanks: a quoted YAML key may carry spaces.
+            if pattern.trim().is_empty() {
+                Err(CliError::InvalidInput(
+                    "--custom must not be empty".to_string(),
+                ))
+            } else {
+                Ok(pattern)
+            }
+        })
+        .transpose()?;
     let client = client_from_profile(request.profile.as_deref())?;
-    let body = json!({
+    let mut body = json!({
         "target": {
             "type": "pipeline_ref_target",
             "ref_type": "branch",
             "ref_name": branch,
         }
     });
+    if let Some(pattern) = custom {
+        body["target"]["selector"] = json!({ "type": "custom", "pattern": pattern });
+    }
     let value = client.request_value(
         Method::POST,
         &format!("/repositories/{workspace}/{repo}/pipelines"),
