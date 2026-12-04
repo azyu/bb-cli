@@ -364,6 +364,7 @@ pub struct PipelineRunRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
     pub branch: Option<String>,
+    pub custom: Option<String>,
     pub profile: Option<String>,
     pub output: String,
 }

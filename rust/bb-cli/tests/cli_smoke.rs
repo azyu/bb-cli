@@ -3004,6 +3004,156 @@ fn root_help_and_completions_omit_removed_issue_and_wiki_groups() {
 }
 
 #[test]
+fn pipeline_run_custom_sends_custom_selector() {
+    let server = MockServer::start();
+    let run = server.mock(|when, then| {
+        when.method(POST)
+            .path("/2.0/repositories/acme/widgets/pipelines")
+            .json_body(json!({
+                "target": {
+                    "type": "pipeline_ref_target",
+                    "ref_type": "branch",
+                    "ref_name": "main",
+                    "selector": {"type": "custom", "pattern": "renovate"}
+                }
+            }));
+        then.status(201).json_body(json!({
+            "uuid": "{pipe-1}",
+            "build_number": 1,
+            "state": {"name": "PENDING"}
+        }));
+    });
+    let (_temp, config_path) = report_config(&server);
+
+    let output = bb_command()
+        .args([
+            "pipeline",
+            "run",
+            "-R",
+            "acme/widgets",
+            "--branch",
+            "main",
+            "--custom",
+            "renovate",
+            "--output",
+            "json",
+        ])
+        .env("BB_CONFIG_PATH", &config_path)
+        .output()
+        .expect("command should run");
+
+    assert!(output.status.success(), "{output:?}");
+    run.assert();
+}
+
+#[test]
+fn pipeline_run_custom_sends_pattern_untrimmed() {
+    let server = MockServer::start();
+    let run = server.mock(|when, then| {
+        when.method(POST)
+            .path("/2.0/repositories/acme/widgets/pipelines")
+            .json_body(json!({
+                "target": {
+                    "type": "pipeline_ref_target",
+                    "ref_type": "branch",
+                    "ref_name": "main",
+                    "selector": {"type": "custom", "pattern": "deploy "}
+                }
+            }));
+        then.status(201)
+            .json_body(json!({"uuid": "{pipe-1}", "build_number": 1}));
+    });
+    let (_temp, config_path) = report_config(&server);
+
+    let output = bb_command()
+        .args([
+            "pipeline",
+            "run",
+            "-R",
+            "acme/widgets",
+            "--branch",
+            "main",
+            "--custom",
+            "deploy ",
+            "--output",
+            "json",
+        ])
+        .env("BB_CONFIG_PATH", &config_path)
+        .output()
+        .expect("command should run");
+
+    assert!(output.status.success(), "{output:?}");
+    run.assert();
+}
+
+#[test]
+fn pipeline_run_without_custom_sends_no_selector() {
+    let server = MockServer::start();
+    let run = server.mock(|when, then| {
+        when.method(POST)
+            .path("/2.0/repositories/acme/widgets/pipelines")
+            .json_body(json!({
+                "target": {
+                    "type": "pipeline_ref_target",
+                    "ref_type": "branch",
+                    "ref_name": "main"
+                }
+            }));
+        then.status(201)
+            .json_body(json!({"uuid": "{pipe-1}", "build_number": 1}));
+    });
+    let (_temp, config_path) = report_config(&server);
+
+    let output = bb_command()
+        .args([
+            "pipeline",
+            "run",
+            "-R",
+            "acme/widgets",
+            "--branch",
+            "main",
+            "--output",
+            "json",
+        ])
+        .env("BB_CONFIG_PATH", &config_path)
+        .output()
+        .expect("command should run");
+
+    assert!(output.status.success(), "{output:?}");
+    run.assert();
+}
+
+#[test]
+fn pipeline_run_blank_custom_fails_before_request() {
+    let server = MockServer::start();
+    let run = server.mock(|when, then| {
+        when.method(POST);
+        then.status(201);
+    });
+    let (_temp, config_path) = report_config(&server);
+
+    let output = bb_command()
+        .args([
+            "pipeline",
+            "run",
+            "-R",
+            "acme/widgets",
+            "--branch",
+            "main",
+            "--custom",
+            " ",
+        ])
+        .env("BB_CONFIG_PATH", &config_path)
+        .output()
+        .expect("command should run");
+
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).expect("stderr should be utf-8");
+    assert!(stderr.contains("--custom"), "{stderr}");
+    run.assert_hits(0);
+}
+
+#[test]
 fn pipeline_stop_uuid_text_posts_stop_pipeline() {
     let server = MockServer::start();
     let stop = server.mock(|when, then| {

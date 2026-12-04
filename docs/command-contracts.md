@@ -576,17 +576,19 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Unsupported output -> non-zero exit
 
 ### `bb pipeline run`
-- Purpose: Trigger a pipeline by branch reference.
+- Purpose: Trigger a pipeline by branch reference (`POST .../pipelines` with a `pipeline_ref_target`).
 - Required flags:
   - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
   - `--branch`
 - Optional flags:
+  - `--custom <PATTERN>`: run the custom pipeline `PATTERN` (`pipelines: custom:` in `bitbucket-pipelines.yml`) on the branch by adding `selector: {type: "custom", pattern: PATTERN}` to the target. Without it the request has no `selector` and Bitbucket picks the pipeline for the branch.
   - `--output` (`text` default, `json`)
 - Output:
   - `text`: triggered pipeline summary (`UUID`, state, ref)
   - `json`: triggered pipeline object
 - Failure behavior:
   - Missing required flags -> non-zero exit
+  - Blank `--custom` value -> non-zero exit before any API request
   - Unsupported output -> non-zero exit
 
 ### `bb pipeline stop`
