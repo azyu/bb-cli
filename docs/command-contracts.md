@@ -198,9 +198,11 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - `--close-branch` (delete source branch after merge)
   - `--output` (`text` default, `json`)
 - Output:
-  - `text`: merged PR summary and URL when provided by API
-  - `json`: merged pull request object
+  - HTTP 200 exits 0 only for the requested PR with `state: "MERGED"`. Text shows the merged PR summary and URL when available. JSON returns the merged pull request object.
+  - HTTP 202 exits 0 for acceptance only. Text shows `Merge pending for PR #<id>` and `Status: <url>` when available. JSON returns `{"id":42,"state":"PENDING","status_url":"/tasks/123"}` with the requested PR number and the `Location` header, or `null` for a missing link. The response body may be empty.
+  - The CLI neither polls nor resubmits the merge. Check the status before acting on completion.
 - Failure behavior:
+  - An unconfirmed 200 or a status other than 200 or 202 (including 409) exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -271,10 +273,11 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - pull request ID via positional `<id>` or `--id`
 - Optional flags:
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 204 only, exit 0):
   - `text`: approval removal confirmation
   - `json`: synthetic success envelope (`id`, `action`, `ok`)
 - Failure behavior:
+  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -303,10 +306,11 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - pull request ID via positional `<id>` or `--id`
 - Optional flags:
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 204 only, exit 0):
   - `text`: change-request removal confirmation
   - `json`: synthetic success envelope (`id`, `action`, `ok`)
 - Failure behavior:
+  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -393,10 +397,11 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 - Required flags: same as `bb pr comment-resolve`.
 - Optional flags:
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 204 only, exit 0):
   - `text`: `Reopened comment #<comment_id> on PR #<id>`
   - `json`: synthetic envelope `{"id": <pr_id>, "comment_id": <comment_id>, "action": "Reopened comment", "ok": true}` because the API returns 204 with no body
 - Failure behavior:
+  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Same input validation as `bb pr comment-resolve`
   - API 403 (reply comment), 404 (unknown or not resolved comment) -> non-zero exit with the API error
 
@@ -660,12 +665,13 @@ Shared flags for every `bb commit report` subcommand:
 - Purpose: Delete a report.
 - Optional flags:
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 204 only, exit 0):
   - `text`: `Deleted report <id> on commit <sha>`
   - `json`: synthetic object `{"commit", "id", "action": "deleted", "ok": true}`
 - Failure behavior:
+  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing `--commit` or `--id`, or an invalid value -> non-zero exit
-  - API error -> non-zero exit with status/body summary
+  - API error -> non-zero exit with HTTP status
 
 Shared flags for every `bb commit status` subcommand:
 - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url` (or `-R WORKSPACE/REPO`)

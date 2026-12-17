@@ -25,6 +25,11 @@ pub enum ApiResponse {
     Raw,
 }
 
+pub(crate) enum MergeResponse {
+    Completed(Value),
+    Pending(Option<String>),
+}
+
 pub struct Client {
     base_url: String,
     token: String,
@@ -189,17 +194,44 @@ impl Client {
         let response = self.send_request(method, path, query, None)?;
         let status = response.status();
         if status != reqwest::StatusCode::NO_CONTENT {
-            let body = response.text().unwrap_or_default();
             return Err(CliError::Api {
                 status: status.as_u16(),
-                body: if body.trim().is_empty() {
-                    format!("expected 204 No Content, got {}", status.as_u16())
-                } else {
-                    body
-                },
+                body: "expected 204 No Content".to_string(),
             });
         }
         Ok(())
+    }
+
+    pub(crate) fn merge_pull_request(
+        &self,
+        path: &str,
+        body: Value,
+    ) -> Result<MergeResponse, CliError> {
+        let response = self.send_request(Method::POST, path, &[], Some(body))?;
+        match response.status() {
+            reqwest::StatusCode::OK => {
+                response
+                    .json()
+                    .map(MergeResponse::Completed)
+                    .map_err(|_| CliError::Api {
+                        status: 200,
+                        body: "expected a merged pull request".into(),
+                    })
+            }
+            reqwest::StatusCode::ACCEPTED => {
+                let location = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|value| value.to_str().ok())
+                    .filter(|url| !url.trim().is_empty())
+                    .map(str::to_owned);
+                Ok(MergeResponse::Pending(location))
+            }
+            status => Err(CliError::Api {
+                status: status.as_u16(),
+                body: "expected 200 OK or 202 Accepted".to_string(),
+            }),
+        }
     }
 
     pub fn request_json<T: DeserializeOwned>(

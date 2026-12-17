@@ -91,7 +91,7 @@ fn handle_commit_report<R: Read, O: Write>(
         (CommitReportAction::Delete, Some(id)) => {
             let output = parse_write_output(&request.output)?;
             let client = client_from_profile(request.profile.as_deref())?;
-            client.request_text(Method::DELETE, &format!("{base}/{id}"), &[])?;
+            client.request_no_content(Method::DELETE, &format!("{base}/{id}"), &[])?;
             match output {
                 WriteOutput::Text => writeln!(stdout, "Deleted report {id} on commit {commit}")
                     .map_err(CliError::from),

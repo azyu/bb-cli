@@ -3,7 +3,7 @@ use std::io::Write;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::client::Client;
+use crate::client::{Client, MergeResponse};
 use crate::context;
 use crate::error::CliError;
 use crate::render::{self, PrTableRow};
@@ -284,12 +284,40 @@ fn handle_pr_merge<O: Write>(request: &PrMergeRequest, stdout: &mut O) -> Result
         body["close_source_branch"] = Value::Bool(true);
     }
 
-    let value = client.request_value(
-        Method::POST,
+    let pr_number = id.parse::<u64>().expect("validated PR id");
+    let value = match client.merge_pull_request(
         &format!("/repositories/{workspace}/{repo}/pullrequests/{id}/merge"),
-        &[],
-        Some(body),
-    )?;
+        body,
+    )? {
+        MergeResponse::Completed(value) => {
+            if value["id"].as_u64() != Some(pr_number) || value["state"] != "MERGED" {
+                return Err(CliError::Api {
+                    status: 200,
+                    body: format!("expected confirmation that PR #{id} was merged"),
+                });
+            }
+            value
+        }
+        MergeResponse::Pending(status_url) => {
+            return match output {
+                WriteOutput::Json => render::print_json(
+                    stdout,
+                    &json!({
+                        "id": pr_number,
+                        "state": "PENDING",
+                        "status_url": status_url,
+                    }),
+                ),
+                WriteOutput::Text => {
+                    writeln!(stdout, "Merge pending for PR #{id}")?;
+                    if let Some(url) = status_url {
+                        writeln!(stdout, "Status: {url}")?;
+                    }
+                    Ok(())
+                }
+            };
+        }
+    };
 
     match output {
         WriteOutput::Json => render::print_json(stdout, &value),
@@ -443,7 +471,7 @@ fn handle_pr_unapprove<O: Write>(
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let id = parse_pr_numeric_id(request.id.as_deref())?;
     let client = client_from_profile(request.profile.as_deref())?;
-    client.request_text(
+    client.request_no_content(
         Method::DELETE,
         &format!("/repositories/{workspace}/{repo}/pullrequests/{id}/approve"),
         &[],
@@ -485,7 +513,7 @@ fn handle_pr_remove_request_changes<O: Write>(
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let id = parse_pr_numeric_id(request.id.as_deref())?;
     let client = client_from_profile(request.profile.as_deref())?;
-    client.request_text(
+    client.request_no_content(
         Method::DELETE,
         &format!("/repositories/{workspace}/{repo}/pullrequests/{id}/request-changes"),
         &[],
@@ -628,7 +656,7 @@ fn handle_pr_comment_reopen<O: Write>(
     let pr_id = parse_pr_numeric_id(request.id.as_deref())?;
     let comment_id = parse_comment_numeric_id(request.comment_id.as_deref())?;
     let client = client_from_profile(request.profile.as_deref())?;
-    client.request_text(
+    client.request_no_content(
         Method::DELETE,
         &format!(
             "/repositories/{workspace}/{repo}/pullrequests/{pr_id}/comments/{comment_id}/resolve"

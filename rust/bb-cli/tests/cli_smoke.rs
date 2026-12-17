@@ -2463,6 +2463,196 @@ fn pr_comment_get_rejects_list_flags() {
     assert!(stderr.contains("--comment-id cannot be combined with --all, --q, or --sort"));
 }
 
+fn run_write(server: &MockServer, args: &[&str], mode: &str) -> std::process::Output {
+    let (_temp, config) = report_config(server);
+    bb_command()
+        .args(args)
+        .args(["-R", "acme/widgets", "--output", mode])
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap()
+}
+
+fn assert_write_error(output: &std::process::Output, mode: &str, status: u16) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let expected = format!("status {status}");
+    if mode == "json" {
+        assert!(output.stderr.is_empty());
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "api_error");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&expected)
+        );
+    } else {
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(&expected));
+    }
+}
+
+#[test]
+fn write_outcome_delete_requires_204() {
+    let cases: &[(&[&str], &str)] = &[
+        (&["pr", "unapprove", "42"], "pullrequests/42/approve"),
+        (
+            &["pr", "remove-request-changes", "42"],
+            "pullrequests/42/request-changes",
+        ),
+        (
+            &["pr", "comment-reopen", "42", "--comment-id", "7"],
+            "pullrequests/42/comments/7/resolve",
+        ),
+        (
+            &[
+                "commit", "report", "delete", "--commit", "110daa97", "--id", "ci",
+            ],
+            "commit/110daa97/reports/ci",
+        ),
+    ];
+    for (args, path) in cases {
+        for status in [204, 200, 303] {
+            let server = MockServer::start();
+            let delete = server.mock(|when, then| {
+                when.method(DELETE)
+                    .path(format!("/2.0/repositories/acme/widgets/{path}"));
+                let then = then.status(status);
+                if status == 303 {
+                    then.header("location", "/login");
+                } else if status == 200 {
+                    then.header("content-type", "text/html")
+                        .body("<html>login</html>");
+                }
+            });
+            let login = server.mock(|when, then| {
+                when.method(GET).path("/login");
+                then.status(200)
+                    .header("content-type", "text/html")
+                    .body("<html>login</html>");
+            });
+            for mode in ["text", "json"] {
+                let output = run_write(&server, args, mode);
+                if status == 204 {
+                    assert_eq!(output.status.code(), Some(0), "{output:?}");
+                    assert!(output.stderr.is_empty());
+                    assert!(!output.stdout.is_empty());
+                    if mode == "json" {
+                        let body: serde_json::Value =
+                            serde_json::from_slice(&output.stdout).unwrap();
+                        assert_eq!(body["ok"], true);
+                    }
+                } else {
+                    assert_write_error(&output, mode, 200);
+                }
+            }
+            delete.assert_hits(2);
+            login.assert_hits(if status == 303 { 2 } else { 0 });
+        }
+    }
+}
+
+const MERGE_PATH: &str = "/2.0/repositories/acme/widgets/pullrequests/42/merge";
+
+#[test]
+fn write_outcome_merge_pending() {
+    for (body, location) in [
+        ("", Some("/tasks/123")),
+        (r#"{"task_status":"PENDING","id":99}"#, Some("/tasks/123")),
+        ("", None),
+    ] {
+        let server = MockServer::start();
+        let merge = server.mock(|when, then| {
+            when.method(POST).path(MERGE_PATH);
+            let then = then.status(202).body(body);
+            if let Some(url) = location {
+                then.header("Location", url);
+            }
+        });
+        let poll = server.mock(|when, then| {
+            when.method(GET);
+            then.status(404);
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "merge", "42"], mode);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert!(output.stderr.is_empty());
+            if mode == "json" {
+                let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(
+                    value,
+                    json!({"id":42,"state":"PENDING","status_url":location})
+                );
+            } else {
+                let link = location
+                    .map(|url| format!("Status: {url}\n"))
+                    .unwrap_or_default();
+                assert_eq!(
+                    String::from_utf8(output.stdout).unwrap(),
+                    format!("Merge pending for PR #42\n{link}")
+                );
+            }
+        }
+        merge.assert_hits(2);
+        poll.assert_hits(0);
+    }
+}
+
+#[test]
+fn write_outcome_merge_completed_or_refused() {
+    let pr = json!({"id":42,"state":"MERGED","title":"Example"});
+    for status in [200, 204, 409] {
+        let server = MockServer::start();
+        let merge = server.mock(|when, then| {
+            when.method(POST).path(MERGE_PATH);
+            let then = then.status(status);
+            if status == 200 {
+                then.json_body(pr.clone());
+            } else if status == 409 {
+                then.body("conflict");
+            }
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "merge", "42"], mode);
+            if status != 200 {
+                assert_write_error(&output, mode, status);
+                continue;
+            }
+            assert_eq!(output.status.code(), Some(0));
+            assert!(output.stderr.is_empty());
+            if mode == "json" {
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+                    pr
+                );
+            } else {
+                assert_eq!(output.stdout, b"Merged PR #42 (MERGED): Example\n");
+            }
+        }
+        merge.assert_hits(2);
+    }
+}
+
+#[test]
+fn write_outcome_merge_rejects_unconfirmed_200() {
+    for body in [
+        json!({"id":42,"state":"PENDING"}),
+        json!({"id":777,"state":"MERGED"}),
+        json!({}),
+    ] {
+        let server = MockServer::start();
+        let merge = server.mock(|when, then| {
+            when.method(POST).path(MERGE_PATH);
+            then.json_body(body.clone());
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "merge", "42"], mode);
+            assert_write_error(&output, mode, 200);
+        }
+        merge.assert_hits(2);
+    }
+}
+
 #[test]
 fn pr_unapprove_json_emits_synthetic_envelope() {
     let server = MockServer::start();

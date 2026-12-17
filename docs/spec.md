@@ -85,6 +85,8 @@
 - Support both relative API paths and absolute URLs.
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Surface API failures with HTTP status and short response-body context.
+- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, or commit report deletion.
+- PR merge distinguishes HTTP 200 completion (matching PR number and `MERGED` state) from HTTP 202 acceptance. Preserve the requested PR number and any `Location` on acceptance without polling or resubmitting.
 - Pipeline build-number selectors (`--build <n>`, numeric positional) resolve through the numeric `{pipeline}` path segment (`GET /repositories/{workspace}/{repo_slug}/pipelines/{build_number}`) — observed Bitbucket Cloud behavior, not an officially documented contract; the pipelines list endpoint ignores `q=build_number`.
 - The build lookup verifies the returned `build_number` matches the request (mismatch is an internal error); a nonexistent build surfaces the API 404 as a plain API failure, same as UUID selectors.
 - `bb pipeline run` posts a branch `pipeline_ref_target` and adds `target.selector` (`{type: "custom", pattern}`) only when a custom pipeline is requested; the pattern is sent as given (blank values are rejected, other values are not trimmed).

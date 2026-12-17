@@ -48,6 +48,8 @@ bb version
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Runtime failures in JSON mode return JSON error envelopes; parse/help failures stay text.
 
+- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen` or `commit report delete`. JSON success includes `ok: true`.
+
 ## Command Groups
 
 ### auth
@@ -67,6 +69,8 @@ bb version
 - `list`, `get`, `create`, `update`, `merge`
 - `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`
 - `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `activity`
+
+For `pr merge`, HTTP 200 returns the completed PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or returns `state: "PENDING"` and the requested `id`. Check `status_url` if available or look up the PR before continuing. Do not resubmit the merge.
 
 ### pipeline
 
