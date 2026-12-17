@@ -92,7 +92,7 @@ pub(super) struct PrListArgs {
     /// Bitbucket Cloud API sort expression
     pub(super) sort: Option<String>,
     #[arg(long)]
-    /// Bitbucket Cloud API partial-response fields
+    /// Bitbucket Cloud API partial-response fields (include next with --all or --limit)
     pub(super) fields: Option<String>,
     #[arg(long)]
     /// Comma-separated fields to include in JSON output

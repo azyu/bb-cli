@@ -15,10 +15,13 @@ This document is the contract baseline for `bb` command behavior.
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
 - Existing-PR commands under `bb pr` accept the pull request ID as positional `<id>` or `--id`; passing both in one invocation is an error
 - Selected read commands support `--json-fields <comma-separated-fields>` as a client-side JSON projection helper; it only works with `--output json`
+- For `--all`, explicit `pr list --limit`, or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
+- Absolute endpoints, pagination links and redirects must use the configured API scheme, host and effective port. The CLI only follows redirects that result in a read.
 - Output policy:
   - Human output for operator use (`table` or concise text)
   - JSON output for automation where supported
 - Error policy:
+  - HTTP failures preserve the status and reason. The CLI shows only short, safe messages from bounded responses. For 429, it reports a numeric `Retry-After` delay in seconds or advises waiting. Check the result of a write before retrying.
   - Runtime failures for JSON-capable commands emit JSON error envelopes when JSON mode is selected
   - CLI parse/help failures are emitted before runtime dispatch and remain clap-rendered text
 
@@ -92,7 +95,7 @@ This document is the contract baseline for `bb` command behavior.
 - Optional flags:
   - `--method` (default: `GET`)
   - `--input <path>` (`-` reads the request body JSON from stdin)
-  - `--paginate` (follow `next` links and merge `values`)
+  - `--paginate` (GET only, follow `next` links and merge `values`)
   - `--q`, `--sort`, `--fields`
 - Output:
   - Pretty-printed JSON when the response `Content-Type` MIME subtype is `json` or ends with `+json`
@@ -100,9 +103,10 @@ This document is the contract baseline for `bb` command behavior.
   - Empty response body -> no output
   - `--paginate` always merges `values` and prints JSON
 - Failure behavior:
-  - API error -> non-zero exit with status/body summary
+  - API error -> non-zero exit with HTTP status
   - JSON content type with an undecodable body -> non-zero exit with `internal_error`
-  - `--paginate` with `--input` -> non-zero exit
+  - `--paginate` with `--input` or a non-GET method -> `invalid_input` before any request
+  - Each page must be an object with a `values` array. Empty arrays are valid. Missing or invalid arrays produce `internal_error` and exit 1 without partial output.
   - Missing endpoint arg -> non-zero exit with usage
 
 ## `bb repo`

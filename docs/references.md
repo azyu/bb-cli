@@ -92,6 +92,8 @@ Design note:
 Required client capabilities:
 - Pagination support (`values`, `next`, `pagelen` model)
 - Follow server-provided `next` link, not manual page URL construction
+- Keep authenticated requests on the configured API origin, including redirects and pagination
+- Require `next` in partial responses for multi-page reads and validate each page's `values` array
 - Common query parameters support (`q`, `sort`, `fields`)
 - Structured error handling for API failures and rate/permission issues
 

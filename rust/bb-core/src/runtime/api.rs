@@ -77,6 +77,11 @@ fn validate_api_request_options(request: &ApiRequest) -> Result<(), CliError> {
             "--paginate cannot be combined with --input".to_string(),
         ));
     }
+    if request.paginate && !request.method.trim().eq_ignore_ascii_case("GET") {
+        return Err(CliError::InvalidInput(
+            "--paginate requires GET; remove --paginate for other methods".to_string(),
+        ));
+    }
     Ok(())
 }
 

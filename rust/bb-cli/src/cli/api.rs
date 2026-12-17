@@ -10,7 +10,7 @@ pub(super) struct ApiArgs {
     #[arg(long)]
     pub(super) input: Option<String>,
     #[arg(long)]
-    /// Follow every pagination `next` link
+    /// Follow pagination links (GET only, no --input; include next in --fields)
     pub(super) paginate: bool,
     #[arg(long)]
     /// Bitbucket Cloud API filter expression
@@ -21,7 +21,7 @@ pub(super) struct ApiArgs {
     #[arg(long)]
     /// Bitbucket Cloud API partial-response fields
     pub(super) fields: Option<String>,
-    /// Relative API path or absolute Bitbucket API URL
+    /// Required endpoint, either a relative API path or an absolute URL on the configured API origin
     pub(super) endpoint: Option<String>,
 }
 

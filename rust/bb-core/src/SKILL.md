@@ -34,7 +34,9 @@ bb version
 - Use `bb api` when the wrapped command surface does not cover the operation you need.
 - `bb api` request bodies are JSON-only (`--input <file>` or `--input -`). Responses follow the server's content type: JSON responses print as pretty-printed JSON, anything else (pipeline step logs, diffs, binaries) prints the raw body verbatim — redirect large or binary output to a file. Pagination still requires JSON pages. Prefer the wrapped commands (`bb pipeline log`, `bb pr diff`) when you need their selector flags.
 - `bb api` has no `--output` flag. Passing one is a clap argument error on stderr; if you redirect stderr away you will see an empty result and misread it as empty data. Do not suppress stderr when probing flags.
-- Do not combine `bb api --input` with `--paginate`; paginated mode is read-only.
+- Use `bb api --paginate` only with GET and no input. Keep absolute endpoints on the configured API origin.
+- With `--all`, `--limit`, or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
+- On HTTP 429, wait for the indicated delay if present. Check whether a write took effect before retrying.
 - `bb pipeline get`/`steps`/`log`/`stop` (alias `cancel`) select a pipeline via a positional selector (`bb pipeline get 14588`, `bb pipeline stop 14588`, `bb pipeline log 14588 --step "{uuid}"`) — numeric means build number, brace-wrapped means UUID — or via the `--build <number>`/`--uuid "{uuid}"` flags; passing the positional together with either flag is an error. Braces are optional for `--step`/`--uuid`, but required on a positional selector — that is what distinguishes a UUID from a build number.
 - `bb pipeline list` returns the newest pipelines first by default (`sort=-created_on`) and only the first API page (typically 10 pipelines) unless `--all`. Use `--all` when the complete history is required; an explicit `--sort` overrides the default.
 - Raw `bb api repositories/<workspace>/<repo>/pipelines` calls do not inherit that default. Pass `--sort=-created_on` there when inspecting recent pipelines, and `--paginate` when the full history is required.
