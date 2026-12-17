@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, pull requests, pipelines, commit reports/statuses, and raw API calls
+- `gh`-style command groups for repositories, workspace snippets, pull requests, pipelines, commit reports/statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -76,7 +76,7 @@ bb auth status
 ### 3. Run common commands
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
-Use `-R <workspace>/<repo>` with `pr`, `pipeline` or `commit` commands to select a repository explicitly. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list`. For `bb api`, put the repository in the endpoint path.
+Use `-R <workspace>/<repo>` with `pr`, `pipeline` or `commit` commands to select a repository explicitly. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
 
 ```bash
 bb pr list
@@ -96,6 +96,16 @@ bb commit report list --commit 110daa97
 bb commit report delete --commit 110daa97 --id mysystem-001
 bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
+```
+
+#### Workspace snippets
+
+`list` shows the first page by default. Add `--all` to fetch every page. Use `get` (alias `view`) to find file names, then `file` to save the original bytes, even for JSON and binary files.
+
+```bash
+bb snippet list --workspace acme --role owner
+bb snippet get B4 --workspace acme --output json --json-fields id,files
+bb snippet file B4 src/data.json --workspace acme > data.json
 ```
 
 ### 4. Enable shell completion
@@ -192,6 +202,8 @@ For read-only usage, start with this baseline set of scopes:
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
 
+Add `read:snippet:bitbucket` to list snippets, view metadata or download files.
+
 Grant write scopes only when the endpoint requires them. Atlassian lists `read:pullrequest:bitbucket` for both creating and updating PR comments with an API token.
 
 <details>
@@ -200,6 +212,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | Command | Required scopes |
 |---------|-----------------|
 | `bb repo list` | `read:repository` |
+| `bb snippet list/get/file` | `read:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |

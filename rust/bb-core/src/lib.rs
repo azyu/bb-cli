@@ -399,6 +399,34 @@ pub enum RepoRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct SnippetRequest {
+    pub workspace: Option<String>,
+    pub profile: Option<String>,
+    pub action: SnippetAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum SnippetAction {
+    Help,
+    List {
+        role: Option<String>,
+        all: bool,
+        output: String,
+        json_fields: Option<String>,
+    },
+    Get {
+        id: String,
+        fields: Option<String>,
+        output: String,
+        json_fields: Option<String>,
+    },
+    File {
+        id: String,
+        path: String,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub enum PrRequest {
     Help,
     List(PrListRequest),
@@ -505,6 +533,7 @@ pub enum Request {
     Auth(AuthRequest),
     Api(ApiRequest),
     Repo(RepoRequest),
+    Snippet(SnippetRequest),
     Pr(PrRequest),
     Pipeline(PipelineRequest),
     Commit(CommitRequest),

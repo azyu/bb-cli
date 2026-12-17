@@ -133,6 +133,28 @@ This document is the contract baseline for `bb` command behavior.
   - Missing workspace -> non-zero exit
   - Unsupported output -> non-zero exit
 
+## `bb snippet`
+
+All snippet commands accept `--workspace <workspace>` and fall back to the workspace in the Bitbucket Git origin. They reject `-R` and `--repo`. A snippet ID is one nonempty URL segment containing ASCII letters, digits or `- _ . ~ { }`. Reject `.` and `..` before sending a request.
+
+### `bb snippet list`
+
+- `GET /snippets/{workspace}` returns the first server page by default. `--all` follows the API's `next` links.
+- `--role owner|contributor|member` filters by the caller's role. The endpoint has no `--q`, `--sort` or `--fields` flag.
+- `--output table` (default) shows `ID`, `TITLE` and `VISIBILITY`. `--output json` prints an array.
+
+### `bb snippet get <id>` (alias `view`)
+
+- `GET /snippets/{workspace}/{encoded_id}` returns metadata. `--fields` passes through to the API.
+- `--output text` (default) shows the ID, title, visibility, web link and file names when available. `--output json` prints the API object.
+- Both `list` and `get` accept `--json-fields` with `--output json`. The local projection allows `created_on`, `creator`, `files`, `id`, `is_private`, `links`, `owner`, `scm`, `title`, `type` and `updated_on`.
+
+### `bb snippet file <id> <path>`
+
+- `GET /snippets/{workspace}/{encoded_id}/files/{path}` follows a same-origin redirect to the pinned revision. Use a relative path with `/` between components. Empty components, `.`, `..`, backslashes and control characters are invalid.
+- Stdout receives the original bytes, including for JSON files, with no extra newline. Download errors go to stderr. There is no `--output` flag.
+- All three read commands require `read:snippet:bitbucket`.
+
 ## `bb version`
 
 ### `bb version` / `bb --version` / `bb -v`

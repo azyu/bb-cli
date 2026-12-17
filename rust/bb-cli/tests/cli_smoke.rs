@@ -411,6 +411,237 @@ fn repo_list_json_fields_projects_requested_keys() {
     repos.assert();
 }
 
+fn run_snippet(server: &MockServer, args: &[&str]) -> std::process::Output {
+    let (_temp, config) = report_config(server);
+    bb_command()
+        .arg("snippet")
+        .args(args)
+        .args(["--workspace", "acme"])
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn snippet_list_preserves_role_page_boundaries_and_projection() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme")
+            .query_param("role", "member");
+        then.json_body(json!({
+            "values":[{"id":"B4","title":"Notes","is_private":true}],
+            "next":format!("{}/more?cursor=x%2By",server.base_url())
+        }));
+    });
+    let second = server.mock(|when, then| {
+        when.method(GET).path("/more").query_param("cursor", "x+y");
+        then.json_body(json!({"values":[{"id":17,"title":"Next"}]}));
+    });
+
+    let output = run_snippet(&server, &["list", "--role", "member"]);
+    assert!(output.status.success(), "{output:?}");
+    let table = String::from_utf8(output.stdout).unwrap();
+    assert!(table.contains("B4") && table.contains("Notes") && table.contains("private"));
+    second.assert_hits(0);
+
+    let output = run_snippet(
+        &server,
+        &[
+            "list",
+            "--role",
+            "member",
+            "--all",
+            "--output",
+            "json",
+            "--json-fields",
+            "id",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let values: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(values, json!([{"id":"B4"},{"id":17}]));
+    first.assert_hits(2);
+    second.assert();
+}
+
+#[test]
+fn snippet_get_infers_workspace_and_keeps_api_fields_separate_from_json_fields() {
+    let server = MockServer::start();
+    let get = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme/B4")
+            .query_param("fields", "id,title,files");
+        then.json_body(json!({"id":"B4","title":"Example","files":{"one.txt":{}}}));
+    });
+    let (temp, config) = report_config(&server);
+    let output = bb_command()
+        .current_dir(temp.path())
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "remote.origin.url")
+        .env("GIT_CONFIG_VALUE_0", "git@bitbucket.org:acme/widgets.git")
+        .env("BB_CONFIG_PATH", config)
+        .args([
+            "snippet",
+            "view",
+            "B4",
+            "--fields",
+            "id,title,files",
+            "--output",
+            "json",
+            "--json-fields",
+            "title",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        json!({"title":"Example"})
+    );
+    let output = run_snippet(&server, &["get", "B4", "--fields", "id,title,files"]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("B4") && text.contains("Example") && text.contains("one.txt"));
+    get.assert_hits(2);
+}
+
+#[test]
+fn snippet_file_encodes_each_segment_and_preserves_bytes_after_redirect() {
+    let server = MockServer::start();
+    let bytes = b"{\"data\":\x00\xfe\xff}\r\n";
+    let head = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme/B4/files/lib/a%20%23%3F%25%ED%95%9C.json");
+        then.status(302)
+            .header("location", "/2.0/snippets/acme/B4/abc123/files/data.json");
+    });
+    let pinned = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme/B4/abc123/files/data.json")
+            .header("authorization", "Bearer token-123");
+        then.header("content-type", "application/json").body(bytes);
+    });
+    let output = run_snippet(&server, &["file", "B4", "lib/a #?%한.json"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, bytes);
+    head.assert();
+    pinned.assert();
+}
+
+#[test]
+fn snippet_file_avoids_reformatting_json_or_following_foreign_redirects() {
+    let server = MockServer::start();
+    let other = MockServer::start();
+    let raw = b"{    \"answer\" : 42   }";
+    let file = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme/B4/files/data.json");
+        then.header("content-type", "application/json").body(raw);
+    });
+    let redirect = server.mock(|when, then| {
+        when.method(GET).path("/2.0/snippets/acme/B4/files/other");
+        then.status(302).header("location", other.base_url());
+    });
+    let foreign = other.mock(|_, then| {
+        then.body("outside");
+    });
+    let output = run_snippet(&server, &["file", "B4", "data.json"]);
+    assert!(output.status.success());
+    assert_eq!(output.stdout, raw);
+    let rejected = run_snippet(&server, &["file", "B4", "other"]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(rejected.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("origin"));
+    file.assert();
+    redirect.assert();
+    foreign.assert_hits(0);
+}
+
+#[test]
+fn snippet_read_rejects_invalid_paths_and_projection_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    for id in ["", ".", "..", "a/b", r"a\b", "%2e%2e", "a?b", "a#b"] {
+        let output = run_snippet(&server, &["get", id, "--output", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_input");
+    }
+    for path in ["", ".", "../a", "dir/../a", "a//b", "/a", "a/", r"..\a"] {
+        let output = run_snippet(&server, &["file", "B4", path]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+    }
+    for args in [
+        &["file", "..", "data"][..],
+        &["list", "--json-fields", "title"],
+        &["get", "B4", "--output", "json", "--json-fields", "unknown"],
+    ] {
+        assert_eq!(run_snippet(&server, args).status.code(), Some(1));
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn snippet_read_routes_api_errors_to_the_correct_stream() {
+    let server = MockServer::start();
+    let denied = server.mock(|when, then| {
+        when.method(GET);
+        then.status(403)
+            .json_body(json!({"error":{"message":"Missing permission"}}));
+    });
+    for args in [
+        &["list", "--output", "json"][..],
+        &["get", "B4", "--output", "json"],
+    ] {
+        let output = run_snippet(&server, args);
+        assert_write_error(&output, "json", 403);
+    }
+    let output = run_snippet(&server, &["file", "B4", "file.txt"]);
+    assert_write_error(&output, "text", 403);
+    denied.assert_hits(3);
+}
+
+#[test]
+fn snippet_commands_appear_in_help_and_every_completion() {
+    for args in [&[][..], &["snippet"], &["snippet", "--help"]] {
+        let output = bb_command().args(args).output().unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("snippet"));
+        if !args.is_empty() {
+            for command in ["list", "get", "view", "file"] {
+                assert!(text.contains(command), "{text}");
+            }
+            assert!(!text.contains("--repository"));
+        }
+    }
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        let output = bb_command().args(["completion", shell]).output().unwrap();
+        assert!(output.status.success());
+        let script = String::from_utf8(output.stdout)
+            .unwrap()
+            .replace(['"', '\''], "")
+            .replace(',', " ");
+        assert!(
+            script
+                .lines()
+                .any(|line| line.contains("snippet") && line.contains("list get view file")),
+            "{shell}"
+        );
+        assert!(
+            script.lines().any(|line| line.contains("snippet")
+                && line.contains("repo")
+                && line.contains("pipeline")),
+            "{shell}"
+        );
+    }
+}
+
 #[test]
 fn pr_list_limit_uses_bitbucket_page_bounds_and_stops_at_requested_count() {
     let server = MockServer::start();

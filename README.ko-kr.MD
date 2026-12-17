@@ -10,7 +10,7 @@
 
 ## 특징
 
-- 저장소, PR, 파이프라인, 커밋 리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
+- 저장소, 워크스페이스 스니펫, PR, 파이프라인, 커밋 리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
 - 로컬 Bitbucket 저장소의 `remote.origin.url`에서 워크스페이스와 저장소 자동 추론
 - 터미널에서 읽기 편한 텍스트·테이블 출력과 자동화·에이전트용 JSON 출력 지원
 - bash, zsh, fish, PowerShell 자동완성 스크립트 생성
@@ -76,7 +76,7 @@ bb auth status
 ### 3. 자주 쓰는 명령 실행
 
 로컬 Bitbucket 저장소 안에서 실행하면 `bb`가 `remote.origin.url`을 읽어 `--workspace`와 `--repo`를 자동으로 추론합니다.
-`pr`, `pipeline`, `commit` 명령에서 저장소를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
+`pr`, `pipeline`, `commit` 명령에서 저장소를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
 
 ```bash
 bb pr list
@@ -96,6 +96,16 @@ bb commit report list --commit 110daa97
 bb commit report delete --commit 110daa97 --id mysystem-001
 bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
+```
+
+#### 워크스페이스 스니펫
+
+`list`는 기본으로 첫 페이지만 보여 줍니다. 모든 페이지를 가져오려면 `--all`을 추가하세요. `get`(별칭 `view`)으로 파일 이름을 확인한 뒤 `file`로 저장하세요. JSON과 바이너리 파일도 원본 바이트 그대로 저장됩니다.
+
+```bash
+bb snippet list --workspace acme --role owner
+bb snippet get B4 --workspace acme --output json --json-fields id,files
+bb snippet file B4 src/data.json --workspace acme > data.json
 ```
 
 ### 4. 셸 자동완성 활성화
@@ -192,6 +202,8 @@ bb auth status --profile work
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
 
+스니펫 목록과 메타데이터를 조회하거나 파일을 내려받으려면 `read:snippet:bitbucket`을 추가하세요.
+
 엔드포인트에서 요구하는 경우에만 쓰기 권한을 추가하세요. Atlassian 문서에 따르면 API 토큰으로 PR 댓글을 작성하거나 수정할 때 필요한 권한은 `read:pullrequest:bitbucket`입니다.
 
 <details>
@@ -200,6 +212,7 @@ bb auth status --profile work
 | 명령 | 필요 권한 |
 |------|-----------|
 | `bb repo list` | `read:repository` |
+| `bb snippet list/get/file` | `read:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |

@@ -19,7 +19,7 @@
 
 ## Supported Scope
 - Bitbucket Cloud only.
-- Supported top-level command groups are `auth`, `api`, `repo`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
+- Supported top-level command groups are `auth`, `api`, `repo`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
 - Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 - Local Git workflow helpers such as `bb pr checkout` remain out of scope.
 - Detailed subcommand contracts live only in `docs/command-contracts.md`.
@@ -53,6 +53,7 @@
 
 ## Repo Inference
 - Repo-scoped commands may infer missing `--workspace` and `--repo` from local Git `remote.origin.url`.
+- `repo list` and `snippet` use `--workspace` alone and can infer it from the same remote.
 - Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
@@ -67,6 +68,7 @@
 - `bb api` request bodies are JSON-only. `--paginate` requires GET without input and returns JSON.
 - `bb api` success output follows the response `Content-Type`: pretty-printed JSON when the MIME subtype is `json` or ends with `+json`, otherwise the raw response body verbatim. Empty bodies print nothing.
 - `bb api` runtime failures still emit JSON error envelopes.
+- `bb snippet file` preserves the response bytes for every content type. Encode each path segment separately and follow only same-origin redirects. Spool raw downloads before writing to stdout so a failed download leaves it empty.
 - `--fields` is Bitbucket API query passthrough.
 - `--json-fields` is local client-side JSON projection, requires `--output json`, and uses command-specific allowlists defined by the implementation and described in `docs/command-contracts.md`.
 - Nested-resource selectors must use dedicated flags instead of overloading an existing primary `--id` meaning; document them in `docs/command-contracts.md`.

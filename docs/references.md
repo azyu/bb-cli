@@ -55,6 +55,7 @@ Observed patterns to reuse:
 Core API groups for CLI MVP:
 - Workspaces: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/
 - Repositories: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/
+- [Workspace snippets](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-snippets/)
 - Pull Requests: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/
 - Pipelines: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/
 - Reports (Code Insights): https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/
@@ -66,6 +67,7 @@ Core API groups for CLI MVP:
 Recommended top-level commands:
 - `bb auth`
 - `bb repo`
+- `bb snippet`
 - `bb pr`
 - `bb pipeline`
 - `bb commit`
@@ -117,6 +119,9 @@ Operational UX:
 ## 5) Suggested MVP Endpoint Mapping
 - `GET /user/workspaces`
 - `GET /repositories/{workspace}`
+- `GET /snippets/{workspace}`
+- `GET /snippets/{workspace}/{encoded_id}`
+- `GET /snippets/{workspace}/{encoded_id}/files/{path}`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
@@ -174,6 +179,7 @@ General developer preset (recommended):
 The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) and [update comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) endpoints each list `read:pullrequest:bitbucket` for API tokens.
 
 Add only when needed:
+- To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
 - PR create/update: `write:pullrequest:bitbucket`
 - Pipeline run/update: `write:pipeline:bitbucket`
 - During development, run write-scope flows against a dedicated test repository/workspace first.
@@ -197,6 +203,7 @@ Rust migration decisions:
   - `bb auth login|status|list|switch|logout`
   - `bb api`
   - `bb repo list`
+  - `bb snippet list|get|file`
   - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|activity`
   - `bb pipeline list|get|steps|log|run|stop`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`

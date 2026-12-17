@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Bitbucket Cloud: inspect and operate repos, pull requests, pipelines, commit reports/statuses, and raw REST endpoints through the local bb CLI."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, snippets, pull requests, pipelines, commit reports/statuses and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -23,7 +23,7 @@ bb version
 
 - Prefer `--output json` for automation.
 - Use `--json-fields` only on commands that explicitly support it.
-- Outside a cloned Bitbucket repo, pass `-R <workspace>/<repo>` or explicit `--workspace` and `--repo`; `-R` conflicts with the two explicit flags. `-R` is accepted only by the repository-scoped groups (`pr`, `pipeline`, `commit`) — `repo list` takes `--workspace` alone, and `api`/`auth` reject it.
+- For `pr`, `pipeline` and `commit` outside a Bitbucket clone, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. Only those three groups accept `-R`. Use `--workspace` alone for `repo list` and `snippet`.
 - Before any write operation, inspect the exact subcommand help in the current session and use only documented flags.
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
@@ -65,6 +65,13 @@ bb version
 ### repo
 
 - `list` - List repositories in a workspace.
+
+### snippet
+
+- `list` returns the first server page. Use `--all` for every page or `--role owner|contributor|member` to filter.
+- `get <id>` (alias `view`) returns metadata and file names. `--fields` selects API fields. Both `list` and `get` support `--output json --json-fields id,title`.
+- `file <id> <path>` streams the original bytes, including JSON. Redirect stdout to save a file. Errors go to stderr.
+- Reads require `read:snippet:bitbucket`. Use `--workspace` or the workspace inferred from Git.
 
 ### pr
 
@@ -132,6 +139,9 @@ printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --with-token --username you@exa
 
 # Read operations
 bb repo list --workspace acme --output json
+bb snippet list --workspace acme --role owner --output json
+bb snippet get B4 --workspace acme --output json --json-fields id,files
+bb snippet file B4 src/data.json --workspace acme > data.json
 bb pr list --workspace acme --repo widgets --state OPEN --output json
 bb pr get 123 --workspace acme --repo widgets --output json
 bb pr comments 123 --workspace acme --repo widgets --output json

@@ -192,7 +192,7 @@ impl Client {
         body: Option<Value>,
         raw_out: &mut W,
     ) -> Result<ApiResponse, CliError> {
-        let mut response = self.send_request(method, path, query, body)?;
+        let response = self.send_request(method, path, query, body)?;
         let is_json = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -200,13 +200,7 @@ impl Client {
             .is_some_and(is_json_content_type);
 
         if !is_json {
-            // stdout must receive either the complete body or only the error envelope, never a
-            // mix: errors are printed as JSON to the same stream. Spool to an anonymous temp file
-            // so a mid-download failure never touches the sink, without buffering in memory.
-            let mut spool = tempfile::tempfile().map_err(CliError::from)?;
-            std::io::copy(&mut response, &mut spool).map_err(CliError::from)?;
-            spool.seek(SeekFrom::Start(0)).map_err(CliError::from)?;
-            std::io::copy(&mut spool, raw_out).map_err(CliError::from)?;
+            copy_raw(response, raw_out)?;
             return Ok(ApiResponse::Raw);
         }
 
@@ -219,6 +213,19 @@ impl Client {
         let value = serde_json::from_slice(&bytes)
             .map_err(|error| CliError::Internal(format!("decode response: {error}")))?;
         Ok(ApiResponse::Json(value))
+    }
+
+    pub(crate) fn get_file<W: Write>(
+        &self,
+        directory: &str,
+        path: &str,
+        stdout: &mut W,
+    ) -> Result<(), CliError> {
+        let mut url = self.request_url(directory, &[])?;
+        url.path_segments_mut()
+            .expect("HTTP(S) URL")
+            .extend(path.split('/'));
+        copy_raw(self.send_url(Method::GET, url, None)?, stdout)
     }
 
     pub fn request_text(
@@ -382,6 +389,15 @@ impl Client {
     }
 }
 
+fn copy_raw(mut source: impl Read, out: &mut impl Write) -> Result<(), CliError> {
+    // A failed download must leave stdout untouched, including when it carries a JSON error.
+    let mut spool = tempfile::tempfile()?;
+    std::io::copy(&mut source, &mut spool)?;
+    spool.seek(SeekFrom::Start(0))?;
+    std::io::copy(&mut spool, out)?;
+    Ok(())
+}
+
 fn response_error(response: Response, token: &str) -> CliError {
     let status = response.status();
     let mut body = status
@@ -495,6 +511,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn failed_file_download_leaves_stdout_untouched() {
+        struct InterruptedDownload;
+        impl Read for InterruptedDownload {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("connection lost"))
+            }
+        }
+
+        let mut stdout = Vec::new();
+        let source = b"first chunk".as_slice().chain(InterruptedDownload);
+        assert!(copy_raw(source, &mut stdout).is_err());
+        assert!(stdout.is_empty());
+    }
 
     #[test]
     fn error_summary_caps_reads_even_for_streamed_bodies() {

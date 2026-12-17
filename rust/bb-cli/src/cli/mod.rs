@@ -10,6 +10,7 @@ mod pipeline;
 mod pr;
 mod repo;
 mod repository;
+mod snippet;
 
 #[cfg(test)]
 mod tests;
@@ -62,6 +63,8 @@ enum Commands {
         #[command(subcommand)]
         command: Option<repo::RepoCommands>,
     },
+    /// Work with workspace snippets
+    Snippet(snippet::SnippetArgs),
     /// Work with pull requests
     Pr {
         #[command(subcommand)]
@@ -180,6 +183,7 @@ fn map_request(cli: Cli) -> Request {
         Some(Commands::Auth { command }) => auth::map_request(command, profile),
         Some(Commands::Api(args)) => api::map_request(args, profile),
         Some(Commands::Repo { command }) => repo::map_request(command, profile),
+        Some(Commands::Snippet(args)) => snippet::map_request(args, profile),
         Some(Commands::Pr { command }) => pr::map_request(command, profile),
         Some(Commands::Pipeline { command }) => pipeline::map_request(command, profile),
         Some(Commands::Commit { command }) => commit::map_request(command, profile),
