@@ -1,6 +1,6 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 
-use reqwest::blocking::{Client as HttpClient, Response};
+use reqwest::blocking::{Client as HttpClient, Response, multipart::Form};
 use reqwest::{Method, StatusCode, Url, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -27,6 +27,11 @@ pub enum ApiResponse {
 pub(crate) enum MergeResponse {
     Completed(Value),
     Pending(Option<String>),
+}
+
+enum RequestBody {
+    Json(Value),
+    Multipart(Form),
 }
 
 pub struct Client {
@@ -192,7 +197,7 @@ impl Client {
         body: Option<Value>,
         raw_out: &mut W,
     ) -> Result<ApiResponse, CliError> {
-        let response = self.send_request(method, path, query, body)?;
+        let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
         let is_json = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -262,7 +267,7 @@ impl Client {
         path: &str,
         body: Value,
     ) -> Result<MergeResponse, CliError> {
-        let response = self.send_request(Method::POST, path, &[], Some(body))?;
+        let response = self.send_request(Method::POST, path, &[], Some(RequestBody::Json(body)))?;
         match response.status() {
             reqwest::StatusCode::OK => {
                 response
@@ -296,10 +301,18 @@ impl Client {
         query: &[(String, String)],
         body: Option<Value>,
     ) -> Result<T, CliError> {
-        let response = self.send_request(method, path, query, body)?;
-        response
-            .json::<T>()
-            .map_err(|error| CliError::Internal(format!("decode response: {error}")))
+        let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
+        decode_json(response)
+    }
+
+    pub(crate) fn request_multipart(
+        &self,
+        method: Method,
+        path: &str,
+        form: Form,
+    ) -> Result<Value, CliError> {
+        let response = self.send_request(method, path, &[], Some(RequestBody::Multipart(form)))?;
+        decode_json(response)
     }
 
     fn send_request(
@@ -307,7 +320,7 @@ impl Client {
         method: Method,
         path: &str,
         query: &[(String, String)],
-        body: Option<Value>,
+        body: Option<RequestBody>,
     ) -> Result<Response, CliError> {
         self.send_url(method, self.request_url(path, query)?, body)
     }
@@ -332,7 +345,7 @@ impl Client {
         &self,
         mut method: Method,
         mut url: Url,
-        mut body: Option<Value>,
+        mut body: Option<RequestBody>,
     ) -> Result<Response, CliError> {
         for _ in 0..=10 {
             if url.origin() != self.base_url.origin()
@@ -350,9 +363,11 @@ impl Client {
             } else {
                 request = request.basic_auth(&self.username, Some(&self.token));
             }
-            if let Some(payload) = body.take() {
-                request = request.json(&payload);
-            }
+            request = match body.take() {
+                Some(RequestBody::Json(payload)) => request.json(&payload),
+                Some(RequestBody::Multipart(form)) => request.multipart(form),
+                None => request,
+            };
             let response = request.send().map_err(|error| CliError::Api {
                 status: 0,
                 body: error.without_url().to_string(),
@@ -387,6 +402,12 @@ impl Client {
             body: "too many redirects".to_string(),
         })
     }
+}
+
+fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T, CliError> {
+    response
+        .json()
+        .map_err(|error| CliError::Internal(format!("decode response: {error}")))
 }
 
 fn copy_raw(mut source: impl Read, out: &mut impl Write) -> Result<(), CliError> {
@@ -702,6 +723,57 @@ mod tests {
             username: String::new(),
         })
         .unwrap()
+    }
+
+    #[test]
+    fn multipart_request_sets_a_boundary_and_keeps_authentication() {
+        let server = MockServer::start();
+        let upload = server.mock(|when, then| {
+            when.method(httpmock::Method::POST)
+                .path("/snippets/acme")
+                .header("authorization", "Bearer token")
+                .matches(|req| {
+                    req.headers.iter().flatten().any(|(key, value)| {
+                        key.eq_ignore_ascii_case("content-type")
+                            && value.starts_with("multipart/form-data; boundary=")
+                    })
+                })
+                .body_contains("name=\"file\"; filename=\"notes.txt\"\r\n\r\nhello\r\n");
+            then.status(201).json_body(json!({"id":"B4"}));
+        });
+        let form = Form::new().part(
+            "file",
+            reqwest::blocking::multipart::Part::text("hello").file_name("notes.txt"),
+        );
+        let value = api_client(&server)
+            .request_multipart(Method::POST, "/snippets/acme", form)
+            .unwrap();
+        assert_eq!(value, json!({"id":"B4"}));
+        upload.assert();
+    }
+
+    #[test]
+    fn json_request_preserves_content_type_query_and_body() {
+        let server = MockServer::start();
+        let body = json!({"title":"Notes", "is_private":false});
+        let update = server.mock(|when, then| {
+            when.method(httpmock::Method::PUT)
+                .path("/snippets/acme/B4")
+                .query_param("fields", "id")
+                .header("content-type", "application/json")
+                .json_body(body.clone());
+            then.json_body(json!({"id":"B4"}));
+        });
+        let value = api_client(&server)
+            .request_value(
+                Method::PUT,
+                "/snippets/acme/B4",
+                &[("fields".into(), "id".into())],
+                Some(body),
+            )
+            .unwrap();
+        assert_eq!(value, json!({"id":"B4"}));
+        update.assert();
     }
 
     #[test]

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bb_core::{Request, SnippetAction, SnippetRequest};
 use clap::{Args, Subcommand};
 
@@ -43,6 +45,44 @@ enum SnippetCommands {
     },
     /// Write a snippet file's original bytes to stdout
     File { id: String, path: String },
+    /// Create a private snippet unless --public is set
+    Create {
+        /// Upload a local file under its basename (repeatable)
+        #[arg(long = "file", value_name = "PATH", required = true)]
+        files: Vec<PathBuf>,
+        /// Snippet title
+        #[arg(long)]
+        title: Option<String>,
+        /// Allow anyone, including anonymous users, to read this snippet
+        #[arg(long)]
+        public: bool,
+        /// Output format (text or json)
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
+    /// Update snippet metadata or files
+    #[command(visible_alias = "edit")]
+    Update {
+        id: String,
+        /// New snippet title
+        #[arg(long)]
+        title: Option<String>,
+        /// Add or replace a file under its basename (repeatable)
+        #[arg(long = "file", value_name = "PATH")]
+        files: Vec<PathBuf>,
+        /// Remove an existing snippet file (repeatable)
+        #[arg(long = "remove-file", value_name = "NAME")]
+        remove_files: Vec<String>,
+        /// Allow anyone, including anonymous users, to read this snippet
+        #[arg(long, conflicts_with = "private")]
+        public: bool,
+        /// Restrict this snippet to workspace members
+        #[arg(long)]
+        private: bool,
+        /// Output format (text or json)
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
 }
 
 pub(super) fn map_request(args: SnippetArgs, profile: Option<String>) -> Request {
@@ -71,6 +111,33 @@ pub(super) fn map_request(args: SnippetArgs, profile: Option<String>) -> Request
             json_fields,
         },
         Some(SnippetCommands::File { id, path }) => SnippetAction::File { id, path },
+        Some(SnippetCommands::Create {
+            files,
+            title,
+            public,
+            output,
+        }) => SnippetAction::Create {
+            files,
+            title,
+            is_private: !public,
+            output,
+        },
+        Some(SnippetCommands::Update {
+            id,
+            title,
+            files,
+            remove_files,
+            public,
+            private,
+            output,
+        }) => SnippetAction::Update {
+            id,
+            title,
+            files,
+            remove_files,
+            is_private: (public || private).then_some(private),
+            output,
+        },
     };
     Request::Snippet(SnippetRequest {
         workspace: args.workspace,

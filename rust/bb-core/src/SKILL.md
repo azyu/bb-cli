@@ -72,6 +72,8 @@ bb version
 - `get <id>` (alias `view`) returns metadata and file names. `--fields` selects API fields. Both `list` and `get` support `--output json --json-fields id,title`.
 - `file <id> <path>` streams the original bytes, including JSON. Redirect stdout to save a file. Errors go to stderr.
 - Reads require `read:snippet:bitbucket`. Use `--workspace` or the workspace inferred from Git.
+- `create --file <path>` uploads one or more files. Repeat `--file` for each basename. Creation defaults to private. Use `--public` only when anonymous access is intended.
+- `update <id>` (alias `edit`) accepts `--title`, `--file`, `--remove-file <name>` and either `--public` or `--private`. Omit both visibility flags to keep the current setting. Verify the workspace and file names before writing. Both commands need `read:snippet:bitbucket` and `write:snippet:bitbucket`.
 
 ### pr
 
@@ -120,6 +122,8 @@ bb pipeline --help
 
 # Exact flags and positional arguments
 bb api --help
+bb snippet create --help
+bb snippet update --help
 bb pr create --help
 bb pr comment --help
 bb pr get --help
@@ -154,6 +158,8 @@ bb commit status list --workspace acme --repo widgets --commit 110daa97 --output
 bb commit status get --workspace acme --repo widgets --commit 110daa97 --key ci-build --output json
 
 # Write operations
+bb snippet create --workspace acme --title "Notes" --file notes.txt --output json
+bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log --output json
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main
 bb pr comment 123 --workspace acme --repo widgets --content "Reply text" --parent 456
 bb pr comment-resolve 123 --comment-id 456 --workspace acme --repo widgets --output json

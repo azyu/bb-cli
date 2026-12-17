@@ -155,6 +155,18 @@ All snippet commands accept `--workspace <workspace>` and fall back to the works
 - Stdout receives the original bytes, including for JSON files, with no extra newline. Download errors go to stderr. There is no `--output` flag.
 - All three read commands require `read:snippet:bitbucket`.
 
+### `bb snippet create --file <path> [--file <path> ...]`
+
+- `POST /snippets/{workspace}` sends multipart form data. Each `--file` adds a `file` part named after the local file's basename. At least one file is required.
+- `--title` supplies the optional `title` field. The form always sends `is_private=true` unless `--public` sets it to `false`. Anyone can read a public snippet.
+
+### `bb snippet update <id>` (alias `edit`)
+
+- `PUT /snippets/{workspace}/{encoded_id}` requires at least one change. Use `--title`, `--public` or `--private` for metadata. Omitting both visibility flags leaves visibility unchanged. The flags conflict with each other.
+- `--file <path>` adds or replaces a file. `--remove-file <name>` sends a `files` field with no corresponding `file` part. Both flags are repeatable. File changes use multipart form data with optional `title` and `is_private` fields. Metadata-only changes use JSON.
+- Both `create` and `update` reject missing or unreadable uploads and duplicate target names before sending a request. Each file needs a UTF-8 name. Removal paths follow the same rules as `snippet file`.
+- Both commands print the workspace and snippet details by default (`--output text`). `--output json` returns the API object. Grant both `read:snippet:bitbucket` and `write:snippet:bitbucket`.
+
 ## `bb version`
 
 ### `bb version` / `bb --version` / `bb -v`

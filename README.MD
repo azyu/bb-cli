@@ -108,6 +108,15 @@ bb snippet get B4 --workspace acme --output json --json-fields id,files
 bb snippet file B4 src/data.json --workspace acme > data.json
 ```
 
+New snippets are private by default. Use `--public` only if anyone should be able to read the files. Repeat `--file` to upload multiple files. Each keeps its local basename. `update` (alias `edit`) keeps the current visibility unless you pass `--public` or `--private`.
+
+```bash
+bb snippet create --workspace acme --title "Notes" --file notes.txt --file out.log
+bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log
+```
+
+For nested directories, create a snippet first, then use the Git URL in `bb snippet get B4 --workspace acme --output json --json-fields links` under `links.clone`. Clone the snippet, commit your files and push with Git.
+
 ### 4. Enable shell completion
 
 Generate a completion script for your shell (`bash`, `zsh`, `fish`, or `powershell`):
@@ -122,6 +131,7 @@ bb completion zsh
 |-------|-------------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
+| `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`) |
 | `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `activity` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
@@ -202,7 +212,7 @@ For read-only usage, start with this baseline set of scopes:
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
 
-Add `read:snippet:bitbucket` to list snippets, view metadata or download files.
+Add `read:snippet:bitbucket` to list snippets, view metadata or download files. To create or update snippets, also grant `write:snippet:bitbucket`. Write access does not include read access.
 
 Grant write scopes only when the endpoint requires them. Atlassian lists `read:pullrequest:bitbucket` for both creating and updating PR comments with an API token.
 
@@ -213,6 +223,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 |---------|-----------------|
 | `bb repo list` | `read:repository` |
 | `bb snippet list/get/file` | `read:snippet` |
+| `bb snippet create/update` | `read:snippet`, `write:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |

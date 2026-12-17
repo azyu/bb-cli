@@ -79,7 +79,7 @@ pub fn repo_usage() -> &'static str {
 }
 
 pub fn snippet_usage() -> &'static str {
-    "Workspace snippets\n\nUsage:\n  bb snippet <command> [--workspace WORKSPACE]\n\nCommands:\n  list            List snippets in a workspace\n  get (view)      Show metadata and file names\n  file            Write the original file bytes to stdout\n"
+    "Workspace snippets\n\nUsage:\n  bb snippet <command> [--workspace WORKSPACE]\n\nCommands:\n  list            List snippets in a workspace\n  get (view)      Show metadata and file names\n  file            Write the original file bytes to stdout\n  create          Upload files to a new snippet (private by default)\n  update (edit)   Update metadata or files\n"
 }
 
 pub fn pr_usage() -> &'static str {
@@ -126,7 +126,7 @@ pub fn bash_completion_script() -> &'static str {
   case "${prev}" in
     auth)       COMPREPLY=($(compgen -W "login status list switch logout" -- "${cur}")); return;;
     repo)       COMPREPLY=($(compgen -W "list" -- "${cur}")); return;;
-    snippet)    COMPREPLY=($(compgen -W "list get view file" -- "${cur}")); return;;
+    snippet)    COMPREPLY=($(compgen -W "list get view file create update edit" -- "${cur}")); return;;
     pr)         COMPREPLY=($(compgen -W "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks activity" -- "${cur}")); return;;
     pipeline)   COMPREPLY=($(compgen -W "list get steps log run stop cancel" -- "${cur}")); return;;
     commit)     COMPREPLY=($(compgen -W "report status" -- "${cur}")); return;;
@@ -147,7 +147,7 @@ _bb() {
   case $words[1] in
     auth)       subcmds=(login status list switch logout);;
     repo)       subcmds=(list);;
-    snippet)    subcmds=(list get view file);;
+    snippet)    subcmds=(list get view file create update edit);;
     pr)         subcmds=(list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks activity);;
     pipeline)   subcmds=(list get steps log run stop cancel);;
     commit)
@@ -168,7 +168,7 @@ pub fn fish_completion_script() -> &'static str {
     r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo snippet pr pipeline commit completion version skill help"
 complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list switch logout"
 complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
-complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view file"
+complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view file create update edit"
 complete -c bb -f -n '__fish_seen_subcommand_from pr' -a "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks activity"
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline' -a "list get steps log run stop cancel"
 complete -c bb -f -n '__fish_seen_subcommand_from commit; and not __fish_seen_subcommand_from report status' -a "report status"
@@ -184,7 +184,7 @@ pub fn powershell_completion_script() -> &'static str {
   $subcmds = @{
     'auth'       = @('login','status','list','switch','logout')
     'repo'       = @('list')
-    'snippet'    = @('list','get','view','file')
+    'snippet'    = @('list','get','view','file','create','update','edit')
     'pr'         = @('list','create','merge','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-resolve','comment-reopen','comments','diff','diffstat','statuses','checks','activity')
     'pipeline'   = @('list','get','steps','log','run','stop','cancel')
     'commit'     = @('report','status')

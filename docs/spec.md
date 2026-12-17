@@ -92,6 +92,7 @@
 - Bounded list requests use Bitbucket's `pagelen` range (`10..=100`), follow opaque `next` links as needed, and stop fetching as soon as the requested item limit is reached.
 - Support relative API paths and absolute URLs. Check scheme, host and effective port against the configured origin before authenticating each request, including pagination and redirects. Never replay writes.
 - Support `q`, `sort`, and `fields` query params where applicable.
+- Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
 - Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, or commit report deletion.
 - PR merge distinguishes HTTP 200 completion (matching PR number and `MERGED` state) from HTTP 202 acceptance. Preserve the requested PR number and any `Location` on acceptance without polling or resubmitting.

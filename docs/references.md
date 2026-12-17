@@ -96,6 +96,7 @@ Required client capabilities:
 - Pagination support (`values`, `next`, `pagelen` model)
 - Follow server-provided `next` link, not manual page URL construction
 - Keep authenticated requests on the configured API origin, including redirects and pagination
+- Use the same client for JSON requests and multipart snippet uploads
 - Require `next` in partial responses for multi-page reads and validate each page's `values` array
 - Common query parameters support (`q`, `sort`, `fields`)
 - Structured error handling for API failures and rate/permission issues
@@ -122,6 +123,8 @@ Operational UX:
 - `GET /snippets/{workspace}`
 - `GET /snippets/{workspace}/{encoded_id}`
 - `GET /snippets/{workspace}/{encoded_id}/files/{path}`
+- `POST /snippets/{workspace}`
+- `PUT /snippets/{workspace}/{encoded_id}`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
@@ -180,6 +183,7 @@ The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-gr
 
 Add only when needed:
 - To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
+- To create or update snippets, include both `read:snippet:bitbucket` and `write:snippet:bitbucket`. The [API token permissions](https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/) list these separately.
 - PR create/update: `write:pullrequest:bitbucket`
 - Pipeline run/update: `write:pipeline:bitbucket`
 - During development, run write-scope flows against a dedicated test repository/workspace first.
@@ -203,7 +207,7 @@ Rust migration decisions:
   - `bb auth login|status|list|switch|logout`
   - `bb api`
   - `bb repo list`
-  - `bb snippet list|get|file`
+  - `bb snippet list|get|file|create|update`
   - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|activity`
   - `bb pipeline list|get|steps|log|run|stop`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`

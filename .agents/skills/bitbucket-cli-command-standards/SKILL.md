@@ -16,7 +16,7 @@ Use this skill when changing CLI UX shape, including:
 
 ## Command Contract Rules
 
-- Keep top-level command groups aligned with the current command surface: `auth`, `repo`, `pr`, `pipeline`, `commit`, `api`, `completion`, `version`, `skill`.
+- Keep the top-level groups aligned with `auth`, `repo`, `snippet`, `pr`, `pipeline`, `commit`, `api`, `completion`, `version` and `skill`.
 - Use explicit flags for non-deterministic context (`--workspace`, `--repo`).
 - Keep human output concise and provide JSON mode for automation.
 - Avoid introducing flags/options not required by the current task.

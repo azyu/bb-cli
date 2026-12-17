@@ -8,6 +8,7 @@ pub mod runtime;
 pub mod version;
 
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
 
 pub use error::CliError;
 
@@ -423,6 +424,20 @@ pub enum SnippetAction {
     File {
         id: String,
         path: String,
+    },
+    Create {
+        files: Vec<PathBuf>,
+        title: Option<String>,
+        is_private: bool,
+        output: String,
+    },
+    Update {
+        id: String,
+        title: Option<String>,
+        files: Vec<PathBuf>,
+        remove_files: Vec<String>,
+        is_private: Option<bool>,
+        output: String,
     },
 }
 

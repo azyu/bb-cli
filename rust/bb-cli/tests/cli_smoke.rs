@@ -606,6 +606,285 @@ fn snippet_read_routes_api_errors_to_the_correct_stream() {
     denied.assert_hits(3);
 }
 
+fn has_form_part(request: &HttpMockRequest, disposition: &str, data: &[u8]) -> bool {
+    let Some(boundary) = request
+        .headers
+        .iter()
+        .flatten()
+        .find(|(key, _)| key.eq_ignore_ascii_case("content-type"))
+        .and_then(|(_, value)| value.strip_prefix("multipart/form-data; boundary="))
+    else {
+        return false;
+    };
+    let body = request.body.as_deref().unwrap_or_default();
+    let header = format!("--{boundary}\r\nContent-Disposition: form-data; {disposition}\r\n");
+    let Some(start) = body
+        .windows(header.len())
+        .position(|part| part == header.as_bytes())
+    else {
+        return false;
+    };
+    let part = &body[start..];
+    let Some(offset) = part.windows(4).position(|segment| segment == b"\r\n\r\n") else {
+        return false;
+    };
+    part[offset + 4..]
+        .strip_prefix(data)
+        .is_some_and(|rest| rest.starts_with(format!("\r\n--{boundary}").as_bytes()))
+}
+
+#[test]
+fn snippet_create_sends_private_multipart_with_binary_and_text_files() {
+    const BYTES: &[u8] = b"\x00\xff\xfe\r\n\x00data\n";
+    let server = MockServer::start();
+    let create = server.mock(|when, then| {
+        when.method(POST)
+            .path("/2.0/snippets/acme")
+            .header("authorization", "Bearer token-123")
+            .matches(|request| {
+                has_form_part(request, r#"name="title""#, b"My notes")
+                    && has_form_part(request, r#"name="is_private""#, b"true")
+                    && has_form_part(request, r#"name="file"; filename="data.bin""#, BYTES)
+                    && has_form_part(
+                        request,
+                        r#"name="file"; filename="my notes.txt""#,
+                        b"one\ntwo",
+                    )
+            });
+        then.status(201)
+            .json_body(json!({"id":"B4","title":"My notes","is_private":true}));
+    });
+    let temp = tempdir().unwrap();
+    let binary = temp.path().join("data.bin");
+    let text = temp.path().join("my notes.txt");
+    fs::write(&binary, BYTES).unwrap();
+    fs::write(&text, "one\ntwo").unwrap();
+    let output = run_snippet(
+        &server,
+        &[
+            "create",
+            "--file",
+            binary.to_str().unwrap(),
+            "--title",
+            "My notes",
+            "--file",
+            text.to_str().unwrap(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("acme") && stdout.contains("B4") && stdout.contains("My notes"));
+    create.assert();
+}
+
+#[test]
+fn snippet_create_public_is_explicit_and_returns_api_json() {
+    let server = MockServer::start();
+    let value = json!({"id":23, "is_private":false, "files":{"empty":{}}});
+    let create = server.mock(|when, then| {
+        when.method(POST)
+            .path("/2.0/snippets/acme")
+            .matches(|request| {
+                has_form_part(request, r#"name="is_private""#, b"false")
+                    && has_form_part(request, r#"name="file"; filename="empty""#, b"")
+            });
+        then.status(201).json_body(value.clone());
+    });
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("empty");
+    fs::write(&path, []).unwrap();
+    let output = run_snippet(
+        &server,
+        &[
+            "create",
+            "--public",
+            "--file",
+            path.to_str().unwrap(),
+            "--output",
+            "json",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        value
+    );
+    create.assert();
+}
+
+#[test]
+fn snippet_update_removes_files_without_uploading_a_file_or_changing_visibility() {
+    let server = MockServer::start();
+    let update = server.mock(|when, then| {
+        when.method(PUT)
+            .path("/2.0/snippets/acme/B4")
+            .matches(|request| {
+                let body = String::from_utf8_lossy(request.body.as_deref().unwrap_or_default());
+                has_form_part(request, r#"name="files""#, b"out.log")
+                    && body.contains("name=\"files\"\r\n\r\ndir/old.txt\r\n")
+                    && !body.contains("name=\"file\"")
+                    && !body.contains("name=\"is_private\"")
+                    && !body.contains("name=\"title\"")
+            });
+        then.json_body(json!({"id":"B4", "files":{}}));
+    });
+    let output = run_snippet(
+        &server,
+        &[
+            "update",
+            "B4",
+            "--remove-file",
+            "out.log",
+            "--remove-file",
+            "dir/old.txt",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("acme") && stdout.contains("B4"));
+    update.assert();
+}
+
+#[test]
+fn snippet_edit_combines_file_replacement_removal_and_metadata() {
+    let server = MockServer::start();
+    let update = server.mock(|when, then| {
+        when.method(PUT)
+            .path("/2.0/snippets/acme/B4")
+            .matches(|request| {
+                has_form_part(
+                    request,
+                    r#"name="file"; filename="notes.txt""#,
+                    b"new contents",
+                ) && has_form_part(request, r#"name="files""#, b"out.log")
+                    && has_form_part(request, r#"name="is_private""#, b"true")
+                    && has_form_part(request, r#"name="title""#, b"Updated")
+            });
+        then.json_body(json!({"id":"B4","title":"Updated"}));
+    });
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("notes.txt");
+    fs::write(&path, "new contents").unwrap();
+    let output = run_snippet(
+        &server,
+        &[
+            "edit",
+            "B4",
+            "--file",
+            path.to_str().unwrap(),
+            "--remove-file",
+            "out.log",
+            "--private",
+            "--title",
+            "Updated",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        json!({"id":"B4","title":"Updated"})
+    );
+    update.assert();
+}
+
+#[test]
+fn snippet_update_sends_only_explicit_metadata_in_json() {
+    let server = MockServer::start();
+    for (args, expected) in [
+        (&["--title", "New title"][..], json!({"title":"New title"})),
+        (&["--public"], json!({"is_private":false})),
+        (
+            &["--private", "--title", "New title"],
+            json!({"is_private":true, "title":"New title"}),
+        ),
+    ] {
+        let update = server.mock(|when, then| {
+            when.method(PUT)
+                .path("/2.0/snippets/acme/B4")
+                .header("content-type", "application/json")
+                .json_body(expected);
+            then.json_body(json!({"id":"B4"}));
+        });
+        let output = run_snippet(&server, &[&["update", "B4"][..], args].concat());
+        assert!(output.status.success(), "{output:?}");
+        update.assert();
+    }
+}
+
+#[test]
+fn snippet_writes_reject_missing_files_ambiguous_names_and_invalid_updates_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let temp = tempdir().unwrap();
+    let valid = temp.path().join("notes.txt");
+    fs::write(&valid, "ok").unwrap();
+    let valid = valid.to_str().unwrap();
+    let missing = temp.path().join("missing");
+    let missing = missing.to_str().unwrap();
+    for args in [
+        &["create"][..],
+        &["create", "--file", valid, "--public", "--private"],
+        &["update", "B4", "--public", "--private"],
+    ] {
+        let output = run_snippet(&server, args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+    }
+    for args in [
+        &["create", "--file", missing][..],
+        &["create", "--file", valid, "--file", missing],
+        &["create", "--file", temp.path().to_str().unwrap()],
+        &["create", "--file", valid, "--file", valid],
+        &["update", "B4"],
+        &["update", "B4", "--file", missing],
+        &["update", "..", "--title", "Title"],
+        &["update", "B4", "--remove-file", "../a"],
+        &[
+            "update",
+            "B4",
+            "--file",
+            valid,
+            "--remove-file",
+            "notes.txt",
+        ],
+    ] {
+        let output = run_snippet(&server, &[args, &["--output", "json"]].concat());
+        assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
+        assert!(output.stderr.is_empty());
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(matches!(
+            error["error"]["code"].as_str(),
+            Some("invalid_input" | "io_error")
+        ));
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn snippet_writes_return_json_errors_on_permission_denied() {
+    let server = MockServer::start();
+    let denied = server.mock(|_, then| {
+        then.status(403)
+            .json_body(json!({"error":{"message":"No access"}}));
+    });
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("file.txt");
+    fs::write(&path, "test").unwrap();
+    let path = path.to_str().unwrap();
+    for args in [
+        &["create", "--file", path][..],
+        &["update", "B4", "--title", "New"],
+        &["update", "B4", "--file", path],
+    ] {
+        let output = run_snippet(&server, &[args, &["--output", "json"]].concat());
+        assert_write_error(&output, "json", 403);
+    }
+    denied.assert_hits(3);
+}
+
 #[test]
 fn snippet_commands_appear_in_help_and_every_completion() {
     for args in [&[][..], &["snippet"], &["snippet", "--help"]] {
@@ -614,7 +893,7 @@ fn snippet_commands_appear_in_help_and_every_completion() {
         let text = String::from_utf8(output.stdout).unwrap();
         assert!(text.contains("snippet"));
         if !args.is_empty() {
-            for command in ["list", "get", "view", "file"] {
+            for command in ["list", "get", "view", "file", "create", "update", "edit"] {
                 assert!(text.contains(command), "{text}");
             }
             assert!(!text.contains("--repository"));
@@ -628,9 +907,8 @@ fn snippet_commands_appear_in_help_and_every_completion() {
             .replace(['"', '\''], "")
             .replace(',', " ");
         assert!(
-            script
-                .lines()
-                .any(|line| line.contains("snippet") && line.contains("list get view file")),
+            script.lines().any(|line| line.contains("snippet")
+                && line.contains("list get view file create update edit")),
             "{shell}"
         );
         assert!(

@@ -108,6 +108,15 @@ bb snippet get B4 --workspace acme --output json --json-fields id,files
 bb snippet file B4 src/data.json --workspace acme > data.json
 ```
 
+새 스니펫은 기본으로 비공개입니다. 누구나 읽을 수 있도록 공개할 때만 `--public`을 쓰세요. `--file`을 반복하면 파일 여러 개를 올릴 수 있습니다. 파일 이름은 로컬 경로에서 디렉터리를 제외한 부분입니다. `update`(별칭 `edit`)는 `--public`이나 `--private`을 지정해야 공개 범위를 변경합니다.
+
+```bash
+bb snippet create --workspace acme --title "Notes" --file notes.txt --file out.log
+bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log
+```
+
+하위 디렉터리까지 올리려면 먼저 스니펫을 만드세요. `bb snippet get B4 --workspace acme --output json --json-fields links` 결과의 `links.clone`에서 Git URL을 찾아 저장소를 복제한 뒤, Git으로 파일을 커밋하고 푸시하세요.
+
 ### 4. 셸 자동완성 활성화
 
 사용 중인 셸(`bash`, `zsh`, `fish`, `powershell`)에 맞는 자동완성 스크립트를 생성할 수 있습니다.
@@ -122,6 +131,7 @@ bb completion zsh
 |------|-----------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
+| `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`) |
 | `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `activity` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
@@ -202,7 +212,7 @@ bb auth status --profile work
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
 
-스니펫 목록과 메타데이터를 조회하거나 파일을 내려받으려면 `read:snippet:bitbucket`을 추가하세요.
+스니펫 목록과 메타데이터를 조회하거나 파일을 내려받으려면 `read:snippet:bitbucket`을 추가하세요. 생성하거나 수정하려면 `write:snippet:bitbucket`도 필요합니다. 쓰기 권한에 읽기 권한이 포함되지 않습니다.
 
 엔드포인트에서 요구하는 경우에만 쓰기 권한을 추가하세요. Atlassian 문서에 따르면 API 토큰으로 PR 댓글을 작성하거나 수정할 때 필요한 권한은 `read:pullrequest:bitbucket`입니다.
 
@@ -213,6 +223,7 @@ bb auth status --profile work
 |------|-----------|
 | `bb repo list` | `read:repository` |
 | `bb snippet list/get/file` | `read:snippet` |
+| `bb snippet create/update` | `read:snippet`, `write:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |

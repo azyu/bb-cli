@@ -1,6 +1,10 @@
+use std::collections::HashSet;
 use std::io::Write;
+use std::path::PathBuf;
 
 use reqwest::Method;
+use reqwest::blocking::multipart::Form;
+use serde_json::{Map, Value};
 
 use crate::error::CliError;
 use crate::{ListOutput, SnippetAction, SnippetRequest, WriteOutput, context, render};
@@ -28,11 +32,11 @@ pub(super) fn handle_snippet<O: Write>(
     request: &SnippetRequest,
     stdout: &mut O,
 ) -> Result<(), CliError> {
-    let target = || {
+    let target = || -> Result<_, CliError> {
         let (workspace, _) =
             context::resolve_repo_target(request.workspace.as_deref(), None, false)?;
         let client = client_from_profile(request.profile.as_deref())?;
-        Ok::<_, CliError>((workspace, client))
+        Ok((workspace, client))
     };
     match &request.action {
         SnippetAction::Help => {
@@ -99,6 +103,114 @@ pub(super) fn handle_snippet<O: Write>(
             validate_file_path(path)?;
             let (workspace, client) = target()?;
             client.get_file(&format!("/snippets/{workspace}/{id}/files"), path, stdout)
+        }
+        SnippetAction::Create {
+            files,
+            title,
+            is_private,
+            output,
+        } => {
+            let output = parse_write_output(output)?;
+            let form = snippet_form(files, &[], title.as_deref(), Some(*is_private))?;
+            let (workspace, client) = target()?;
+            let value =
+                client.request_multipart(Method::POST, &format!("/snippets/{workspace}"), form)?;
+            print_write(stdout, output, &workspace, &value)
+        }
+        SnippetAction::Update {
+            id,
+            title,
+            files,
+            remove_files,
+            is_private,
+            output,
+        } => {
+            context::validate_target_segment("snippet id", id)?;
+            let output = parse_write_output(output)?;
+            let (workspace, client) = target()?;
+            let path = format!("/snippets/{workspace}/{id}");
+            let value = if files.is_empty() && remove_files.is_empty() {
+                let mut body = Map::new();
+                if let Some(title) = title {
+                    body.insert("title".into(), Value::String(title.clone()));
+                }
+                if let Some(private) = is_private {
+                    body.insert("is_private".into(), Value::Bool(*private));
+                }
+                if body.is_empty() {
+                    return Err(CliError::InvalidInput(
+                        "provide at least one of --title, --file, --remove-file, --public or --private".into(),
+                    ));
+                }
+                client.request_value(Method::PUT, &path, &[], Some(Value::Object(body)))?
+            } else {
+                let form = snippet_form(files, remove_files, title.as_deref(), *is_private)?;
+                client.request_multipart(Method::PUT, &path, form)?
+            };
+            print_write(stdout, output, &workspace, &value)
+        }
+    }
+}
+
+fn snippet_form(
+    files: &[PathBuf],
+    remove_files: &[String],
+    title: Option<&str>,
+    is_private: Option<bool>,
+) -> Result<Form, CliError> {
+    let mut form = Form::new();
+    if let Some(title) = title {
+        form = form.text("title", title.to_owned());
+    }
+    if let Some(private) = is_private {
+        form = form.text("is_private", private.to_string());
+    }
+    let mut names = HashSet::new();
+    for path in files {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| CliError::InvalidInput("--file requires a UTF-8 file name".into()))?;
+        validate_file_path(name)?;
+        if !names.insert(name) {
+            return Err(CliError::InvalidInput(format!(
+                "duplicate snippet file name: {name}"
+            )));
+        }
+        if !path.is_file() {
+            return Err(CliError::InvalidInput(format!(
+                "--file must reference a regular file: {}",
+                path.display()
+            )));
+        }
+        form = form.file("file", path).map_err(|error| {
+            CliError::Io(format!("cannot open --file {}: {error}", path.display()))
+        })?;
+    }
+    for name in remove_files {
+        validate_file_path(name)?;
+        if !names.insert(name.as_str()) {
+            return Err(CliError::InvalidInput(format!(
+                "duplicate snippet file name: {name}"
+            )));
+        }
+        // Bitbucket removes a file when a "files" field has no matching "file" part.
+        form = form.text("files", name.clone());
+    }
+    Ok(form)
+}
+
+fn print_write(
+    stdout: &mut impl Write,
+    output: WriteOutput,
+    workspace: &str,
+    value: &Value,
+) -> Result<(), CliError> {
+    match output {
+        WriteOutput::Json => render::print_json(stdout, value),
+        WriteOutput::Text => {
+            writeln!(stdout, "Workspace: {workspace}")?;
+            write!(stdout, "{}", render::render_snippet(value)).map_err(CliError::from)
         }
     }
 }

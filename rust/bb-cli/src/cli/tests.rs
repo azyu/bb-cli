@@ -111,6 +111,87 @@ fn snippet_rejects_repository_selectors_and_unsupported_flags() {
 }
 
 #[test]
+fn snippet_create_maps_files_title_and_visibility() {
+    let request = parse_snippet(&[
+        "create",
+        "--file",
+        "src/a",
+        "--file",
+        "b",
+        "--title",
+        "Notes",
+        "--workspace",
+        "acme",
+    ]);
+    assert_eq!(request.workspace.as_deref(), Some("acme"));
+    let SnippetAction::Create {
+        files,
+        title,
+        is_private,
+        output,
+    } = request.action
+    else {
+        panic!("expected snippet create")
+    };
+    assert_eq!(
+        files,
+        [std::path::Path::new("src/a"), std::path::Path::new("b")]
+    );
+    assert_eq!(title.as_deref(), Some("Notes"));
+    assert!(is_private);
+    assert_eq!(output, "text");
+    assert!(matches!(
+        parse_snippet(&["create", "--file", "a", "--public"]).action,
+        SnippetAction::Create {
+            is_private: false,
+            ..
+        }
+    ));
+    assert!(parse_from(["bb", "snippet", "create", "--title", "No files"]).is_err());
+}
+
+#[test]
+fn snippet_update_and_edit_preserve_unspecified_visibility() {
+    for command in ["update", "edit"] {
+        let request = parse_snippet(&[
+            command,
+            "B4",
+            "--file",
+            "src/a",
+            "--remove-file",
+            "b",
+            "--remove-file",
+            "c",
+            "--output",
+            "json",
+        ]);
+        let SnippetAction::Update {
+            id,
+            files,
+            remove_files,
+            title,
+            is_private,
+            output,
+        } = request.action
+        else {
+            panic!("expected snippet update")
+        };
+        assert_eq!(id, "B4");
+        assert_eq!(files, [std::path::Path::new("src/a")]);
+        assert_eq!(remove_files, ["b", "c"]);
+        assert!(title.is_none() && is_private.is_none());
+        assert_eq!(output, "json");
+        assert!(parse_from(["bb", "snippet", command, "B4", "--public", "--private"]).is_err());
+    }
+    for (flag, expected) in [("--public", false), ("--private", true)] {
+        let request = parse_snippet(&["update", "B4", "--title", "Notes", flag]);
+        assert!(matches!(request.action,
+            SnippetAction::Update { title: Some(title), is_private: Some(private), .. }
+            if title == "Notes" && private == expected));
+    }
+}
+
+#[test]
 fn auth_storage_keychain_login_accepts_stdin() {
     let request = parse_from(["bb", "auth", "login", "--keychain", "--with-token"]);
     assert!(
