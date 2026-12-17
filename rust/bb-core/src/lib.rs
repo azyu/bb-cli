@@ -439,6 +439,10 @@ pub enum SnippetAction {
         is_private: Option<bool>,
         output: String,
     },
+    Delete {
+        id: String,
+        output: String,
+    },
 }
 
 #[derive(Debug, Clone)]

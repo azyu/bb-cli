@@ -94,7 +94,7 @@
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
-- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, or commit report deletion.
+- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, commit report deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
 - PR merge distinguishes HTTP 200 completion (matching PR number and `MERGED` state) from HTTP 202 acceptance. Preserve the requested PR number and any `Location` on acceptance without polling or resubmitting.
 - Pipeline build-number selectors (`--build <n>`, numeric positional) resolve through the numeric `{pipeline}` path segment (`GET /repositories/{workspace}/{repo_slug}/pipelines/{build_number}`) — observed Bitbucket Cloud behavior, not an officially documented contract; the pipelines list endpoint ignores `q=build_number`.
 - The build lookup verifies the returned `build_number` matches the request (mismatch is an internal error); a nonexistent build surfaces the API 404 as a plain API failure, same as UUID selectors.

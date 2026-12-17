@@ -50,7 +50,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen` or `commit report delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -74,6 +74,7 @@ bb version
 - Reads require `read:snippet:bitbucket`. Use `--workspace` or the workspace inferred from Git.
 - `create --file <path>` uploads one or more files. Repeat `--file` for each basename. Creation defaults to private. Use `--public` only when anonymous access is intended.
 - `update <id>` (alias `edit`) accepts `--title`, `--file`, `--remove-file <name>` and either `--public` or `--private`. Omit both visibility flags to keep the current setting. Verify the workspace and file names before writing. Both commands need `read:snippet:bitbucket` and `write:snippet:bitbucket`.
+- `delete <id>` removes the entire snippet without prompting. Verify the ID and workspace first. Only deletion needs `delete:snippet:bitbucket`. Use `update --remove-file` to remove one file.
 
 ### pr
 
@@ -124,6 +125,7 @@ bb pipeline --help
 bb api --help
 bb snippet create --help
 bb snippet update --help
+bb snippet delete --help
 bb pr create --help
 bb pr comment --help
 bb pr get --help

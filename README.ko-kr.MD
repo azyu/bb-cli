@@ -117,6 +117,8 @@ bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log
 
 하위 디렉터리까지 올리려면 먼저 스니펫을 만드세요. `bb snippet get B4 --workspace acme --output json --json-fields links` 결과의 `links.clone`에서 Git URL을 찾아 저장소를 복제한 뒤, Git으로 파일을 커밋하고 푸시하세요.
 
+`bb snippet delete B4 --workspace acme`는 확인을 요청하지 않고 스니펫 전체를 삭제합니다. 실행 전에 워크스페이스와 ID를 확인하세요. 파일 하나만 삭제하려면 `bb snippet update B4 --workspace acme --remove-file out.log`를 쓰세요.
+
 ### 4. 셸 자동완성 활성화
 
 사용 중인 셸(`bash`, `zsh`, `fish`, `powershell`)에 맞는 자동완성 스크립트를 생성할 수 있습니다.
@@ -131,7 +133,7 @@ bb completion zsh
 |------|-----------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
-| `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`) |
+| `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
 | `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `activity` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
@@ -156,7 +158,7 @@ bb completion zsh
 | 1 | 실행 오류 | 텍스트 모드에서는 표준 오류를 확인하세요. JSON 모드와 `bb api`에서는 표준 출력의 `error.code`와 `error.message`를 확인하세요. HTTP 오류에는 상태 코드가 표시됩니다. 안전한 짧은 메시지가 있으면 함께 표시됩니다. 429이면 안내된 시간만큼 기다리세요. 쓰기 요청을 다시 보내기 전에 처리 결과를 확인하세요. |
 | 2 | 인자 오류 | JSON을 요청했어도 표준 오류에 텍스트가 표시됩니다. 예를 들어 `auth switch`에는 `--profile <name>`이 필요합니다. |
 
-`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 `--all`, `pr list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. 각 페이지에는 `values` 배열이 필요합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
@@ -214,6 +216,8 @@ bb auth status --profile work
 
 스니펫 목록과 메타데이터를 조회하거나 파일을 내려받으려면 `read:snippet:bitbucket`을 추가하세요. 생성하거나 수정하려면 `write:snippet:bitbucket`도 필요합니다. 쓰기 권한에 읽기 권한이 포함되지 않습니다.
 
+스니펫 전체를 삭제할 때만 `delete:snippet:bitbucket`을 추가하세요.
+
 엔드포인트에서 요구하는 경우에만 쓰기 권한을 추가하세요. Atlassian 문서에 따르면 API 토큰으로 PR 댓글을 작성하거나 수정할 때 필요한 권한은 `read:pullrequest:bitbucket`입니다.
 
 <details>
@@ -224,6 +228,7 @@ bb auth status --profile work
 | `bb repo list` | `read:repository` |
 | `bb snippet list/get/file` | `read:snippet` |
 | `bb snippet create/update` | `read:snippet`, `write:snippet` |
+| `bb snippet delete` | `delete:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |

@@ -125,6 +125,7 @@ Operational UX:
 - `GET /snippets/{workspace}/{encoded_id}/files/{path}`
 - `POST /snippets/{workspace}`
 - `PUT /snippets/{workspace}/{encoded_id}`
+- `DELETE /snippets/{workspace}/{encoded_id}`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
@@ -190,7 +191,7 @@ Add only when needed:
 
 Avoid by default:
 - `admin:*`
-- `delete:*`
+- `delete:*`. Add `delete:snippet:bitbucket` only to delete snippets.
 - `write:permission:bitbucket` unless explicitly required
 
 ## 8) Implementation Status (2026-03-08)
@@ -207,7 +208,7 @@ Rust migration decisions:
   - `bb auth login|status|list|switch|logout`
   - `bb api`
   - `bb repo list`
-  - `bb snippet list|get|file|create|update`
+  - `bb snippet list|get|file|create|update|delete`
   - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|activity`
   - `bb pipeline list|get|steps|log|run|stop`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`

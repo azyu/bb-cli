@@ -192,6 +192,32 @@ fn snippet_update_and_edit_preserve_unspecified_visibility() {
 }
 
 #[test]
+fn snippet_delete_maps_id_workspace_profile_and_output() {
+    let request = parse_snippet(&[
+        "delete",
+        "B4",
+        "--workspace",
+        "acme",
+        "--profile",
+        "work",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(request.workspace.as_deref(), Some("acme"));
+    assert_eq!(request.profile.as_deref(), Some("work"));
+    assert!(
+        matches!(request.action, SnippetAction::Delete { id, output }
+        if id == "B4" && output == "json")
+    );
+    assert!(
+        matches!(parse_snippet(&["delete", "B4"]).action, SnippetAction::Delete { output, .. }
+        if output == "text")
+    );
+    assert!(parse_from(["bb", "snippet", "delete"]).is_err());
+    assert!(parse_from(["bb", "snippet", "delete", "B4", "-R", "acme/widgets"]).is_err());
+}
+
+#[test]
 fn auth_storage_keychain_login_accepts_stdin() {
     let request = parse_from(["bb", "auth", "login", "--keychain", "--with-token"]);
     assert!(

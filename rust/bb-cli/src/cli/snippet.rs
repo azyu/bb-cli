@@ -83,6 +83,13 @@ enum SnippetCommands {
         #[arg(long, default_value = "text")]
         output: String,
     },
+    /// Delete a snippet without prompting
+    Delete {
+        id: String,
+        /// Output format (text or json)
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
 }
 
 pub(super) fn map_request(args: SnippetArgs, profile: Option<String>) -> Request {
@@ -138,6 +145,7 @@ pub(super) fn map_request(args: SnippetArgs, profile: Option<String>) -> Request
             is_private: (public || private).then_some(private),
             output,
         },
+        Some(SnippetCommands::Delete { id, output }) => SnippetAction::Delete { id, output },
     };
     Request::Snippet(SnippetRequest {
         workspace: args.workspace,

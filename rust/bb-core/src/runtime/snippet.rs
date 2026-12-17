@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use reqwest::Method;
 use reqwest::blocking::multipart::Form;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::error::CliError;
 use crate::{ListOutput, SnippetAction, SnippetRequest, WriteOutput, context, render};
@@ -148,6 +148,29 @@ pub(super) fn handle_snippet<O: Write>(
                 client.request_multipart(Method::PUT, &path, form)?
             };
             print_write(stdout, output, &workspace, &value)
+        }
+        SnippetAction::Delete { id, output } => {
+            context::validate_target_segment("snippet id", id)?;
+            let output = parse_write_output(output)?;
+            let (workspace, client) = target()?;
+            client
+                .request_no_content(Method::DELETE, &format!("/snippets/{workspace}/{id}"), &[])
+                .map_err(|mut error| {
+                    if let CliError::Api { status: 403, body } = &mut error {
+                        body.push_str(". Deleting a snippet requires delete:snippet:bitbucket");
+                    }
+                    error
+                })?;
+            match output {
+                WriteOutput::Text => {
+                    writeln!(stdout, "Deleted snippet {id} in workspace {workspace}")
+                        .map_err(CliError::from)
+                }
+                WriteOutput::Json => render::print_json(
+                    stdout,
+                    &json!({ "workspace": workspace, "id": id, "action": "deleted", "ok": true }),
+                ),
+            }
         }
     }
 }

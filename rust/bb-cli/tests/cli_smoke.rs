@@ -886,6 +886,102 @@ fn snippet_writes_return_json_errors_on_permission_denied() {
 }
 
 #[test]
+fn snippet_delete_reports_workspace_and_id_only_after_204() {
+    let server = MockServer::start();
+    let delete = server.mock(|when, then| {
+        when.method(DELETE)
+            .path("/2.0/snippets/acme/B4")
+            .header("authorization", "Bearer token-123");
+        then.status(204);
+    });
+    let text = run_snippet(&server, &["delete", "B4"]);
+    assert!(text.status.success(), "{text:?}");
+    assert!(text.stderr.is_empty());
+    let message = String::from_utf8(text.stdout).unwrap();
+    assert!(message.contains("Deleted") && message.contains("B4") && message.contains("acme"));
+    let json = run_snippet(&server, &["delete", "B4", "--output", "json"]);
+    assert!(json.status.success(), "{json:?}");
+    assert!(json.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&json.stdout).unwrap(),
+        json!({"workspace":"acme","id":"B4","ok":true,"action":"deleted"})
+    );
+    delete.assert_hits(2);
+}
+
+#[test]
+fn snippet_delete_keeps_the_403_summary_and_names_the_required_scope() {
+    let server = MockServer::start();
+    let denied = server.mock(|when, then| {
+        when.method(DELETE).path("/2.0/snippets/acme/B4");
+        then.status(403)
+            .json_body(json!({"error":{"message":"Insufficient permissions"}}));
+    });
+    for mode in ["text", "json"] {
+        let output = run_snippet(&server, &["delete", "B4", "--output", mode]);
+        assert_write_error(&output, mode, 403);
+        let message = if mode == "json" {
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            value["error"]["message"].as_str().unwrap().to_owned()
+        } else {
+            String::from_utf8(output.stderr).unwrap()
+        };
+        assert!(message.contains("Insufficient permissions"), "{message}");
+        assert!(message.contains("delete:snippet:bitbucket"), "{message}");
+    }
+    denied.assert_hits(2);
+}
+
+#[test]
+fn snippet_delete_rejects_unexpected_status_without_false_scope_advice() {
+    let server = MockServer::start();
+    for status in [200, 202, 404, 429] {
+        let id = format!("B{status}");
+        let delete = server.mock(|when, then| {
+            when.method(DELETE).path(format!("/2.0/snippets/acme/{id}"));
+            then.status(status).body("<html>login</html>");
+        });
+        for mode in ["text", "json"] {
+            let output = run_snippet(&server, &["delete", &id, "--output", mode]);
+            assert_write_error(&output, mode, status);
+            let message = [output.stdout, output.stderr].concat();
+            let message = String::from_utf8(message).unwrap();
+            assert!(!message.contains("delete:snippet:bitbucket"));
+            assert!(!message.contains("deleted") && !message.contains("Deleted"));
+            assert!(!message.contains("<html>"));
+        }
+        delete.assert_hits(2);
+    }
+}
+
+#[test]
+fn snippet_delete_rejects_unsafe_targets_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(204);
+    });
+    for id in [
+        "",
+        ".",
+        "..",
+        "../other",
+        r"..\other",
+        "%2e%2e",
+        "x/y",
+        "x?y",
+        "x#y",
+    ] {
+        let output = run_snippet(&server, &["delete", id, "--output", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{id} {output:?}");
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+    }
+    let invalid_format = run_snippet(&server, &["delete", "B4", "--output", "table"]);
+    assert_eq!(invalid_format.status.code(), Some(1));
+    any.assert_hits(0);
+}
+
+#[test]
 fn snippet_commands_appear_in_help_and_every_completion() {
     for args in [&[][..], &["snippet"], &["snippet", "--help"]] {
         let output = bb_command().args(args).output().unwrap();
@@ -893,7 +989,9 @@ fn snippet_commands_appear_in_help_and_every_completion() {
         let text = String::from_utf8(output.stdout).unwrap();
         assert!(text.contains("snippet"));
         if !args.is_empty() {
-            for command in ["list", "get", "view", "file", "create", "update", "edit"] {
+            for command in [
+                "list", "get", "view", "file", "create", "update", "edit", "delete",
+            ] {
                 assert!(text.contains(command), "{text}");
             }
             assert!(!text.contains("--repository"));
@@ -908,7 +1006,7 @@ fn snippet_commands_appear_in_help_and_every_completion() {
             .replace(',', " ");
         assert!(
             script.lines().any(|line| line.contains("snippet")
-                && line.contains("list get view file create update edit")),
+                && line.contains("list get view file create update edit delete")),
             "{shell}"
         );
         assert!(

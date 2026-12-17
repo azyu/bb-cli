@@ -121,7 +121,8 @@ fn wants_json_errors(request: &Request) -> bool {
             SnippetAction::List { output, .. }
             | SnippetAction::Get { output, .. }
             | SnippetAction::Create { output, .. }
-            | SnippetAction::Update { output, .. } => output.trim().eq_ignore_ascii_case("json"),
+            | SnippetAction::Update { output, .. }
+            | SnippetAction::Delete { output, .. } => output.trim().eq_ignore_ascii_case("json"),
             SnippetAction::Help | SnippetAction::File { .. } => false,
         },
         Request::Pr(PrRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),

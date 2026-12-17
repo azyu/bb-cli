@@ -167,6 +167,12 @@ All snippet commands accept `--workspace <workspace>` and fall back to the works
 - Both `create` and `update` reject missing or unreadable uploads and duplicate target names before sending a request. Each file needs a UTF-8 name. Removal paths follow the same rules as `snippet file`.
 - Both commands print the workspace and snippet details by default (`--output text`). `--output json` returns the API object. Grant both `read:snippet:bitbucket` and `write:snippet:bitbucket`.
 
+### `bb snippet delete <id>`
+
+- `DELETE /snippets/{workspace}/{encoded_id}` deletes the entire snippet without a confirmation prompt. Check the workspace and ID first.
+- Only HTTP 204 confirms deletion. `--output text` (default) prints the deleted ID and workspace. `--output json` prints `{"workspace":"acme","id":"B4","action":"deleted","ok":true}` for snippet `B4` in `acme`.
+- HTTP 403 preserves the status and safe error summary and adds the required `delete:snippet:bitbucket` scope. Other errors follow the global error policy.
+
 ## `bb version`
 
 ### `bb version` / `bb --version` / `bb -v`
