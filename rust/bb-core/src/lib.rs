@@ -1,6 +1,7 @@
 pub mod client;
 pub mod config;
 pub mod context;
+mod credentials;
 pub mod error;
 pub mod render;
 pub mod runtime;
@@ -50,6 +51,7 @@ pub struct AuthLoginRequest {
     pub token: Option<String>,
     pub username: Option<String>,
     pub with_token: bool,
+    pub keychain: bool,
     pub base_url: Option<String>,
 }
 

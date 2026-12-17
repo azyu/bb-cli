@@ -9,37 +9,44 @@ This document is the contract baseline for `bb` command behavior.
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
 - Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
-- Repo selector: repo-scoped commands accept global `-R`/`--repository <workspace>/<repo>`; it supplies both target values, takes precedence over local Git inference, and cannot be combined with `--workspace` or `--repo`
+- Only `pr`, `pipeline` and `commit` operations accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
 - Profile selector: every command accepts global `--profile <name>`, before or after the subcommand (`bb --profile work pr list` and `bb pr list --profile work` are equivalent). It overrides the active profile for that invocation only. Two commands read it as their subject rather than as an override: `bb auth login` writes to it (falling back to `default`), and `bb auth switch` makes it active (required, missing value is a clap parse error)
 - Root help behavior: `bb` and top-level `bb --help` print the same top-level help with a short quick-start block for auth and common PR flows (`pr create`, `pr comments`) plus a note about `--output json`
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
 - Existing-PR commands under `bb pr` accept the pull request ID as positional `<id>` or `--id`; passing both in one invocation is an error
 - Selected read commands support `--json-fields <comma-separated-fields>` as a client-side JSON projection helper; it only works with `--output json`
+- For `--all`, explicit `pr list --limit`, or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
+- Absolute endpoints, pagination links and redirects must use the configured API scheme, host and effective port. The CLI only follows redirects that result in a read.
 - Output policy:
   - Human output for operator use (`table` or concise text)
   - JSON output for automation where supported
 - Error policy:
-  - Runtime failures for JSON-capable commands emit JSON error envelopes when JSON mode is selected
-  - CLI parse/help failures are emitted before runtime dispatch and remain clap-rendered text
+  - HTTP failures preserve the status and reason. The CLI shows only short, safe messages from bounded responses. For 429, it reports a numeric `Retry-After` delay in seconds or advises waiting. Check the result of a write before retrying.
+  - Exit 0 means success or acceptance. For `pr merge`, check `state` before acting on completion. Exit 1 means runtime failure. Read stderr in text mode or `error.code` and `error.message` on stdout in JSON mode and `bb api`.
+  - Parser errors exit 2 before any request. Errors go to stderr as text even when JSON is selected. Help exits 0.
 
 ## `bb auth`
 
 ### `bb auth login`
 - Purpose: Save token/base URL into a named profile and set it active.
 - Required inputs:
-  - `--token <value>` or `--with-token` or `BITBUCKET_TOKEN` environment variable
+  - Prefer `--with-token` for stdin. Bare `--token` also reads stdin. The CLI accepts `--token <value>` and the `BITBUCKET_TOKEN` environment variable.
 - Optional flags:
   - `--username` (Bitbucket username/email; when set, uses Basic auth)
   - `--base-url` (default: `https://api.bitbucket.org/2.0`)
   - `--with-token` (read token from stdin)
+  - `--keychain` (store the supplied token in macOS Keychain)
 - Optional env:
   - `BITBUCKET_USERNAME` (same as `--username`)
 - Auth behavior notes:
   - Personal API token: set `--username` to Atlassian account email (Basic auth for REST API).
   - Access-token-style profile: omit `--username` (Bearer mode for REST API).
+  - New profiles default to plaintext file storage. To migrate a file profile, repeat login with the same profile name, token, username if applicable, and `--keychain`. No other profile changes storage.
+  - Keychain logins retain an existing base URL when omitted. Subsequent logins keep Keychain storage even without the flag. Log out before changing that base URL or returning to file storage.
 - Output:
-  - Human: confirmation message with profile name
+  - Human: profile name, token storage and auth mode
 - Failure behavior:
+  - Unsupported or unavailable Keychain -> exit 1 without falling back to plaintext
   - Missing token -> non-zero exit with actionable message
   - Config write failure -> non-zero exit
 
@@ -47,8 +54,9 @@ This document is the contract baseline for `bb` command behavior.
 - Purpose: Show current/selected profile status without leaking secret values.
 - Optional flags: none
 - Output:
-  - Human only: profile name, base URL, auth mode, token configured state
+  - Human only: profile name, base URL, token storage, auth mode, token configured state
 - Failure behavior:
+  - Missing or inaccessible Keychain token -> exit 1 without printing the token
   - No active profile -> non-zero exit with login guidance
 
 ### `bb auth list`
@@ -77,6 +85,7 @@ This document is the contract baseline for `bb` command behavior.
 
 ### `bb auth logout`
 - Purpose: Remove a saved profile credential and clear/switch active profile.
+- For a Keychain profile, remove only its entry. A missing entry permits local logout. If Keychain denies access, exit 1 and retain the profile.
 - Optional flags: none
 - Output:
   - Human: removed profile name; prints new active profile when one remains
@@ -92,7 +101,7 @@ This document is the contract baseline for `bb` command behavior.
 - Optional flags:
   - `--method` (default: `GET`)
   - `--input <path>` (`-` reads the request body JSON from stdin)
-  - `--paginate` (follow `next` links and merge `values`)
+  - `--paginate` (GET only, follow `next` links and merge `values`)
   - `--q`, `--sort`, `--fields`
 - Output:
   - Pretty-printed JSON when the response `Content-Type` MIME subtype is `json` or ends with `+json`
@@ -100,10 +109,11 @@ This document is the contract baseline for `bb` command behavior.
   - Empty response body -> no output
   - `--paginate` always merges `values` and prints JSON
 - Failure behavior:
-  - API error -> non-zero exit with status/body summary
+  - API error -> non-zero exit with HTTP status
   - JSON content type with an undecodable body -> non-zero exit with `internal_error`
-  - `--paginate` with `--input` -> non-zero exit
-  - Missing endpoint arg -> non-zero exit with usage
+  - `--paginate` with `--input` or a non-GET method -> `invalid_input` before any request
+  - Each page must be an object with a `values` array. Empty arrays are valid. Missing or invalid arrays produce `internal_error` and exit 1 without partial output.
+  - Missing endpoint -> exit 1 with usage in the JSON `invalid_input` envelope
 
 ## `bb repo`
 
@@ -198,9 +208,11 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - `--close-branch` (delete source branch after merge)
   - `--output` (`text` default, `json`)
 - Output:
-  - `text`: merged PR summary and URL when provided by API
-  - `json`: merged pull request object
+  - HTTP 200 exits 0 only for the requested PR with `state: "MERGED"`. Text shows the merged PR summary and URL when available. JSON returns the merged pull request object.
+  - HTTP 202 exits 0 for acceptance only. Text shows `Merge pending for PR #<id>` and `Status: <url>` when available. JSON returns `{"id":42,"state":"PENDING","status_url":"/tasks/123"}` with the requested PR number and the `Location` header, or `null` for a missing link. The response body may be empty.
+  - The CLI neither polls nor resubmits the merge. Check the status before acting on completion.
 - Failure behavior:
+  - An unconfirmed 200 or a status other than 200 or 202 (including 409) exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -271,10 +283,11 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - pull request ID via positional `<id>` or `--id`
 - Optional flags:
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 204 only, exit 0):
   - `text`: approval removal confirmation
   - `json`: synthetic success envelope (`id`, `action`, `ok`)
 - Failure behavior:
+  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -303,10 +316,11 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - pull request ID via positional `<id>` or `--id`
 - Optional flags:
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 204 only, exit 0):
   - `text`: change-request removal confirmation
   - `json`: synthetic success envelope (`id`, `action`, `ok`)
 - Failure behavior:
+  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -330,6 +344,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Unsupported output -> non-zero exit
 
 ### `bb pr comment`
+- The API token scope for [creating a comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) is `read:pullrequest:bitbucket`.
 - Purpose: Create a new comment on a pull request. This command does not edit existing comments; use `bb pr comment-update` for that.
 - Required flags:
   - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
@@ -350,6 +365,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Unsupported output -> non-zero exit
 
 ### `bb pr comment-update`
+- The API token scope for [updating a comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) is `read:pullrequest:bitbucket`.
 - Purpose: Update an existing pull request comment.
 - Required flags:
   - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
@@ -393,10 +409,11 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 - Required flags: same as `bb pr comment-resolve`.
 - Optional flags:
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 204 only, exit 0):
   - `text`: `Reopened comment #<comment_id> on PR #<id>`
   - `json`: synthetic envelope `{"id": <pr_id>, "comment_id": <comment_id>, "action": "Reopened comment", "ok": true}` because the API returns 204 with no body
 - Failure behavior:
+  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Same input validation as `bb pr comment-resolve`
   - API 403 (reply comment), 404 (unknown or not resolved comment) -> non-zero exit with the API error
 
@@ -660,12 +677,13 @@ Shared flags for every `bb commit report` subcommand:
 - Purpose: Delete a report.
 - Optional flags:
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 204 only, exit 0):
   - `text`: `Deleted report <id> on commit <sha>`
   - `json`: synthetic object `{"commit", "id", "action": "deleted", "ok": true}`
 - Failure behavior:
+  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing `--commit` or `--id`, or an invalid value -> non-zero exit
-  - API error -> non-zero exit with status/body summary
+  - API error -> non-zero exit with HTTP status
 
 Shared flags for every `bb commit status` subcommand:
 - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url` (or `-R WORKSPACE/REPO`)

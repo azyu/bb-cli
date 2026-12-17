@@ -49,15 +49,10 @@ make install
 ### 1. Authenticate
 
 ```bash
-bb auth login --username "<bitbucket-email>" --token "<your-token>"
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --username "<bitbucket-email>" --with-token
 ```
 
-> [!TIP]
-> You can also pass the token over stdin or via environment variables instead of a command-line flag:
-> ```bash
-> echo "<token>" | bb auth login --username "<email>" --with-token
-> BITBUCKET_USERNAME="<email>" BITBUCKET_TOKEN="<token>" bb auth login
-> ```
+Pass the token on stdin. For an environment-only login, set `BITBUCKET_USERNAME` and `BITBUCKET_TOKEN`, then run `bb auth login`.
 
 ### 2. Verify your active profile
 
@@ -68,8 +63,8 @@ bb auth status
 > [!TIP]
 > To use multiple accounts, save each under a profile name. You can switch the active profile or override it for a single command:
 > ```bash
-> bb auth login --profile work     --username "<work-email>"     --token "<token>"
-> bb auth login --profile personal --username "<personal-email>" --token "<token>"
+> printf '%s\n' "$WORK_TOKEN" | bb auth login --profile work --username "<work-email>" --with-token
+> printf '%s\n' "$PERSONAL_TOKEN" | bb auth login --profile personal --username "<personal-email>" --with-token
 >
 > bb auth list                   # List saved profiles (* marks the active one)
 > bb auth list --output json     # Machine-readable profile list
@@ -81,7 +76,7 @@ bb auth status
 ### 3. Run common commands
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
-Outside a repository, or when targeting a different one, pass `-R <workspace>/<repo>` instead. Do not combine `-R` with `--workspace` or `--repo`.
+Use `-R <workspace>/<repo>` with `pr`, `pipeline` or `commit` commands to select a repository explicitly. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list`. For `bb api`, put the repository in the endpoint path.
 
 ```bash
 bb pr list
@@ -131,6 +126,26 @@ bb completion zsh
 > - Pipeline commands targeting a run (`get`, `steps`, `log`, `stop`) accept a positional build number or `{uuid}`, or `--build`/`--uuid`.
 > - Combine `--output json` with `--json-fields` when scripts or agents only need a subset of fields.
 
+## Automation
+
+Check the exit code before parsing stdout. Use `--output json` where supported. `bb api` uses the response content type and takes no `--output` flag.
+
+| Exit | Meaning | What to check |
+|---|---|---|
+| 0 | Success or acceptance | For `pr merge`, HTTP 200 must confirm the requested PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or JSON with `state: "PENDING"`, the requested `id` and a nullable `status_url`. Check the link or run `bb pr get` before continuing. Do not resubmit. |
+| 1 | Runtime failure | Read stderr in text mode. JSON mode and `bb api` return `error.code` and `error.message` on stdout. HTTP errors include the status and may include a short, filtered message. On 429, wait for the indicated delay and check write status before retrying. |
+| 2 | Argument error | Read the text on stderr, even if you requested JSON. For example, `auth switch` requires `--profile <name>`. |
+
+`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen` and `commit report delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+
+For `--all`, `pr list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Pagination requires a `values` array on each page. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
+
+```bash
+bb pr list -R acme/widgets --all --fields values.id,next --output json
+bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next
+bb pr get 42 -R acme/widgets --output json
+```
+
 ## Configuration and Auth
 
 `bb` resolves its configuration file in the following order:
@@ -138,6 +153,8 @@ bb completion zsh
 1. `BB_CONFIG_PATH`
 2. `$XDG_CONFIG_HOME/bb/config.json`
 3. `~/.config/bb/config.json`
+
+Only the third path requires a home directory.
 
 Supported authentication modes:
 
@@ -147,7 +164,18 @@ Supported authentication modes:
 | Access token | Bearer | No |
 
 > [!CAUTION]
-> Tokens are stored in plain text in your local config file. Make sure the file permissions are restricted to your user.
+> New profiles store tokens in plain text in the config file by default. Restrict access to your user. For unattended CI, use a job-specific `BB_CONFIG_PATH` and supply `BITBUCKET_TOKEN` to `bb auth login`.
+
+On macOS, use `--keychain` to store a token in Keychain. To migrate an existing profile, sign in again with its name and supply the token on stdin. Include the same username for Basic auth. Omit `--username` for Bearer auth.
+
+```bash
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --profile work --username "<email>" --keychain --with-token
+bb auth status --profile work
+```
+
+Check for `Token storage: macOS Keychain`. A successful login replaces that profile's file token with a Keychain reference. Other profiles and old backups stay unchanged. There is no automatic migration.
+
+Later logins keep using Keychain for that profile. If Keychain is unavailable, the command fails without saving the token to a file. To return to file storage or change the API base URL, first run `bb auth logout --profile work` to remove the profile and its Keychain entry. Then sign in again with the desired settings.
 
 For details on creating tokens and configuring permissions, see the Atlassian documentation:
 
@@ -164,7 +192,7 @@ For read-only usage, start with this baseline set of scopes:
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
 
-Only add `write:*` scopes when you need commands that create, update, or delete resources.
+Grant write scopes only when the endpoint requires them. Atlassian lists `read:pullrequest:bitbucket` for both creating and updating PR comments with an API token.
 
 <details>
 <summary>Command scope matrix</summary>
@@ -173,7 +201,9 @@ Only add `write:*` scopes when you need commands that create, update, or delete 
 |---------|-----------------|
 | `bb repo list` | `read:repository` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
-| `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline/comment/comment-update` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
+| `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
+| [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |
+| [`bb pr comment-update`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) | `read:pullrequest:bitbucket` |
 | `bb pr comment-resolve/comment-reopen` | `read:repository`, `read:pullrequest` |
 | `bb pipeline list/get/steps/log` | `read:repository`, `read:pipeline` |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |

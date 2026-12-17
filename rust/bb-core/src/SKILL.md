@@ -28,13 +28,16 @@ bb version
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
 - `bb pr comment` only creates a new comment. To edit an existing one use `bb pr comment-update <PR_ID> --comment-id <id> --content ...`.
+- Both comment creation and comment updates require the API token scope `read:pullrequest:bitbucket`.
 - Resolve a comment thread with `bb pr comment-resolve <PR_ID> --comment-id <id>` and reopen it with `bb pr comment-reopen`. Only top-level comments can be resolved (a reply ID returns 403), and resolving an already-resolved thread returns 409.
 - For write operations, do not guess IDs, branch names, or target repos. Resolve them first.
 - `bb pr create` uses `--destination`; `--body` is an accepted alias for `--description`, but `--base` and `--dest` are not accepted.
 - Use `bb api` when the wrapped command surface does not cover the operation you need.
 - `bb api` request bodies are JSON-only (`--input <file>` or `--input -`). Responses follow the server's content type: JSON responses print as pretty-printed JSON, anything else (pipeline step logs, diffs, binaries) prints the raw body verbatim — redirect large or binary output to a file. Pagination still requires JSON pages. Prefer the wrapped commands (`bb pipeline log`, `bb pr diff`) when you need their selector flags.
 - `bb api` has no `--output` flag. Passing one is a clap argument error on stderr; if you redirect stderr away you will see an empty result and misread it as empty data. Do not suppress stderr when probing flags.
-- Do not combine `bb api --input` with `--paginate`; paginated mode is read-only.
+- Use `bb api --paginate` only with GET and no input. Keep absolute endpoints on the configured API origin.
+- With `--all`, `--limit`, or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
+- On HTTP 429, wait for the indicated delay if present. Check whether a write took effect before retrying.
 - `bb pipeline get`/`steps`/`log`/`stop` (alias `cancel`) select a pipeline via a positional selector (`bb pipeline get 14588`, `bb pipeline stop 14588`, `bb pipeline log 14588 --step "{uuid}"`) — numeric means build number, brace-wrapped means UUID — or via the `--build <number>`/`--uuid "{uuid}"` flags; passing the positional together with either flag is an error. Braces are optional for `--step`/`--uuid`, but required on a positional selector — that is what distinguishes a UUID from a build number.
 - `bb pipeline list` returns the newest pipelines first by default (`sort=-created_on`) and only the first API page (typically 10 pipelines) unless `--all`. Use `--all` when the complete history is required; an explicit `--sort` overrides the default.
 - Raw `bb api repositories/<workspace>/<repo>/pipelines` calls do not inherit that default. Pass `--sort=-created_on` there when inspecting recent pipelines, and `--paginate` when the full history is required.
@@ -46,17 +49,18 @@ bb version
 - `bb commit report` and `bb commit status` require `--commit <sha>` (hex only; local `HEAD` is never assumed). Path-segment identifiers (`--id` on reports, `--key` on status `get`/`update`) accept only ASCII letters, digits, `-` `_` `.` `~` `{` `}`; for any other value use `bb api`.
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
-- Runtime failures in JSON mode return JSON error envelopes; parse/help failures stay text.
+- Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
+- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen` or `commit report delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
 ### auth
 
-- `login` - Save a profile and set it active.
+- `login` - Save a profile and set it active. New profiles default to plaintext config storage. On macOS, use `--keychain --with-token` to opt in or migrate the named profile. Keychain remains selected until logout. Never retry a failed Keychain login without the flag to bypass the failure.
 - `status` - Show current profile status without leaking token values.
 - `list` - List saved profiles and mark the active one.
 - `switch --profile <name>` - Set the active profile without re-entering credentials.
-- `logout` - Remove a saved profile.
+- `logout` - Remove the selected profile and its Keychain entry, if any.
 
 ### repo
 
@@ -67,6 +71,8 @@ bb version
 - `list`, `get`, `create`, `update`, `merge`
 - `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`
 - `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `activity`
+
+For `pr merge`, HTTP 200 returns the completed PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or returns `state: "PENDING"` and the requested `id`. Check `status_url` if available or look up the PR before continuing. Do not resubmit the merge.
 
 ### pipeline
 
@@ -122,7 +128,7 @@ bb commit status create --help
 ```bash
 # Auth
 bb auth status
-bb auth login --token "$BITBUCKET_TOKEN" --username you@example.com
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --with-token --username you@example.com
 
 # Read operations
 bb repo list --workspace acme --output json

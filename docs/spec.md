@@ -26,13 +26,16 @@
 
 ## Config and Auth
 - Config file path resolution:
-  - `BB_CONFIG_PATH` if set
-  - else `XDG_CONFIG_HOME/bb/config.json`
-  - else `~/.config/bb/config.json`
+  - Use a nonempty `BB_CONFIG_PATH` first.
+  - Otherwise use `XDG_CONFIG_HOME/bb/config.json` if `XDG_CONFIG_HOME` is nonempty.
+  - Only the `~/.config/bb/config.json` fallback requires a home directory.
 - Config model:
   - active profile name
   - map of named profiles
-  - each profile stores `base_url`, `token`, and optional `username`
+  - Each profile stores `base_url`, optional `username`, and either a plaintext `token` or a `keychain_id`.
+  - File storage remains the default for new profiles and CI. Only an explicit `auth login --keychain` migrates a file profile. Later logins keep that choice until logout.
+  - macOS Keychain entries use a random identifier, profile name and base URL. Resolve only the selected credential for status and API use. Listing and switching profiles require no credential access.
+  - Fail closed when Keychain is unavailable. Never fall back to file storage. Remove the selected entry on logout and restore the prior credential if saving config fails.
 - Default REST base URL: `https://api.bitbucket.org/2.0`
 - REST auth mode:
   - Basic auth when profile `username` is non-empty
@@ -45,6 +48,7 @@
   - global `--profile <name>`, accepted before or after the subcommand
   - else the active profile name stored in config (`current`)
   - `auth login` sets the profile it wrote as active; `auth switch` changes the active profile without re-supplying credentials
+  - `auth switch` requires `--profile <NAME>`. Show it in the usage line.
 - Environment-variable precedence is limited to config-path resolution and `auth login` input resolution; general command execution does not have a global env-over-config override layer. In particular there is no environment variable that selects a stored profile.
 
 ## Repo Inference
@@ -52,14 +56,15 @@
 - Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
+- Show the repository selector only for `pr`, `pipeline` and `commit`. Keep both flag positions valid.
 
 ## Output and Errors
-- Success data goes to stdout.
+- Success data goes to stdout. Exit 0 covers successful commands, including accepted merges and help. Runtime errors exit 1. CLI parse errors exit 2 before dispatch.
 - Text-mode runtime errors go to stderr with non-zero exit status.
 - Commands that support machine-readable output emit JSON to stdout.
 - Runtime failures for JSON-capable commands emit JSON error envelopes when that command is running in JSON mode.
 - CLI parse/help errors are emitted by `bb-cli` before runtime dispatch and therefore remain clap-rendered text output.
-- `bb api` request bodies are JSON-only; `--paginate` is JSON-only.
+- `bb api` request bodies are JSON-only. `--paginate` requires GET without input and returns JSON.
 - `bb api` success output follows the response `Content-Type`: pretty-printed JSON when the MIME subtype is `json` or ends with `+json`, otherwise the raw response body verbatim. Empty bodies print nothing.
 - `bb api` runtime failures still emit JSON error envelopes.
 - `--fields` is Bitbucket API query passthrough.
@@ -80,11 +85,14 @@
 
 ## Bitbucket Client Rules
 - Interactive `bb pr list --all` writes page progress to stderr only when stderr is a TTY; piped and captured executions remain quiet.
-- Follow server-provided pagination via `next`.
+- Each list page must be a JSON object with a `values` array. Follow opaque `next` links without reapplying the initial query.
+- Multi-page requests with `fields` require an explicit `next` selector and no exclusions. Reject incompatible projections before sending the request.
 - Bounded list requests use Bitbucket's `pagelen` range (`10..=100`), follow opaque `next` links as needed, and stop fetching as soon as the requested item limit is reached.
-- Support both relative API paths and absolute URLs.
+- Support relative API paths and absolute URLs. Check scheme, host and effective port against the configured origin before authenticating each request, including pagination and redirects. Never replay writes.
 - Support `q`, `sort`, and `fields` query params where applicable.
-- Surface API failures with HTTP status and short response-body context.
+- Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
+- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, or commit report deletion.
+- PR merge distinguishes HTTP 200 completion (matching PR number and `MERGED` state) from HTTP 202 acceptance. Preserve the requested PR number and any `Location` on acceptance without polling or resubmitting.
 - Pipeline build-number selectors (`--build <n>`, numeric positional) resolve through the numeric `{pipeline}` path segment (`GET /repositories/{workspace}/{repo_slug}/pipelines/{build_number}`) — observed Bitbucket Cloud behavior, not an officially documented contract; the pipelines list endpoint ignores `q=build_number`.
 - The build lookup verifies the returned `build_number` matches the request (mismatch is an internal error); a nonexistent build surfaces the API 404 as a plain API failure, same as UUID selectors.
 - `bb pipeline run` posts a branch `pipeline_ref_target` and adds `target.selector` (`{type: "custom", pattern}`) only when a custom pipeline is requested; the pattern is sent as given (blank values are rejected, other values are not trimmed).

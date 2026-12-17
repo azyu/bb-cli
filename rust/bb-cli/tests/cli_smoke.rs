@@ -84,6 +84,94 @@ fn skill_prints_embedded_skill() {
 }
 
 #[test]
+fn auth_config_precedence_without_home() {
+    let root = tempdir().unwrap();
+    let explicit = root.path().join("explicit.json");
+    let xdg = root.path().join("xdg");
+    let home = root.path().join("home");
+    for (name, path) in [
+        ("explicit", explicit.clone()),
+        ("xdg", xdg.join("bb/config.json")),
+        ("home", home.join(".config/bb/config.json")),
+    ] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write_config(&path, &format!("https://{name}.invalid"));
+    }
+    for (use_explicit, use_xdg, use_home, expected) in [
+        (true, true, false, "explicit"),
+        (false, true, true, "xdg"),
+        (false, true, false, "xdg"),
+        (false, false, true, "home"),
+    ] {
+        let mut cmd = bb_command();
+        cmd.env_clear().args(["auth", "status"]);
+        if use_explicit {
+            cmd.env("BB_CONFIG_PATH", &explicit);
+        }
+        if use_xdg {
+            cmd.env("XDG_CONFIG_HOME", &xdg);
+        }
+        if use_home {
+            cmd.env("HOME", &home);
+        }
+        let output = cmd.output().unwrap();
+        assert!(output.status.success(), "failed to select {expected}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains(&format!("https://{expected}.invalid")));
+        assert!(!text.contains("token-123"));
+    }
+    let output = bb_command()
+        .env_clear()
+        .args(["auth", "status"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("home directory"));
+}
+
+#[test]
+fn auth_storage_file_login_works_in_ci_without_home() {
+    let temp = tempdir().unwrap();
+    let config = temp.path().join("config.json");
+    let output = bb_command()
+        .env_clear()
+        .env("BB_CONFIG_PATH", &config)
+        .env("BITBUCKET_TOKEN", "ci-marker")
+        .args(["auth", "login"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("ci-marker"));
+    assert!(text.contains("plaintext"));
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(config).unwrap()).unwrap();
+    assert_eq!(saved["profiles"]["default"]["token"], "ci-marker");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn auth_storage_unsupported_keychain_leaves_file_profile_alone() {
+    let temp = tempdir().unwrap();
+    let config = temp.path().join("config.json");
+    write_config(&config, "https://mock.invalid");
+    let original = fs::read(&config).unwrap();
+    let output = bb_command()
+        .env_clear()
+        .env("BB_CONFIG_PATH", &config)
+        .env("BITBUCKET_TOKEN", "replacement-marker")
+        .args(["auth", "login", "--keychain"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("Keychain unavailable"));
+    assert!(!error.contains("replacement-marker"));
+    assert_eq!(fs::read(config).unwrap(), original);
+}
+
+#[test]
 fn auth_status_without_login_writes_error_to_stderr() {
     let temp = tempdir().unwrap();
     let output = bb_command()
@@ -410,6 +498,92 @@ fn pr_list_all_is_quiet_when_stderr_is_not_a_terminal() {
 }
 
 #[test]
+fn help_contract_limits_repository_to_supported_groups() {
+    for (args, supported) in [
+        (&["api"][..], false),
+        (&["auth", "switch"], false),
+        (&["repo", "list"], false),
+        (&["completion"], false),
+        (&["version"], false),
+        (&["skill"], false),
+        (&["pr", "list"], true),
+        (&["pipeline", "get"], true),
+        (&["commit", "report", "list"], true),
+    ] {
+        let output = bb_command().args(args).arg("--help").output().unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        assert!(output.stderr.is_empty());
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(help.contains("--repository"), supported, "{args:?}");
+        assert_eq!(help.contains("-R,"), supported, "{args:?}");
+    }
+}
+
+#[test]
+fn help_contract_switch_requires_profile() {
+    let output = bb_command()
+        .args(["auth", "switch", "--help"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains("Usage: bb auth switch --profile <NAME>"));
+}
+
+#[test]
+fn help_contract_invalid_commands_never_send_requests() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let (_temp, config) = report_config(&server);
+    for args in [
+        &["api", "user", "-R", "acme/widgets"][..],
+        &["-R", "acme/widgets", "api", "user"],
+        &["auth", "switch"],
+        &["auth", "switch", "--profile", "  "],
+        &["repo", "list", "-R", "acme/widgets"],
+        &[
+            "pr",
+            "list",
+            "-R",
+            "acme/widgets",
+            "--repo",
+            "widgets",
+            "--output",
+            "json",
+        ],
+        &["api", "user", "--output", "json"],
+    ] {
+        let output = bb_command()
+            .args(args)
+            .env("BB_CONFIG_PATH", &config)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+    for mode in ["text", "json"] {
+        let output = run_write(
+            &server,
+            &["pr", "merge", "42", "--strategy", "invalid"],
+            mode,
+        );
+        assert_eq!(output.status.code(), Some(1));
+        if mode == "json" {
+            assert!(output.stderr.is_empty());
+            let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(body["error"]["code"], "invalid_input");
+        } else {
+            assert!(output.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("--strategy"));
+        }
+    }
+    any.assert_hits(0);
+}
+
+#[test]
 fn api_help_includes_input_flag() {
     let output = bb_command()
         .args(["api", "--help"])
@@ -419,6 +593,28 @@ fn api_help_includes_input_flag() {
 
     let stdout = String::from_utf8(output.stdout).expect("stdout should be utf-8");
     assert!(stdout.contains("--input <INPUT>"));
+    assert!(stdout.contains("Usage: bb api [OPTIONS] <ENDPOINT>"));
+    assert!(!stdout.contains("[ENDPOINT]"));
+}
+
+#[test]
+fn help_contract_missing_api_endpoint_keeps_json_usage_error() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let output = run_api(&server, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "invalid_input");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("<endpoint>")
+    );
+    any.assert_hits(0);
 }
 
 #[test]
@@ -510,10 +706,12 @@ fn api_post_with_stdin_input_sends_json_body() {
 
 #[test]
 fn api_rejects_paginate_with_input() {
-    let temp = tempdir().unwrap();
-    let config_path = temp.path().join("config.json");
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let (temp, config_path) = report_config(&server);
     let body_path = temp.path().join("body.json");
-    write_config(&config_path, "https://api.bitbucket.org/2.0");
     fs::write(&body_path, r#"{"content":{"raw":"reply body"}}"#).unwrap();
 
     let output = bb_command()
@@ -539,6 +737,354 @@ fn api_rejects_paginate_with_input() {
         body["error"]["message"],
         "--paginate cannot be combined with --input"
     );
+    any.assert_hits(0);
+}
+
+fn run_api(server: &MockServer, args: &[&str]) -> std::process::Output {
+    let (_temp, config) = report_config(server);
+    bb_command()
+        .arg("api")
+        .args(args)
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn pagination_rejects_non_get_before_network() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.json_body(json!({"values":[]}));
+    });
+    for method in ["POST", "put", "DELETE", "PATCH", "HEAD"] {
+        let output = run_api(&server, &["items", "--paginate", "--method", method]);
+        assert_eq!(output.status.code(), Some(1));
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+        assert!(body["error"]["message"].as_str().unwrap().contains("GET"));
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn pagination_requires_values_array() {
+    for page in [
+        json!({"id":42}),
+        json!({"values":null}),
+        json!({"values":{}}),
+        json!([[], null, null]),
+        json!({"values":[]}),
+    ] {
+        let server = MockServer::start();
+        let first = server.mock(|when, then| {
+            when.method(GET).path("/2.0/items");
+            then.json_body(page.clone());
+        });
+        let output = run_api(&server, &["items", "--paginate", "--method", "get"]);
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        if page["values"].is_array() {
+            assert!(output.status.success());
+            assert_eq!(body, json!([]));
+        } else {
+            assert_eq!(output.status.code(), Some(1));
+            assert!(
+                body["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("values")
+            );
+        }
+        first.assert();
+    }
+}
+
+#[test]
+fn pagination_partial_fields_preserve_opaque_next() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.path("/2.0/repositories/acme/widgets/pullrequests")
+            .query_param("fields", "values.id,next")
+            .query_param("pagelen", "100");
+        then.json_body(json!({
+            "values": (1..=100).map(|id| json!({"id":id})).collect::<Vec<_>>(),
+            "next": format!("{}/opaque?cursor=a%2Bb%3D", server.base_url())
+        }));
+    });
+    let second = server.mock(|when, then| {
+        when.path("/opaque").query_param("cursor", "a+b=");
+        then.json_body(json!({"values":[{"id":101}]}));
+    });
+    let (_temp, config) = report_config(&server);
+    for (flags, count) in [
+        (&["--all"][..], 101),
+        (&["--limit", "100"], 100),
+        (&["--limit", "101"], 101),
+    ] {
+        let output = bb_command()
+            .args([
+                "pr",
+                "list",
+                "-R",
+                "acme/widgets",
+                "--output",
+                "json",
+                "--fields",
+                "values.id,next",
+            ])
+            .args(flags)
+            .env("BB_CONFIG_PATH", &config)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(rows.len(), count);
+        assert_eq!(rows.last(), Some(&json!({"id":count})));
+    }
+    first.assert_hits(3);
+    second.assert_hits(2);
+}
+
+#[test]
+fn pagination_resolves_query_only_next_against_the_page() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.path("/2.0/items").query_param("pagelen", "100");
+        then.json_body(json!({"values":[1], "next":"?cursor=a%2Bb"}));
+    });
+    let second = server.mock(|when, then| {
+        when.path("/2.0/items").query_param("cursor", "a+b");
+        then.json_body(json!({"values":[2]}));
+    });
+    let output = run_api(&server, &["items", "--paginate"]);
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Vec<u64>>(&output.stdout).unwrap(),
+        [1, 2]
+    );
+    first.assert();
+    second.assert();
+}
+
+#[test]
+fn pagination_rejects_fields_that_hide_next() {
+    let server = MockServer::start();
+    let first = server.mock(|_, then| {
+        then.json_body(json!({"values": (1..=100).collect::<Vec<_>>()}));
+    });
+    let (_temp, config) = report_config(&server);
+    for flags in [&["--all"][..], &["--limit", "101"]] {
+        let output = bb_command()
+            .args([
+                "pr",
+                "list",
+                "-R",
+                "acme/widgets",
+                "--output",
+                "json",
+                "--fields",
+                "values.id",
+            ])
+            .args(flags)
+            .env("BB_CONFIG_PATH", &config)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+        assert!(body["error"]["message"].as_str().unwrap().contains("next"));
+    }
+    for args in [
+        &["items", "--paginate", "--fields=values.id,-next"][..],
+        &["items?fields=values.id", "--paginate"],
+    ] {
+        assert_eq!(run_api(&server, args).status.code(), Some(1));
+    }
+    first.assert_hits(0);
+}
+
+#[test]
+fn http_safety_blocks_foreign_endpoints_pages_and_redirects() {
+    let server = MockServer::start();
+    let other = MockServer::start();
+    let foreign = other.mock(|_, then| {
+        then.json_body(json!({"values":[]}));
+    });
+    let url = format!("{}/other?key=private-marker", other.base_url());
+    let first = server.mock(|when, then| {
+        when.path("/2.0/items").header_exists("authorization");
+        then.json_body(json!({"values":[1],"next":url}));
+    });
+    let redirect = server.mock(|when, then| {
+        when.path("/2.0/redirect").header_exists("authorization");
+        then.status(302).header("location", &url);
+    });
+    for args in [&[url.as_str()][..], &["items", "--paginate"], &["redirect"]] {
+        let output = run_api(&server, args);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("private-marker"));
+        assert!(output.stderr.is_empty());
+    }
+    foreign.assert_hits(0);
+    first.assert();
+    redirect.assert();
+}
+
+#[test]
+fn http_safety_rejects_userinfo_and_keeps_safe_absolute_urls() {
+    let server = MockServer::start();
+    let endpoint = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/items")
+            .header("authorization", "Bearer token-123");
+        then.json_body(json!({"ok":true}));
+    });
+    let safe = format!("{}/2.0/items", server.base_url());
+    let unsafe_url = safe.replace("://", "://user:private-marker@");
+    let rejected = run_api(&server, &[&unsafe_url]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(!String::from_utf8_lossy(&rejected.stdout).contains("private-marker"));
+    endpoint.assert_hits(0);
+    let accepted = run_api(&server, &[&safe]);
+    assert!(accepted.status.success());
+    endpoint.assert();
+}
+
+#[test]
+fn http_safety_does_not_replay_writes() {
+    let server = MockServer::start();
+    let post = server.mock(|when, then| {
+        when.method(POST).path("/2.0/items");
+        then.status(307).header("location", "/retry");
+    });
+    let retry = server.mock(|when, then| {
+        when.path("/retry");
+        then.status(204);
+    });
+    let output = run_api(&server, &["items", "--method", "POST"]);
+    assert_eq!(output.status.code(), Some(1));
+    post.assert();
+    retry.assert_hits(0);
+}
+
+#[test]
+fn http_safety_omits_untrusted_retry_header_and_unexpected_success_body() {
+    for status in [429, 200] {
+        let server = MockServer::start();
+        let delete = server.mock(|when, then| {
+            when.method(DELETE)
+                .path("/2.0/repositories/acme/widgets/pullrequests/42/approve");
+            then.status(status)
+                .header("retry-after", "private-marker")
+                .body("private-marker");
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "unapprove", "42"], mode);
+            assert_write_error(&output, mode, status);
+            let message = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+            assert!(!message.contains("private-marker"));
+            if status == 429 {
+                assert!(message.contains("Try again later"));
+            }
+        }
+        delete.assert_hits(2);
+    }
+}
+
+#[test]
+fn http_safety_bounds_errors_and_limits_retry_guidance() {
+    for (status, mime, body) in [
+        (
+            429,
+            "application/json",
+            json!({"error":{"message":"private-marker","detail":"界".repeat(5000)}}).to_string(),
+        ),
+        (403, "text/html", "<html>private-marker</html>".repeat(500)),
+        (403, "text/html", "private-marker".to_string()),
+        (
+            403,
+            "application/octet-stream",
+            "private-marker".to_string(),
+        ),
+        (403, "application/json", "private-marker".to_string()),
+        (
+            500,
+            "text/plain",
+            format!("{}private-marker", "界".repeat(5000)),
+        ),
+        (
+            400,
+            "application/json",
+            r#"{"error":{"message":"Bearer private-marker"}}"#.to_string(),
+        ),
+    ] {
+        let server = MockServer::start();
+        let merge = server.mock(|when, then| {
+            when.method(POST).path(MERGE_PATH);
+            then.status(status)
+                .header("content-type", mime)
+                .header(
+                    "retry-after",
+                    if status == 429 {
+                        "17"
+                    } else {
+                        "private-marker"
+                    },
+                )
+                .body(&body);
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "merge", "42"], mode);
+            assert_write_error(&output, mode, status);
+            let message = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+            assert!(message.len() < 512);
+            assert!(!message.contains("private-marker"));
+            if status == 429 {
+                assert!(message.contains("17 seconds"));
+            }
+        }
+        merge.assert_hits(2);
+    }
+}
+
+#[test]
+fn http_safety_keeps_short_api_messages_without_echoing_secrets() {
+    for (body, expected) in [
+        (
+            json!({"error":{"message":"Missing permission","detail":"private-marker"}}),
+            Some("Missing permission"),
+        ),
+        (
+            json!({"error":{"message":"권한이 없습니다"}}),
+            Some("권한이 없습니다"),
+        ),
+        (json!({"error":{"message":"token-123"}}), None),
+        (
+            json!({"error":{"message":"Authorization: Basic private-marker"}}),
+            None,
+        ),
+        (
+            json!({"error":{"message":"https://example.invalid/?code=private-marker"}}),
+            None,
+        ),
+        (json!({"error":{"message":"password=private-marker"}}), None),
+    ] {
+        let server = MockServer::start();
+        let denied = server.mock(|when, then| {
+            when.method(POST).path(MERGE_PATH);
+            then.status(403).json_body(body.clone());
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "merge", "42"], mode);
+            assert_write_error(&output, mode, 403);
+            let message = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+            assert!(!message.contains("private-marker"));
+            assert!(!message.contains("token-123"));
+            if let Some(expected) = expected {
+                assert!(message.contains(expected), "{message}");
+            }
+        }
+        denied.assert_hits(2);
+    }
 }
 
 #[test]
@@ -2461,6 +3007,196 @@ fn pr_comment_get_rejects_list_flags() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).expect("stderr should be utf-8");
     assert!(stderr.contains("--comment-id cannot be combined with --all, --q, or --sort"));
+}
+
+fn run_write(server: &MockServer, args: &[&str], mode: &str) -> std::process::Output {
+    let (_temp, config) = report_config(server);
+    bb_command()
+        .args(args)
+        .args(["-R", "acme/widgets", "--output", mode])
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap()
+}
+
+fn assert_write_error(output: &std::process::Output, mode: &str, status: u16) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let expected = format!("status {status}");
+    if mode == "json" {
+        assert!(output.stderr.is_empty());
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "api_error");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&expected)
+        );
+    } else {
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(&expected));
+    }
+}
+
+#[test]
+fn write_outcome_delete_requires_204() {
+    let cases: &[(&[&str], &str)] = &[
+        (&["pr", "unapprove", "42"], "pullrequests/42/approve"),
+        (
+            &["pr", "remove-request-changes", "42"],
+            "pullrequests/42/request-changes",
+        ),
+        (
+            &["pr", "comment-reopen", "42", "--comment-id", "7"],
+            "pullrequests/42/comments/7/resolve",
+        ),
+        (
+            &[
+                "commit", "report", "delete", "--commit", "110daa97", "--id", "ci",
+            ],
+            "commit/110daa97/reports/ci",
+        ),
+    ];
+    for (args, path) in cases {
+        for status in [204, 200, 303] {
+            let server = MockServer::start();
+            let delete = server.mock(|when, then| {
+                when.method(DELETE)
+                    .path(format!("/2.0/repositories/acme/widgets/{path}"));
+                let then = then.status(status);
+                if status == 303 {
+                    then.header("location", "/login");
+                } else if status == 200 {
+                    then.header("content-type", "text/html")
+                        .body("<html>login</html>");
+                }
+            });
+            let login = server.mock(|when, then| {
+                when.method(GET).path("/login");
+                then.status(200)
+                    .header("content-type", "text/html")
+                    .body("<html>login</html>");
+            });
+            for mode in ["text", "json"] {
+                let output = run_write(&server, args, mode);
+                if status == 204 {
+                    assert_eq!(output.status.code(), Some(0), "{output:?}");
+                    assert!(output.stderr.is_empty());
+                    assert!(!output.stdout.is_empty());
+                    if mode == "json" {
+                        let body: serde_json::Value =
+                            serde_json::from_slice(&output.stdout).unwrap();
+                        assert_eq!(body["ok"], true);
+                    }
+                } else {
+                    assert_write_error(&output, mode, 200);
+                }
+            }
+            delete.assert_hits(2);
+            login.assert_hits(if status == 303 { 2 } else { 0 });
+        }
+    }
+}
+
+const MERGE_PATH: &str = "/2.0/repositories/acme/widgets/pullrequests/42/merge";
+
+#[test]
+fn write_outcome_merge_pending() {
+    for (body, location) in [
+        ("", Some("/tasks/123")),
+        (r#"{"task_status":"PENDING","id":99}"#, Some("/tasks/123")),
+        ("", None),
+    ] {
+        let server = MockServer::start();
+        let merge = server.mock(|when, then| {
+            when.method(POST).path(MERGE_PATH);
+            let then = then.status(202).body(body);
+            if let Some(url) = location {
+                then.header("Location", url);
+            }
+        });
+        let poll = server.mock(|when, then| {
+            when.method(GET);
+            then.status(404);
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "merge", "42"], mode);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert!(output.stderr.is_empty());
+            if mode == "json" {
+                let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(
+                    value,
+                    json!({"id":42,"state":"PENDING","status_url":location})
+                );
+            } else {
+                let link = location
+                    .map(|url| format!("Status: {url}\n"))
+                    .unwrap_or_default();
+                assert_eq!(
+                    String::from_utf8(output.stdout).unwrap(),
+                    format!("Merge pending for PR #42\n{link}")
+                );
+            }
+        }
+        merge.assert_hits(2);
+        poll.assert_hits(0);
+    }
+}
+
+#[test]
+fn write_outcome_merge_completed_or_refused() {
+    let pr = json!({"id":42,"state":"MERGED","title":"Example"});
+    for status in [200, 204, 409] {
+        let server = MockServer::start();
+        let merge = server.mock(|when, then| {
+            when.method(POST).path(MERGE_PATH);
+            let then = then.status(status);
+            if status == 200 {
+                then.json_body(pr.clone());
+            } else if status == 409 {
+                then.body("conflict");
+            }
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "merge", "42"], mode);
+            if status != 200 {
+                assert_write_error(&output, mode, status);
+                continue;
+            }
+            assert_eq!(output.status.code(), Some(0));
+            assert!(output.stderr.is_empty());
+            if mode == "json" {
+                assert_eq!(
+                    serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+                    pr
+                );
+            } else {
+                assert_eq!(output.stdout, b"Merged PR #42 (MERGED): Example\n");
+            }
+        }
+        merge.assert_hits(2);
+    }
+}
+
+#[test]
+fn write_outcome_merge_rejects_unconfirmed_200() {
+    for body in [
+        json!({"id":42,"state":"PENDING"}),
+        json!({"id":777,"state":"MERGED"}),
+        json!({}),
+    ] {
+        let server = MockServer::start();
+        let merge = server.mock(|when, then| {
+            when.method(POST).path(MERGE_PATH);
+            then.json_body(body.clone());
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, &["pr", "merge", "42"], mode);
+            assert_write_error(&output, mode, 200);
+        }
+        merge.assert_hits(2);
+    }
 }
 
 #[test]

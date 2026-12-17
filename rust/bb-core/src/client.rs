@@ -1,7 +1,7 @@
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 
-use reqwest::Method;
-use reqwest::blocking::Client as HttpClient;
+use reqwest::blocking::{Client as HttpClient, Response};
+use reqwest::{Method, StatusCode, Url, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -11,7 +11,6 @@ use crate::error::CliError;
 
 #[derive(Debug, Deserialize)]
 struct ListPage {
-    #[serde(default)]
     values: Vec<Value>,
     #[serde(default)]
     next: Option<String>,
@@ -25,8 +24,13 @@ pub enum ApiResponse {
     Raw,
 }
 
+pub(crate) enum MergeResponse {
+    Completed(Value),
+    Pending(Option<String>),
+}
+
 pub struct Client {
-    base_url: String,
+    base_url: Url,
     token: String,
     username: String,
     http: HttpClient,
@@ -40,12 +44,29 @@ impl Client {
             ));
         }
 
+        let mut base_url = Url::parse(&profile.base_url)
+            .ok()
+            .filter(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.username().is_empty()
+                    && url.password().is_none()
+            })
+            .ok_or_else(|| {
+                CliError::Config(
+                    "expected an HTTP(S) base URL without embedded credentials".to_string(),
+                )
+            })?;
+        if !base_url.path().ends_with('/') {
+            base_url.set_path(&format!("{}/", base_url.path()));
+        }
         Ok(Self {
-            base_url: profile.base_url.trim_end_matches('/').to_string(),
+            base_url,
             token: profile.token.clone(),
             username: profile.username.trim().to_string(),
             http: HttpClient::builder()
                 .user_agent("bb-cli/dev")
+                .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never())
                 .build()
                 .map_err(|error| CliError::Internal(error.to_string()))?,
         })
@@ -56,8 +77,24 @@ impl Client {
         path: &str,
         query: &[(String, String)],
     ) -> Result<(Vec<Value>, Option<u64>), CliError> {
-        let page: ListPage = self.request_json(Method::GET, path, query, None::<Value>)?;
+        let (page, _) = self.request_page(self.request_url(path, query)?)?;
         Ok((page.values, page.size))
+    }
+
+    fn request_page(&self, url: Url) -> Result<(ListPage, Url), CliError> {
+        let response = self.send_url(Method::GET, url, None)?;
+        let page_url = response.url().clone();
+        let bytes = response
+            .bytes()
+            .map_err(|_| CliError::Internal("could not read page".to_string()))?;
+        let invalid_page =
+            || CliError::Internal("expected a JSON object with a values array".to_string());
+        // Serde also accepts positional arrays for structs.
+        if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+            return Err(invalid_page());
+        }
+        let page = serde_json::from_slice(&bytes).map_err(|_| invalid_page())?;
+        Ok((page, page_url))
     }
 
     pub fn get_all_values(
@@ -99,23 +136,39 @@ impl Client {
     where
         F: FnMut(usize, Option<u64>) -> Result<(), CliError>,
     {
-        let mut next = path.to_string();
-        let mut current_query = query.to_vec();
+        let mut url = self.request_url(path, query)?;
+        for (_, fields) in url.query_pairs().filter(|(key, _)| key == "fields") {
+            let mut selectors = fields.split(',').map(str::trim);
+            if !selectors.clone().any(|s| s == "next") || selectors.any(|s| s.starts_with('-')) {
+                return Err(CliError::InvalidInput(
+                    "pagination requires --fields to include next without exclusions (e.g. --fields values.id,next), or omit --fields".to_string(),
+                ));
+            }
+        }
         let page_len = limit.unwrap_or(100).clamp(10, 100);
-        current_query.push(("pagelen".to_string(), page_len.to_string()));
+        if !url.query_pairs().any(|(key, _)| key == "pagelen") {
+            url.query_pairs_mut()
+                .append_pair("pagelen", &page_len.to_string());
+        }
         let mut values = Vec::with_capacity(limit.unwrap_or(100).min(100));
 
-        while !next.is_empty() && limit.is_none_or(|limit| values.len() < limit) {
-            let page: ListPage =
-                self.request_json(Method::GET, &next, &current_query, None::<Value>)?;
+        while limit.is_none_or(|limit| values.len() < limit) {
+            let (page, page_url) = self.request_page(url)?;
             let remaining = limit
                 .map(|limit| limit.saturating_sub(values.len()))
                 .unwrap_or(usize::MAX);
             let total = page.size;
             values.extend(page.values.into_iter().take(remaining));
             progress(values.len(), total)?;
-            next = page.next.unwrap_or_default();
-            current_query.clear();
+            if limit == Some(values.len()) {
+                break;
+            }
+            let Some(next) = page.next.filter(|next| !next.is_empty()) else {
+                break;
+            };
+            url = page_url
+                .join(&next)
+                .map_err(|_| CliError::Internal("invalid pagination link".to_string()))?;
         }
 
         Ok(values)
@@ -189,17 +242,44 @@ impl Client {
         let response = self.send_request(method, path, query, None)?;
         let status = response.status();
         if status != reqwest::StatusCode::NO_CONTENT {
-            let body = response.text().unwrap_or_default();
             return Err(CliError::Api {
                 status: status.as_u16(),
-                body: if body.trim().is_empty() {
-                    format!("expected 204 No Content, got {}", status.as_u16())
-                } else {
-                    body
-                },
+                body: "expected 204 No Content".to_string(),
             });
         }
         Ok(())
+    }
+
+    pub(crate) fn merge_pull_request(
+        &self,
+        path: &str,
+        body: Value,
+    ) -> Result<MergeResponse, CliError> {
+        let response = self.send_request(Method::POST, path, &[], Some(body))?;
+        match response.status() {
+            reqwest::StatusCode::OK => {
+                response
+                    .json()
+                    .map(MergeResponse::Completed)
+                    .map_err(|_| CliError::Api {
+                        status: 200,
+                        body: "expected a merged pull request".into(),
+                    })
+            }
+            reqwest::StatusCode::ACCEPTED => {
+                let location = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|value| value.to_str().ok())
+                    .filter(|url| !url.trim().is_empty())
+                    .map(str::to_owned);
+                Ok(MergeResponse::Pending(location))
+            }
+            status => Err(CliError::Api {
+                status: status.as_u16(),
+                body: "expected 200 OK or 202 Accepted".to_string(),
+            }),
+        }
     }
 
     pub fn request_json<T: DeserializeOwned>(
@@ -221,48 +301,180 @@ impl Client {
         path: &str,
         query: &[(String, String)],
         body: Option<Value>,
-    ) -> Result<reqwest::blocking::Response, CliError> {
-        let mut url = if path.starts_with("http://") || path.starts_with("https://") {
-            reqwest::Url::parse(path).map_err(|error| CliError::InvalidInput(error.to_string()))?
-        } else {
-            let normalized = if path.starts_with('/') {
-                format!("{}{}", self.base_url, path)
-            } else {
-                format!("{}/{}", self.base_url, path)
-            };
-            reqwest::Url::parse(&normalized)
-                .map_err(|error| CliError::InvalidInput(error.to_string()))?
-        };
-
-        {
-            let mut pairs = url.query_pairs_mut();
-            for (key, value) in query {
-                pairs.append_pair(key, value);
-            }
-        }
-
-        let mut request = self.http.request(method, url);
-        if self.username.is_empty() {
-            request = request.bearer_auth(&self.token);
-        } else {
-            request = request.basic_auth(&self.username, Some(&self.token));
-        }
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-
-        let response = request.send().map_err(|error| CliError::Api {
-            status: 0,
-            body: error.to_string(),
-        })?;
-        let status = response.status().as_u16();
-        if status >= 400 {
-            let body = response.text().unwrap_or_default();
-            return Err(CliError::Api { status, body });
-        }
-
-        Ok(response)
+    ) -> Result<Response, CliError> {
+        self.send_url(method, self.request_url(path, query)?, body)
     }
+
+    fn request_url(&self, path: &str, query: &[(String, String)]) -> Result<Url, CliError> {
+        // Wrapper paths start with "/" but remain relative to the API prefix.
+        let path = path
+            .strip_prefix('/')
+            .filter(|p| !p.starts_with('/'))
+            .unwrap_or(path);
+        let mut url = self
+            .base_url
+            .join(path)
+            .map_err(|error| CliError::InvalidInput(error.to_string()))?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        Ok(url)
+    }
+
+    fn send_url(
+        &self,
+        mut method: Method,
+        mut url: Url,
+        mut body: Option<Value>,
+    ) -> Result<Response, CliError> {
+        for _ in 0..=10 {
+            if url.origin() != self.base_url.origin()
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
+                return Err(CliError::InvalidInput(
+                    "API URL must use the configured origin without embedded credentials"
+                        .to_string(),
+                ));
+            }
+            let mut request = self.http.request(method.clone(), url);
+            if self.username.is_empty() {
+                request = request.bearer_auth(&self.token);
+            } else {
+                request = request.basic_auth(&self.username, Some(&self.token));
+            }
+            if let Some(payload) = body.take() {
+                request = request.json(&payload);
+            }
+            let response = request.send().map_err(|error| CliError::Api {
+                status: 0,
+                body: error.without_url().to_string(),
+            })?;
+            let status = response.status();
+            if status.is_success() {
+                return Ok(response);
+            }
+            // Follow redirects only when the next request is a read.
+            match status {
+                StatusCode::SEE_OTHER if method != Method::HEAD => method = Method::GET,
+                StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND if method == Method::POST => {
+                    method = Method::GET
+                }
+                _ => {}
+            }
+            if matches!(method, Method::GET | Method::HEAD)
+                && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
+                && let Some(next) = response
+                    .headers()
+                    .get(header::LOCATION)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|path| response.url().join(path).ok())
+            {
+                url = next;
+                continue;
+            }
+            return Err(response_error(response, &self.token));
+        }
+        Err(CliError::Api {
+            status: 0,
+            body: "too many redirects".to_string(),
+        })
+    }
+}
+
+fn response_error(response: Response, token: &str) -> CliError {
+    let status = response.status();
+    let mut body = status
+        .canonical_reason()
+        .unwrap_or("unexpected HTTP response")
+        .to_string();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let delay = response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok());
+        if let Some(seconds) = delay {
+            body.push_str(&format!(". Wait {seconds} seconds before retrying"));
+        } else {
+            body.push_str(". Try again later");
+        }
+        body.push_str(". Check write status before retrying");
+    } else {
+        let mime = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .map_or("", |value| value.to_str().unwrap_or("invalid"))
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        let json = is_json_content_type(mime);
+        if (json || mime.is_empty() || mime.eq_ignore_ascii_case("text/plain"))
+            && let Some(summary) = error_summary(response, token, json)
+        {
+            body.push_str(": ");
+            body.push_str(&summary);
+        }
+    }
+    CliError::Api {
+        status: status.as_u16(),
+        body,
+    }
+}
+
+fn error_summary(response: impl Read, token: &str, expect_json: bool) -> Option<String> {
+    const MAX_BYTES: u64 = 4096;
+    let mut bytes = Vec::new();
+    response.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return None;
+    }
+
+    let body = std::str::from_utf8(&bytes).ok()?.trim();
+    let parsed: Value;
+    let message = if expect_json || body.starts_with('{') {
+        parsed = serde_json::from_str(body).ok()?;
+        parsed
+            .pointer("/error/message")
+            .or_else(|| parsed.get("message"))?
+            .as_str()?
+            .trim()
+    } else {
+        body
+    };
+
+    // Servers can echo authorization headers, signed URLs or request data in a message.
+    // Keep only short prose and drop the entire message when it may contain a secret.
+    let lower = message.to_ascii_lowercase();
+    if message.is_empty()
+        || message.len() > 240
+        || message.contains(token)
+        || !message
+            .chars()
+            .all(|c| c.is_alphanumeric() || " .,:;!()'-".contains(c))
+        || message
+            .split_whitespace()
+            .any(|word| word.chars().count() > 32)
+        || [
+            "authorization",
+            "bearer",
+            "basic ",
+            "token",
+            "password",
+            "secret",
+            "cookie",
+            "credential",
+            "api key",
+            "api-key",
+            "apikey",
+        ]
+        .iter()
+        .any(|key| lower.contains(key))
+    {
+        return None;
+    }
+    Some(message.to_string())
 }
 
 fn is_json_content_type(header: &str) -> bool {
@@ -285,6 +497,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn error_summary_caps_reads_even_for_streamed_bodies() {
+        let mut source = std::io::Cursor::new("界".repeat(5000));
+        assert_eq!(error_summary(&mut source, "test-token", false), None);
+        assert_eq!(source.position(), 4097);
+        assert_eq!(
+            error_summary(&b"Permission denied"[..], "test-token", false).as_deref(),
+            Some("Permission denied")
+        );
+    }
+
+    #[test]
     fn get_all_values_follows_next_link() {
         let server = MockServer::start();
         let page2 = server.mock(|when, then| {
@@ -302,6 +525,7 @@ mod tests {
         let client = Client::from_profile(&Profile {
             base_url: server.base_url(),
             token: "token".to_string(),
+            keychain_id: None,
             username: String::new(),
         })
         .unwrap();
@@ -330,6 +554,7 @@ mod tests {
         let client = Client::from_profile(&Profile {
             base_url: server.base_url(),
             token: "token".to_string(),
+            keychain_id: None,
             username: String::new(),
         })
         .unwrap();
@@ -368,6 +593,7 @@ mod tests {
         let client = Client::from_profile(&Profile {
             base_url: server.base_url(),
             token: "token".to_string(),
+            keychain_id: None,
             username: String::new(),
         })
         .unwrap();
@@ -402,6 +628,7 @@ mod tests {
         let client = Client::from_profile(&Profile {
             base_url: server.base_url(),
             token: "token".to_string(),
+            keychain_id: None,
             username: String::new(),
         })
         .unwrap();
@@ -426,6 +653,7 @@ mod tests {
         let client = Client::from_profile(&Profile {
             base_url: server.base_url(),
             token: "token".to_string(),
+            keychain_id: None,
             username: String::new(),
         })
         .unwrap();
@@ -439,6 +667,7 @@ mod tests {
         Client::from_profile(&Profile {
             base_url: server.base_url(),
             token: "token".to_string(),
+            keychain_id: None,
             username: String::new(),
         })
         .unwrap()

@@ -87,11 +87,14 @@ Design note:
 - Avoid designing around deprecated auth paths as default behavior.
 - API token usage should support Basic auth (`username/email + token`).
 - Keep Bearer token mode for token types that require it.
+- Keep file profiles compatible with CI. Use the macOS Security framework for opt-in Keychain storage. Keep secrets out of subprocess arguments and config files for Keychain profiles.
 
 ### 4.3 API Client Behavior
 Required client capabilities:
 - Pagination support (`values`, `next`, `pagelen` model)
 - Follow server-provided `next` link, not manual page URL construction
+- Keep authenticated requests on the configured API origin, including redirects and pagination
+- Require `next` in partial responses for multi-page reads and validate each page's `values` array
 - Common query parameters support (`q`, `sort`, `fields`)
 - Structured error handling for API failures and rate/permission issues
 
@@ -167,6 +170,8 @@ General developer preset (recommended):
 - `read:pipeline:bitbucket`
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
+
+The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) and [update comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) endpoints each list `read:pullrequest:bitbucket` for API tokens.
 
 Add only when needed:
 - PR create/update: `write:pullrequest:bitbucket`

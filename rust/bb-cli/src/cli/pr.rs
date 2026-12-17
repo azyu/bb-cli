@@ -14,6 +14,9 @@ pub(super) enum PrCommands {
     /// Create a pull request
     Create(PrCreateArgs),
     /// Merge a pull request
+    #[command(
+        after_help = "Exit 0 can mean a pending merge. Check the PR or status URL before continuing. Do not resubmit a pending merge."
+    )]
     Merge(PrMergeArgs),
     /// Get a pull request
     #[command(visible_alias = "view")]
@@ -89,7 +92,7 @@ pub(super) struct PrListArgs {
     /// Bitbucket Cloud API sort expression
     pub(super) sort: Option<String>,
     #[arg(long)]
-    /// Bitbucket Cloud API partial-response fields
+    /// Bitbucket Cloud API partial-response fields (include next with --all or --limit)
     pub(super) fields: Option<String>,
     #[arg(long)]
     /// Comma-separated fields to include in JSON output

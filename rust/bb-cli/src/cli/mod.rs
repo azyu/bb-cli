@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 
 use bb_core::{AuthRequest, Request};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 
 mod api;
 mod auth;
@@ -26,7 +26,7 @@ struct Cli {
     #[arg(short = 'v', long = "version", global = true)]
     pub version: bool,
 
-    /// Select a repository as WORKSPACE/REPO
+    /// Select WORKSPACE/REPO instead of --workspace and --repo
     #[arg(
         short = 'R',
         long = "repository",
@@ -52,6 +52,10 @@ enum Commands {
         command: Option<auth::AuthCommands>,
     },
     /// Call the Bitbucket Cloud REST API directly
+    #[command(
+        override_usage = "bb api [OPTIONS] <ENDPOINT>",
+        after_help = "Use a relative API path or an absolute URL on the configured API origin.\n\nExample:\n  bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next"
+    )]
     Api(api::ApiArgs),
     /// Work with Bitbucket repositories
     Repo {
@@ -100,7 +104,21 @@ where
         }
     }
 
-    let mut cli = Cli::try_parse_from(normalized)?;
+    // Keep -R global so it can precede the command, but hide it in unsupported groups.
+    let command = Cli::command();
+    let hidden_repository = command
+        .get_arguments()
+        .find(|arg| arg.get_id() == "repository")
+        .expect("global repository selector")
+        .clone()
+        .hide(true);
+    let mut matches = command
+        .mut_subcommands(|group| match group.get_name() {
+            "pr" | "pipeline" | "commit" => group,
+            _ => group.arg(hidden_repository.clone()),
+        })
+        .try_get_matches_from(normalized)?;
+    let mut cli = Cli::from_arg_matches_mut(&mut matches)?;
     let repository = cli.repository.take();
     let mut request = map_request(cli);
     if let Some(repository) = repository {

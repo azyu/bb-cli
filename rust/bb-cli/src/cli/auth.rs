@@ -12,7 +12,11 @@ pub(super) enum AuthCommands {
     Status,
     /// Remove a saved authentication profile
     Logout,
-    /// Set the active authentication profile
+    /// Set the active authentication profile (requires --profile)
+    #[command(
+        override_usage = "bb auth switch --profile <NAME>",
+        after_help = "Example:\n  bb auth switch --profile work"
+    )]
     Switch,
     /// List saved authentication profiles
     List(AuthListArgs),
@@ -21,7 +25,7 @@ pub(super) enum AuthCommands {
 #[derive(Debug, Args)]
 pub(super) struct AuthLoginArgs {
     #[arg(long)]
-    /// API token value, or read from stdin when omitted
+    /// API token value (prefer --with-token to keep it out of command arguments)
     pub(super) token: Option<String>,
     #[arg(long)]
     /// Bitbucket username used with API tokens
@@ -29,6 +33,9 @@ pub(super) struct AuthLoginArgs {
     #[arg(long)]
     /// Read the API token from stdin
     pub(super) with_token: bool,
+    /// Store the token in macOS Keychain (new profiles otherwise use a plaintext file)
+    #[arg(long)]
+    pub(super) keychain: bool,
     #[arg(long)]
     /// Bitbucket API base URL
     pub(super) base_url: Option<String>,
@@ -49,6 +56,7 @@ pub(super) fn map_request(command: Option<AuthCommands>, profile: Option<String>
             token: args.token,
             username: args.username,
             with_token: args.with_token,
+            keychain: args.keychain,
             base_url: args.base_url,
         }),
         Some(AuthCommands::Status) => AuthRequest::Status(AuthStatusRequest { profile }),

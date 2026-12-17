@@ -65,13 +65,13 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit operations (reports, statuses)\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  bb auth login --token \"$BITBUCKET_TOKEN\" --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json when an agent needs machine-readable output.\n  - In a cloned Bitbucket repo, repo-scoped commands can infer --workspace and --repo.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit operations (reports, statuses)\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO only with pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
         version::display_version()
     )
 }
 
 pub fn auth_usage() -> &'static str {
-    "Authenticate and inspect auth status\n\nUsage:\n  bb auth <command>\n\nCommands:\n  login    Authenticate with Bitbucket\n  status   Show current auth status\n  list     List saved profiles (--output table|json)\n  switch   Set the active profile\n  logout   Remove stored credentials\n"
+    "Authenticate and inspect auth status\n\nUsage:\n  bb auth <command>\n\nCommands:\n  login    Authenticate with Bitbucket\n  status   Show current auth status\n  list     List saved profiles (--output table|json)\n  switch   Set the active profile (requires --profile <NAME>)\n  logout   Remove stored credentials\n"
 }
 
 pub fn repo_usage() -> &'static str {

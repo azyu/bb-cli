@@ -14,8 +14,10 @@ const DEFAULT_BASE_URL: &str = "https://api.bitbucket.org/2.0";
 pub struct Profile {
     #[serde(default = "default_base_url")]
     pub base_url: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keychain_id: Option<String>,
     #[serde(default)]
     pub username: String,
 }
@@ -61,6 +63,7 @@ impl Config {
             Profile {
                 base_url: resolved_base_url.to_string(),
                 token: token.trim().to_string(),
+                keychain_id: None,
                 username: username.trim().to_string(),
             },
         );
@@ -131,9 +134,11 @@ pub fn config_paths() -> Result<ConfigPaths, CliError> {
     let file = if let Some(explicit) = explicit_config_path() {
         PathBuf::from(explicit)
     } else {
-        let home = detect_home_dir()?;
-        let xdg = env::var("XDG_CONFIG_HOME").ok().map(PathBuf::from);
-        config_paths_from_home(&home, xdg.as_deref()).file
+        let base = match env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty()) {
+            Some(path) => PathBuf::from(path),
+            None => detect_home_dir()?.join(".config"),
+        };
+        base.join("bb/config.json")
     };
 
     let dir = file
@@ -142,18 +147,6 @@ pub fn config_paths() -> Result<ConfigPaths, CliError> {
         .unwrap_or_else(|| PathBuf::from("."));
 
     Ok(ConfigPaths { dir, file })
-}
-
-fn config_paths_from_home(home: &Path, xdg_config_home: Option<&Path>) -> ConfigPaths {
-    let base = xdg_config_home
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| home.join(".config"));
-    let file = base.join("bb").join("config.json");
-    let dir = file
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    ConfigPaths { dir, file }
 }
 
 pub fn load() -> Result<Config, CliError> {
@@ -212,11 +205,11 @@ fn explicit_config_path() -> Option<String> {
 }
 
 fn detect_home_dir() -> Result<PathBuf, CliError> {
-    if let Some(home) = env::var_os("HOME") {
+    if let Some(home) = env::var_os("HOME").filter(|path| !path.is_empty()) {
         return Ok(PathBuf::from(home));
     }
 
-    if let Some(home) = env::var_os("USERPROFILE") {
+    if let Some(home) = env::var_os("USERPROFILE").filter(|path| !path.is_empty()) {
         return Ok(PathBuf::from(home));
     }
 
@@ -239,15 +232,6 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use tempfile::tempdir;
-
-    #[test]
-    fn config_path_uses_home_dot_config() {
-        let paths = config_paths_from_home(Path::new("/tmp/bb-home"), None);
-        assert_eq!(
-            paths.file,
-            PathBuf::from("/tmp/bb-home/.config/bb/config.json")
-        );
-    }
 
     #[test]
     fn switch_profile_sets_current_and_rejects_unknown() {
@@ -297,6 +281,7 @@ mod tests {
                 Profile {
                     base_url: DEFAULT_BASE_URL.to_string(),
                     token: "secret".to_string(),
+                    keychain_id: None,
                     username: String::new(),
                 },
             )]),
@@ -325,6 +310,7 @@ mod tests {
                 Profile {
                     base_url: DEFAULT_BASE_URL.to_string(),
                     token: "first-token".to_string(),
+                    keychain_id: None,
                     username: String::new(),
                 },
             )]),
@@ -338,6 +324,7 @@ mod tests {
                 Profile {
                     base_url: "https://example.test".to_string(),
                     token: "second-token".to_string(),
+                    keychain_id: None,
                     username: "bot".to_string(),
                 },
             )]),

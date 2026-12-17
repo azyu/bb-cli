@@ -10,7 +10,7 @@ pub(super) struct ApiArgs {
     #[arg(long)]
     pub(super) input: Option<String>,
     #[arg(long)]
-    /// Follow every pagination `next` link
+    /// Follow pagination links (GET only, no --input; include next in --fields)
     pub(super) paginate: bool,
     #[arg(long)]
     /// Bitbucket Cloud API filter expression
@@ -21,7 +21,9 @@ pub(super) struct ApiArgs {
     #[arg(long)]
     /// Bitbucket Cloud API partial-response fields
     pub(super) fields: Option<String>,
-    /// Relative API path or absolute Bitbucket API URL
+    // Runtime validation preserves the JSON error envelope for a missing endpoint.
+    // The explicit usage line shows it as required without clap's optional placeholder.
+    #[arg(hide = true)]
     pub(super) endpoint: Option<String>,
 }
 
