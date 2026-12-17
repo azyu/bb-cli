@@ -48,6 +48,7 @@
   - global `--profile <name>`, accepted before or after the subcommand
   - else the active profile name stored in config (`current`)
   - `auth login` sets the profile it wrote as active; `auth switch` changes the active profile without re-supplying credentials
+  - `auth switch` requires `--profile <NAME>`. Show it in the usage line.
 - Environment-variable precedence is limited to config-path resolution and `auth login` input resolution; general command execution does not have a global env-over-config override layer. In particular there is no environment variable that selects a stored profile.
 
 ## Repo Inference
@@ -55,14 +56,15 @@
 - Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
+- Show the repository selector only for `pr`, `pipeline` and `commit`. Keep both flag positions valid.
 
 ## Output and Errors
-- Success data goes to stdout.
+- Success data goes to stdout. Exit 0 covers successful commands, including accepted merges and help. Runtime errors exit 1. CLI parse errors exit 2 before dispatch.
 - Text-mode runtime errors go to stderr with non-zero exit status.
 - Commands that support machine-readable output emit JSON to stdout.
 - Runtime failures for JSON-capable commands emit JSON error envelopes when that command is running in JSON mode.
 - CLI parse/help errors are emitted by `bb-cli` before runtime dispatch and therefore remain clap-rendered text output.
-- `bb api` request bodies are JSON-only; `--paginate` requires GET without input and returns JSON.
+- `bb api` request bodies are JSON-only. `--paginate` requires GET without input and returns JSON.
 - `bb api` success output follows the response `Content-Type`: pretty-printed JSON when the MIME subtype is `json` or ends with `+json`, otherwise the raw response body verbatim. Empty bodies print nothing.
 - `bb api` runtime failures still emit JSON error envelopes.
 - `--fields` is Bitbucket API query passthrough.

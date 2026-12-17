@@ -21,7 +21,9 @@ pub(super) struct ApiArgs {
     #[arg(long)]
     /// Bitbucket Cloud API partial-response fields
     pub(super) fields: Option<String>,
-    /// Required endpoint, either a relative API path or an absolute URL on the configured API origin
+    // Runtime validation preserves the JSON error envelope for a missing endpoint.
+    // The explicit usage line shows it as required without clap's optional placeholder.
+    #[arg(hide = true)]
     pub(super) endpoint: Option<String>,
 }
 

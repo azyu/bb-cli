@@ -28,6 +28,7 @@ bb version
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
 - `bb pr comment` only creates a new comment. To edit an existing one use `bb pr comment-update <PR_ID> --comment-id <id> --content ...`.
+- Both comment creation and comment updates require the API token scope `read:pullrequest:bitbucket`.
 - Resolve a comment thread with `bb pr comment-resolve <PR_ID> --comment-id <id>` and reopen it with `bb pr comment-reopen`. Only top-level comments can be resolved (a reply ID returns 403), and resolving an already-resolved thread returns 409.
 - For write operations, do not guess IDs, branch names, or target repos. Resolve them first.
 - `bb pr create` uses `--destination`; `--body` is an accepted alias for `--description`, but `--base` and `--dest` are not accepted.
@@ -48,8 +49,7 @@ bb version
 - `bb commit report` and `bb commit status` require `--commit <sha>` (hex only; local `HEAD` is never assumed). Path-segment identifiers (`--id` on reports, `--key` on status `get`/`update`) accept only ASCII letters, digits, `-` `_` `.` `~` `{` `}`; for any other value use `bb api`.
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
-- Runtime failures in JSON mode return JSON error envelopes; parse/help failures stay text.
-
+- Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
 - Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen` or `commit report delete`. JSON success includes `ok: true`.
 
 ## Command Groups
@@ -128,7 +128,7 @@ bb commit status create --help
 ```bash
 # Auth
 bb auth status
-bb auth login --token "$BITBUCKET_TOKEN" --username you@example.com
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --with-token --username you@example.com
 
 # Read operations
 bb repo list --workspace acme --output json

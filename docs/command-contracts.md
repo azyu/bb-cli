@@ -9,7 +9,7 @@ This document is the contract baseline for `bb` command behavior.
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
 - Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
-- Repo selector: repo-scoped commands accept global `-R`/`--repository <workspace>/<repo>`; it supplies both target values, takes precedence over local Git inference, and cannot be combined with `--workspace` or `--repo`
+- Only `pr`, `pipeline` and `commit` operations accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
 - Profile selector: every command accepts global `--profile <name>`, before or after the subcommand (`bb --profile work pr list` and `bb pr list --profile work` are equivalent). It overrides the active profile for that invocation only. Two commands read it as their subject rather than as an override: `bb auth login` writes to it (falling back to `default`), and `bb auth switch` makes it active (required, missing value is a clap parse error)
 - Root help behavior: `bb` and top-level `bb --help` print the same top-level help with a short quick-start block for auth and common PR flows (`pr create`, `pr comments`) plus a note about `--output json`
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
@@ -22,8 +22,8 @@ This document is the contract baseline for `bb` command behavior.
   - JSON output for automation where supported
 - Error policy:
   - HTTP failures preserve the status and reason. The CLI shows only short, safe messages from bounded responses. For 429, it reports a numeric `Retry-After` delay in seconds or advises waiting. Check the result of a write before retrying.
-  - Runtime failures for JSON-capable commands emit JSON error envelopes when JSON mode is selected
-  - CLI parse/help failures are emitted before runtime dispatch and remain clap-rendered text
+  - Exit 0 means success or acceptance. For `pr merge`, check `state` before acting on completion. Exit 1 means runtime failure. Read stderr in text mode or `error.code` and `error.message` on stdout in JSON mode and `bb api`.
+  - Parser errors exit 2 before any request. Errors go to stderr as text even when JSON is selected. Help exits 0.
 
 ## `bb auth`
 
@@ -113,7 +113,7 @@ This document is the contract baseline for `bb` command behavior.
   - JSON content type with an undecodable body -> non-zero exit with `internal_error`
   - `--paginate` with `--input` or a non-GET method -> `invalid_input` before any request
   - Each page must be an object with a `values` array. Empty arrays are valid. Missing or invalid arrays produce `internal_error` and exit 1 without partial output.
-  - Missing endpoint arg -> non-zero exit with usage
+  - Missing endpoint -> exit 1 with usage in the JSON `invalid_input` envelope
 
 ## `bb repo`
 
@@ -344,6 +344,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Unsupported output -> non-zero exit
 
 ### `bb pr comment`
+- The API token scope for [creating a comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) is `read:pullrequest:bitbucket`.
 - Purpose: Create a new comment on a pull request. This command does not edit existing comments; use `bb pr comment-update` for that.
 - Required flags:
   - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
@@ -364,6 +365,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Unsupported output -> non-zero exit
 
 ### `bb pr comment-update`
+- The API token scope for [updating a comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) is `read:pullrequest:bitbucket`.
 - Purpose: Update an existing pull request comment.
 - Required flags:
   - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`

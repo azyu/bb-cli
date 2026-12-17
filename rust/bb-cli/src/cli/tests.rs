@@ -7,13 +7,17 @@ use super::*;
 
 #[test]
 fn global_repository_selector_populates_repo_target() {
-    let request = parse_from(["bb", "pr", "get", "42", "-R", "acme/widgets"])
-        .expect("repository selector should parse");
-    let Request::Pr(PrRequest::Get(request)) = request else {
-        panic!("expected pr get");
-    };
-    assert_eq!(request.workspace.as_deref(), Some("acme"));
-    assert_eq!(request.repo.as_deref(), Some("widgets"));
+    for args in [
+        ["bb", "pr", "get", "42", "-R", "acme/widgets"],
+        ["bb", "--repository", "acme/widgets", "pr", "get", "42"],
+    ] {
+        let request = parse_from(args).expect("repository selector should parse");
+        let Request::Pr(PrRequest::Get(request)) = request else {
+            panic!("expected pr get");
+        };
+        assert_eq!(request.workspace.as_deref(), Some("acme"));
+        assert_eq!(request.repo.as_deref(), Some("widgets"));
+    }
 }
 
 #[test]
@@ -611,6 +615,68 @@ fn removed_issue_and_wiki_groups_are_parse_errors() {
             clap::error::ErrorKind::InvalidSubcommand,
             "{group}"
         );
+    }
+}
+
+#[test]
+fn help_contract_examples_parse_with_the_real_parser() {
+    let root = bb_core::render::root_usage();
+    for help in [
+        root,
+        parse_from(["bb", "api", "--help"]).unwrap_err().to_string(),
+        parse_from(["bb", "auth", "switch", "--help"])
+            .unwrap_err()
+            .to_string(),
+    ] {
+        let mut checked = 0;
+        for line in help.lines() {
+            let command = line.rsplit(" | ").next().unwrap().trim();
+            if command.starts_with("bb ") && !command.starts_with("bb -") && !command.contains('<')
+            {
+                parse_from(shell_words(command))
+                    .unwrap_or_else(|error| panic!("{command}: {error}"));
+                if command.starts_with("bb auth login") {
+                    assert!(command.contains("--with-token"));
+                    assert!(!command.contains("--token "));
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "no examples in {help}");
+    }
+}
+
+#[test]
+fn help_contract_readme_examples_parse() {
+    for readme in [
+        include_str!("../../../../README.MD"),
+        include_str!("../../../../README.ko-kr.MD"),
+    ] {
+        let mut in_fence = false;
+        let mut checked = 0;
+        for line in readme.lines() {
+            let line = line.trim_start_matches("> ");
+            if line.starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            let command = line
+                .rsplit(" | ")
+                .next()
+                .unwrap()
+                .split("  #")
+                .next()
+                .unwrap();
+            if in_fence && command.starts_with("bb ") {
+                if command.starts_with("bb auth login") {
+                    assert!(command.contains("--with-token"));
+                }
+                parse_from(shell_words(command))
+                    .unwrap_or_else(|error| panic!("{command}: {error}"));
+                checked += 1;
+            }
+        }
+        assert!(checked >= 25, "only {checked} README examples found");
     }
 }
 

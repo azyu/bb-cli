@@ -12,7 +12,11 @@ pub(super) enum AuthCommands {
     Status,
     /// Remove a saved authentication profile
     Logout,
-    /// Set the active authentication profile
+    /// Set the active authentication profile (requires --profile)
+    #[command(
+        override_usage = "bb auth switch --profile <NAME>",
+        after_help = "Example:\n  bb auth switch --profile work"
+    )]
     Switch,
     /// List saved authentication profiles
     List(AuthListArgs),

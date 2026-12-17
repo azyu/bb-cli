@@ -498,6 +498,92 @@ fn pr_list_all_is_quiet_when_stderr_is_not_a_terminal() {
 }
 
 #[test]
+fn help_contract_limits_repository_to_supported_groups() {
+    for (args, supported) in [
+        (&["api"][..], false),
+        (&["auth", "switch"], false),
+        (&["repo", "list"], false),
+        (&["completion"], false),
+        (&["version"], false),
+        (&["skill"], false),
+        (&["pr", "list"], true),
+        (&["pipeline", "get"], true),
+        (&["commit", "report", "list"], true),
+    ] {
+        let output = bb_command().args(args).arg("--help").output().unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        assert!(output.stderr.is_empty());
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(help.contains("--repository"), supported, "{args:?}");
+        assert_eq!(help.contains("-R,"), supported, "{args:?}");
+    }
+}
+
+#[test]
+fn help_contract_switch_requires_profile() {
+    let output = bb_command()
+        .args(["auth", "switch", "--help"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains("Usage: bb auth switch --profile <NAME>"));
+}
+
+#[test]
+fn help_contract_invalid_commands_never_send_requests() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let (_temp, config) = report_config(&server);
+    for args in [
+        &["api", "user", "-R", "acme/widgets"][..],
+        &["-R", "acme/widgets", "api", "user"],
+        &["auth", "switch"],
+        &["auth", "switch", "--profile", "  "],
+        &["repo", "list", "-R", "acme/widgets"],
+        &[
+            "pr",
+            "list",
+            "-R",
+            "acme/widgets",
+            "--repo",
+            "widgets",
+            "--output",
+            "json",
+        ],
+        &["api", "user", "--output", "json"],
+    ] {
+        let output = bb_command()
+            .args(args)
+            .env("BB_CONFIG_PATH", &config)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+    for mode in ["text", "json"] {
+        let output = run_write(
+            &server,
+            &["pr", "merge", "42", "--strategy", "invalid"],
+            mode,
+        );
+        assert_eq!(output.status.code(), Some(1));
+        if mode == "json" {
+            assert!(output.stderr.is_empty());
+            let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(body["error"]["code"], "invalid_input");
+        } else {
+            assert!(output.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("--strategy"));
+        }
+    }
+    any.assert_hits(0);
+}
+
+#[test]
 fn api_help_includes_input_flag() {
     let output = bb_command()
         .args(["api", "--help"])
@@ -507,6 +593,28 @@ fn api_help_includes_input_flag() {
 
     let stdout = String::from_utf8(output.stdout).expect("stdout should be utf-8");
     assert!(stdout.contains("--input <INPUT>"));
+    assert!(stdout.contains("Usage: bb api [OPTIONS] <ENDPOINT>"));
+    assert!(!stdout.contains("[ENDPOINT]"));
+}
+
+#[test]
+fn help_contract_missing_api_endpoint_keeps_json_usage_error() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let output = run_api(&server, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "invalid_input");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("<endpoint>")
+    );
+    any.assert_hits(0);
 }
 
 #[test]

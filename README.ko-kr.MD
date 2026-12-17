@@ -49,15 +49,10 @@ make install
 ### 1. 인증
 
 ```bash
-bb auth login --username "<bitbucket-email>" --token "<your-token>"
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --username "<bitbucket-email>" --with-token
 ```
 
-> [!TIP]
-> 명령줄 인자 대신 표준 입력(stdin)이나 환경변수로 토큰을 넘길 수도 있습니다.
-> ```bash
-> echo "<token>" | bb auth login --username "<email>" --with-token
-> BITBUCKET_USERNAME="<email>" BITBUCKET_TOKEN="<token>" bb auth login
-> ```
+토큰을 표준 입력으로 전달하세요. 환경변수로 인증하려면 `BITBUCKET_USERNAME`과 `BITBUCKET_TOKEN`을 설정한 후 `bb auth login`을 실행하세요.
 
 ### 2. 활성 프로필 확인
 
@@ -68,8 +63,8 @@ bb auth status
 > [!TIP]
 > 계정이 여러 개라면 프로필 이름을 붙여 저장해 두세요. 기본 프로필을 바꾸거나 특정 명령에만 다른 프로필을 적용할 수 있습니다.
 > ```bash
-> bb auth login --profile work     --username "<업무-이메일>" --token "<token>"
-> bb auth login --profile personal --username "<개인-이메일>" --token "<token>"
+> printf '%s\n' "$WORK_TOKEN" | bb auth login --profile work --username "<업무-이메일>" --with-token
+> printf '%s\n' "$PERSONAL_TOKEN" | bb auth login --profile personal --username "<개인-이메일>" --with-token
 >
 > bb auth list                   # 저장된 프로필 목록 (활성 프로필은 * 표시)
 > bb auth list --output json     # 같은 내용을 JSON으로 출력
@@ -81,7 +76,7 @@ bb auth status
 ### 3. 자주 쓰는 명령 실행
 
 로컬 Bitbucket 저장소 안에서 실행하면 `bb`가 `remote.origin.url`을 읽어 `--workspace`와 `--repo`를 자동으로 추론합니다.
-저장소 밖에서 실행하거나 다른 저장소를 지정하려면 `-R <workspace>/<repo>` 옵션을 넘기세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다.
+`pr`, `pipeline`, `commit` 명령에서 저장소를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
 
 ```bash
 bb pr list
@@ -131,6 +126,26 @@ bb completion zsh
 > - 특정 파이프라인을 대상으로 하는 명령(`get`, `steps`, `log`, `stop`)은 위치 인자(빌드 번호 또는 `{uuid}`)나 `--build`/`--uuid`로 대상을 지정합니다.
 > - 스크립트나 에이전트가 응답의 일부 필드만 필요하다면 `--output json`과 `--json-fields`를 함께 쓰세요.
 
+## 자동화
+
+표준 출력을 파싱하기 전에 종료 코드를 확인하세요. JSON을 지원하는 명령에는 `--output json`을 쓰세요. `bb api`는 응답의 콘텐츠 유형에 따라 출력 형식을 결정합니다. `--output`은 지원하지 않습니다.
+
+| 종료 코드 | 의미 | 확인할 내용 |
+|---|---|---|
+| 0 | 성공 또는 요청 접수 | `pr merge`는 HTTP 200 응답에서 요청한 PR 번호와 `state: "MERGED"`를 확인해야 병합 완료로 처리합니다. HTTP 202이면 텍스트에 `Merge pending`이 표시됩니다. JSON에는 `state: "PENDING"`, 요청한 PR의 `id`, `status_url`이 표시됩니다. 링크가 없으면 `status_url`은 `null`입니다. 링크나 `bb pr get`으로 완료 여부를 확인하세요. 병합 요청을 다시 보내지 마세요. |
+| 1 | 실행 오류 | 텍스트 모드에서는 표준 오류를 확인하세요. JSON 모드와 `bb api`에서는 표준 출력의 `error.code`와 `error.message`를 확인하세요. HTTP 오류에는 상태 코드가 표시됩니다. 안전한 짧은 메시지가 있으면 함께 표시됩니다. 429이면 안내된 시간만큼 기다리세요. 쓰기 요청을 다시 보내기 전에 처리 결과를 확인하세요. |
+| 2 | 인자 오류 | JSON을 요청했어도 표준 오류에 텍스트가 표시됩니다. 예를 들어 `auth switch`에는 `--profile <name>`이 필요합니다. |
+
+`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+
+`--all`, `pr list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. 각 페이지에는 `values` 배열이 필요합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
+
+```bash
+bb pr list -R acme/widgets --all --fields values.id,next --output json
+bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next
+bb pr get 42 -R acme/widgets --output json
+```
+
 ## 설정과 인증
 
 설정 파일은 아래 순서대로 탐색합니다.
@@ -177,7 +192,7 @@ bb auth status --profile work
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
 
-생성·수정·삭제 같은 쓰기 명령이 필요할 때만 `write:*` 권한을 추가하세요.
+엔드포인트에서 요구하는 경우에만 쓰기 권한을 추가하세요. Atlassian 문서에 따르면 API 토큰으로 PR 댓글을 작성하거나 수정할 때 필요한 권한은 `read:pullrequest:bitbucket`입니다.
 
 <details>
 <summary>명령별 권한 매트릭스</summary>
@@ -186,7 +201,9 @@ bb auth status --profile work
 |------|-----------|
 | `bb repo list` | `read:repository` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
-| `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline/comment/comment-update` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
+| `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
+| [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |
+| [`bb pr comment-update`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) | `read:pullrequest:bitbucket` |
 | `bb pr comment-resolve/comment-reopen` | `read:repository`, `read:pullrequest` |
 | `bb pipeline list/get/steps/log` | `read:repository`, `read:pipeline` |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
