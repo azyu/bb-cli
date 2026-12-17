@@ -2,6 +2,9 @@
 
 - Workspaces: `GET /user/workspaces`
 - Repositories list: `GET /repositories/{workspace}`
+- List or create workspace snippets with `GET|POST /snippets/{workspace}`
+- Get, update or delete a snippet with `GET|PUT|DELETE /snippets/{workspace}/{encoded_id}`
+- Read a snippet file with `GET /snippets/{workspace}/{encoded_id}/files/{path}`
 - Pull requests list: `GET /repositories/{workspace}/{repo_slug}/pullrequests`
 - Pull request create: `POST /repositories/{workspace}/{repo_slug}/pullrequests`
 - Pull request get: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}`

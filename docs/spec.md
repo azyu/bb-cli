@@ -19,7 +19,7 @@
 
 ## Supported Scope
 - Bitbucket Cloud only.
-- Supported top-level command groups are `auth`, `api`, `repo`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
+- Supported top-level command groups are `auth`, `api`, `repo`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
 - Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 - Local Git workflow helpers such as `bb pr checkout` remain out of scope.
 - Detailed subcommand contracts live only in `docs/command-contracts.md`.
@@ -53,6 +53,7 @@
 
 ## Repo Inference
 - Repo-scoped commands may infer missing `--workspace` and `--repo` from local Git `remote.origin.url`.
+- `repo list` and `snippet` use `--workspace` alone and can infer it from the same remote.
 - Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
@@ -67,6 +68,7 @@
 - `bb api` request bodies are JSON-only. `--paginate` requires GET without input and returns JSON.
 - `bb api` success output follows the response `Content-Type`: pretty-printed JSON when the MIME subtype is `json` or ends with `+json`, otherwise the raw response body verbatim. Empty bodies print nothing.
 - `bb api` runtime failures still emit JSON error envelopes.
+- `bb snippet file` preserves the response bytes for every content type. Encode each path segment separately and follow only same-origin redirects. Spool raw downloads before writing to stdout so a failed download leaves it empty.
 - `--fields` is Bitbucket API query passthrough.
 - `--json-fields` is local client-side JSON projection, requires `--output json`, and uses command-specific allowlists defined by the implementation and described in `docs/command-contracts.md`.
 - Nested-resource selectors must use dedicated flags instead of overloading an existing primary `--id` meaning; document them in `docs/command-contracts.md`.
@@ -90,8 +92,9 @@
 - Bounded list requests use Bitbucket's `pagelen` range (`10..=100`), follow opaque `next` links as needed, and stop fetching as soon as the requested item limit is reached.
 - Support relative API paths and absolute URLs. Check scheme, host and effective port against the configured origin before authenticating each request, including pagination and redirects. Never replay writes.
 - Support `q`, `sort`, and `fields` query params where applicable.
+- Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
-- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, or commit report deletion.
+- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, commit report deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
 - PR merge distinguishes HTTP 200 completion (matching PR number and `MERGED` state) from HTTP 202 acceptance. Preserve the requested PR number and any `Location` on acceptance without polling or resubmitting.
 - Pipeline build-number selectors (`--build <n>`, numeric positional) resolve through the numeric `{pipeline}` path segment (`GET /repositories/{workspace}/{repo_slug}/pipelines/{build_number}`) — observed Bitbucket Cloud behavior, not an officially documented contract; the pipelines list endpoint ignores `q=build_number`.
 - The build lookup verifies the returned `build_number` matches the request (mismatch is an internal error); a nonexistent build surfaces the API 404 as a plain API failure, same as UUID selectors.

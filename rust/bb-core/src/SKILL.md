@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Bitbucket Cloud: inspect and operate repos, pull requests, pipelines, commit reports/statuses, and raw REST endpoints through the local bb CLI."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, snippets, pull requests, pipelines, commit reports/statuses and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -23,7 +23,7 @@ bb version
 
 - Prefer `--output json` for automation.
 - Use `--json-fields` only on commands that explicitly support it.
-- Outside a cloned Bitbucket repo, pass `-R <workspace>/<repo>` or explicit `--workspace` and `--repo`; `-R` conflicts with the two explicit flags. `-R` is accepted only by the repository-scoped groups (`pr`, `pipeline`, `commit`) — `repo list` takes `--workspace` alone, and `api`/`auth` reject it.
+- For `pr`, `pipeline` and `commit` outside a Bitbucket clone, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. Only those three groups accept `-R`. Use `--workspace` alone for `repo list` and `snippet`.
 - Before any write operation, inspect the exact subcommand help in the current session and use only documented flags.
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
@@ -50,7 +50,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen` or `commit report delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -65,6 +65,16 @@ bb version
 ### repo
 
 - `list` - List repositories in a workspace.
+
+### snippet
+
+- `list` returns the first server page. Use `--all` for every page or `--role owner|contributor|member` to filter.
+- `get <id>` (alias `view`) returns metadata and file names. `--fields` selects API fields. Both `list` and `get` support `--output json --json-fields id,title`.
+- `file <id> <path>` streams the original bytes, including JSON. Redirect stdout to save a file. Errors go to stderr.
+- Reads require `read:snippet:bitbucket`. Use `--workspace` or the workspace inferred from Git.
+- `create --file <path>` uploads one or more files. Repeat `--file` for each basename. Creation defaults to private. Use `--public` only when anonymous access is intended.
+- `update <id>` (alias `edit`) accepts `--title`, `--file`, `--remove-file <name>` and either `--public` or `--private`. Omit both visibility flags to keep the current setting. Verify the workspace and file names before writing. Both commands need `read:snippet:bitbucket` and `write:snippet:bitbucket`.
+- `delete <id>` removes the entire snippet without prompting. Verify the ID and workspace first. Only deletion needs `delete:snippet:bitbucket`. Use `update --remove-file` to remove one file.
 
 ### pr
 
@@ -113,6 +123,9 @@ bb pipeline --help
 
 # Exact flags and positional arguments
 bb api --help
+bb snippet create --help
+bb snippet update --help
+bb snippet delete --help
 bb pr create --help
 bb pr comment --help
 bb pr get --help
@@ -132,6 +145,9 @@ printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --with-token --username you@exa
 
 # Read operations
 bb repo list --workspace acme --output json
+bb snippet list --workspace acme --role owner --output json
+bb snippet get B4 --workspace acme --output json --json-fields id,files
+bb snippet file B4 src/data.json --workspace acme > data.json
 bb pr list --workspace acme --repo widgets --state OPEN --output json
 bb pr get 123 --workspace acme --repo widgets --output json
 bb pr comments 123 --workspace acme --repo widgets --output json
@@ -144,6 +160,8 @@ bb commit status list --workspace acme --repo widgets --commit 110daa97 --output
 bb commit status get --workspace acme --repo widgets --commit 110daa97 --key ci-build --output json
 
 # Write operations
+bb snippet create --workspace acme --title "Notes" --file notes.txt --output json
+bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log --output json
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main
 bb pr comment 123 --workspace acme --repo widgets --content "Reply text" --parent 456
 bb pr comment-resolve 123 --comment-id 456 --workspace acme --repo widgets --output json

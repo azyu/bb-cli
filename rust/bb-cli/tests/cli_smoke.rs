@@ -411,6 +411,613 @@ fn repo_list_json_fields_projects_requested_keys() {
     repos.assert();
 }
 
+fn run_snippet(server: &MockServer, args: &[&str]) -> std::process::Output {
+    let (_temp, config) = report_config(server);
+    bb_command()
+        .arg("snippet")
+        .args(args)
+        .args(["--workspace", "acme"])
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn snippet_list_preserves_role_page_boundaries_and_projection() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme")
+            .query_param("role", "member");
+        then.json_body(json!({
+            "values":[{"id":"B4","title":"Notes","is_private":true}],
+            "next":format!("{}/more?cursor=x%2By",server.base_url())
+        }));
+    });
+    let second = server.mock(|when, then| {
+        when.method(GET).path("/more").query_param("cursor", "x+y");
+        then.json_body(json!({"values":[{"id":17,"title":"Next"}]}));
+    });
+
+    let output = run_snippet(&server, &["list", "--role", "member"]);
+    assert!(output.status.success(), "{output:?}");
+    let table = String::from_utf8(output.stdout).unwrap();
+    assert!(table.contains("B4") && table.contains("Notes") && table.contains("private"));
+    second.assert_hits(0);
+
+    let output = run_snippet(
+        &server,
+        &[
+            "list",
+            "--role",
+            "member",
+            "--all",
+            "--output",
+            "json",
+            "--json-fields",
+            "id",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let values: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(values, json!([{"id":"B4"},{"id":17}]));
+    first.assert_hits(2);
+    second.assert();
+}
+
+#[test]
+fn snippet_get_infers_workspace_and_keeps_api_fields_separate_from_json_fields() {
+    let server = MockServer::start();
+    let get = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme/B4")
+            .query_param("fields", "id,title,files");
+        then.json_body(json!({"id":"B4","title":"Example","files":{"one.txt":{}}}));
+    });
+    let (temp, config) = report_config(&server);
+    let output = bb_command()
+        .current_dir(temp.path())
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "remote.origin.url")
+        .env("GIT_CONFIG_VALUE_0", "git@bitbucket.org:acme/widgets.git")
+        .env("BB_CONFIG_PATH", config)
+        .args([
+            "snippet",
+            "view",
+            "B4",
+            "--fields",
+            "id,title,files",
+            "--output",
+            "json",
+            "--json-fields",
+            "title",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        json!({"title":"Example"})
+    );
+    let output = run_snippet(&server, &["get", "B4", "--fields", "id,title,files"]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("B4") && text.contains("Example") && text.contains("one.txt"));
+    get.assert_hits(2);
+}
+
+#[test]
+fn snippet_file_encodes_each_segment_and_preserves_bytes_after_redirect() {
+    let server = MockServer::start();
+    let bytes = b"{\"data\":\x00\xfe\xff}\r\n";
+    let head = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme/B4/files/lib/a%20%23%3F%25%ED%95%9C.json");
+        then.status(302)
+            .header("location", "/2.0/snippets/acme/B4/abc123/files/data.json");
+    });
+    let pinned = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme/B4/abc123/files/data.json")
+            .header("authorization", "Bearer token-123");
+        then.header("content-type", "application/json").body(bytes);
+    });
+    let output = run_snippet(&server, &["file", "B4", "lib/a #?%한.json"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, bytes);
+    head.assert();
+    pinned.assert();
+}
+
+#[test]
+fn snippet_file_avoids_reformatting_json_or_following_foreign_redirects() {
+    let server = MockServer::start();
+    let other = MockServer::start();
+    let raw = b"{    \"answer\" : 42   }";
+    let file = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/snippets/acme/B4/files/data.json");
+        then.header("content-type", "application/json").body(raw);
+    });
+    let redirect = server.mock(|when, then| {
+        when.method(GET).path("/2.0/snippets/acme/B4/files/other");
+        then.status(302).header("location", other.base_url());
+    });
+    let foreign = other.mock(|_, then| {
+        then.body("outside");
+    });
+    let output = run_snippet(&server, &["file", "B4", "data.json"]);
+    assert!(output.status.success());
+    assert_eq!(output.stdout, raw);
+    let rejected = run_snippet(&server, &["file", "B4", "other"]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(rejected.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("origin"));
+    file.assert();
+    redirect.assert();
+    foreign.assert_hits(0);
+}
+
+#[test]
+fn snippet_read_rejects_invalid_paths_and_projection_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    for id in ["", ".", "..", "a/b", r"a\b", "%2e%2e", "a?b", "a#b"] {
+        let output = run_snippet(&server, &["get", id, "--output", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_input");
+    }
+    for path in ["", ".", "../a", "dir/../a", "a//b", "/a", "a/", r"..\a"] {
+        let output = run_snippet(&server, &["file", "B4", path]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+    }
+    for args in [
+        &["file", "..", "data"][..],
+        &["list", "--json-fields", "title"],
+        &["get", "B4", "--output", "json", "--json-fields", "unknown"],
+    ] {
+        assert_eq!(run_snippet(&server, args).status.code(), Some(1));
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn snippet_read_routes_api_errors_to_the_correct_stream() {
+    let server = MockServer::start();
+    let denied = server.mock(|when, then| {
+        when.method(GET);
+        then.status(403)
+            .json_body(json!({"error":{"message":"Missing permission"}}));
+    });
+    for args in [
+        &["list", "--output", "json"][..],
+        &["get", "B4", "--output", "json"],
+    ] {
+        let output = run_snippet(&server, args);
+        assert_write_error(&output, "json", 403);
+    }
+    let output = run_snippet(&server, &["file", "B4", "file.txt"]);
+    assert_write_error(&output, "text", 403);
+    denied.assert_hits(3);
+}
+
+fn has_form_part(request: &HttpMockRequest, disposition: &str, data: &[u8]) -> bool {
+    let Some(boundary) = request
+        .headers
+        .iter()
+        .flatten()
+        .find(|(key, _)| key.eq_ignore_ascii_case("content-type"))
+        .and_then(|(_, value)| value.strip_prefix("multipart/form-data; boundary="))
+    else {
+        return false;
+    };
+    let body = request.body.as_deref().unwrap_or_default();
+    let header = format!("--{boundary}\r\nContent-Disposition: form-data; {disposition}\r\n");
+    let Some(start) = body
+        .windows(header.len())
+        .position(|part| part == header.as_bytes())
+    else {
+        return false;
+    };
+    let part = &body[start..];
+    let Some(offset) = part.windows(4).position(|segment| segment == b"\r\n\r\n") else {
+        return false;
+    };
+    part[offset + 4..]
+        .strip_prefix(data)
+        .is_some_and(|rest| rest.starts_with(format!("\r\n--{boundary}").as_bytes()))
+}
+
+#[test]
+fn snippet_create_sends_private_multipart_with_binary_and_text_files() {
+    const BYTES: &[u8] = b"\x00\xff\xfe\r\n\x00data\n";
+    let server = MockServer::start();
+    let create = server.mock(|when, then| {
+        when.method(POST)
+            .path("/2.0/snippets/acme")
+            .header("authorization", "Bearer token-123")
+            .matches(|request| {
+                has_form_part(request, r#"name="title""#, b"My notes")
+                    && has_form_part(request, r#"name="is_private""#, b"true")
+                    && has_form_part(request, r#"name="file"; filename="data.bin""#, BYTES)
+                    && has_form_part(
+                        request,
+                        r#"name="file"; filename="my notes.txt""#,
+                        b"one\ntwo",
+                    )
+            });
+        then.status(201)
+            .json_body(json!({"id":"B4","title":"My notes","is_private":true}));
+    });
+    let temp = tempdir().unwrap();
+    let binary = temp.path().join("data.bin");
+    let text = temp.path().join("my notes.txt");
+    fs::write(&binary, BYTES).unwrap();
+    fs::write(&text, "one\ntwo").unwrap();
+    let output = run_snippet(
+        &server,
+        &[
+            "create",
+            "--file",
+            binary.to_str().unwrap(),
+            "--title",
+            "My notes",
+            "--file",
+            text.to_str().unwrap(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("acme") && stdout.contains("B4") && stdout.contains("My notes"));
+    create.assert();
+}
+
+#[test]
+fn snippet_create_public_is_explicit_and_returns_api_json() {
+    let server = MockServer::start();
+    let value = json!({"id":23, "is_private":false, "files":{"empty":{}}});
+    let create = server.mock(|when, then| {
+        when.method(POST)
+            .path("/2.0/snippets/acme")
+            .matches(|request| {
+                has_form_part(request, r#"name="is_private""#, b"false")
+                    && has_form_part(request, r#"name="file"; filename="empty""#, b"")
+            });
+        then.status(201).json_body(value.clone());
+    });
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("empty");
+    fs::write(&path, []).unwrap();
+    let output = run_snippet(
+        &server,
+        &[
+            "create",
+            "--public",
+            "--file",
+            path.to_str().unwrap(),
+            "--output",
+            "json",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        value
+    );
+    create.assert();
+}
+
+#[test]
+fn snippet_update_removes_files_without_uploading_a_file_or_changing_visibility() {
+    let server = MockServer::start();
+    let update = server.mock(|when, then| {
+        when.method(PUT)
+            .path("/2.0/snippets/acme/B4")
+            .matches(|request| {
+                let body = String::from_utf8_lossy(request.body.as_deref().unwrap_or_default());
+                has_form_part(request, r#"name="files""#, b"out.log")
+                    && body.contains("name=\"files\"\r\n\r\ndir/old.txt\r\n")
+                    && !body.contains("name=\"file\"")
+                    && !body.contains("name=\"is_private\"")
+                    && !body.contains("name=\"title\"")
+            });
+        then.json_body(json!({"id":"B4", "files":{}}));
+    });
+    let output = run_snippet(
+        &server,
+        &[
+            "update",
+            "B4",
+            "--remove-file",
+            "out.log",
+            "--remove-file",
+            "dir/old.txt",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("acme") && stdout.contains("B4"));
+    update.assert();
+}
+
+#[test]
+fn snippet_edit_combines_file_replacement_removal_and_metadata() {
+    let server = MockServer::start();
+    let update = server.mock(|when, then| {
+        when.method(PUT)
+            .path("/2.0/snippets/acme/B4")
+            .matches(|request| {
+                has_form_part(
+                    request,
+                    r#"name="file"; filename="notes.txt""#,
+                    b"new contents",
+                ) && has_form_part(request, r#"name="files""#, b"out.log")
+                    && has_form_part(request, r#"name="is_private""#, b"true")
+                    && has_form_part(request, r#"name="title""#, b"Updated")
+            });
+        then.json_body(json!({"id":"B4","title":"Updated"}));
+    });
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("notes.txt");
+    fs::write(&path, "new contents").unwrap();
+    let output = run_snippet(
+        &server,
+        &[
+            "edit",
+            "B4",
+            "--file",
+            path.to_str().unwrap(),
+            "--remove-file",
+            "out.log",
+            "--private",
+            "--title",
+            "Updated",
+            "--output",
+            "json",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        json!({"id":"B4","title":"Updated"})
+    );
+    update.assert();
+}
+
+#[test]
+fn snippet_update_sends_only_explicit_metadata_in_json() {
+    let server = MockServer::start();
+    for (args, expected) in [
+        (&["--title", "New title"][..], json!({"title":"New title"})),
+        (&["--public"], json!({"is_private":false})),
+        (
+            &["--private", "--title", "New title"],
+            json!({"is_private":true, "title":"New title"}),
+        ),
+    ] {
+        let update = server.mock(|when, then| {
+            when.method(PUT)
+                .path("/2.0/snippets/acme/B4")
+                .header("content-type", "application/json")
+                .json_body(expected);
+            then.json_body(json!({"id":"B4"}));
+        });
+        let output = run_snippet(&server, &[&["update", "B4"][..], args].concat());
+        assert!(output.status.success(), "{output:?}");
+        update.assert();
+    }
+}
+
+#[test]
+fn snippet_writes_reject_missing_files_ambiguous_names_and_invalid_updates_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let temp = tempdir().unwrap();
+    let valid = temp.path().join("notes.txt");
+    fs::write(&valid, "ok").unwrap();
+    let valid = valid.to_str().unwrap();
+    let missing = temp.path().join("missing");
+    let missing = missing.to_str().unwrap();
+    for args in [
+        &["create"][..],
+        &["create", "--file", valid, "--public", "--private"],
+        &["update", "B4", "--public", "--private"],
+    ] {
+        let output = run_snippet(&server, args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+    }
+    for args in [
+        &["create", "--file", missing][..],
+        &["create", "--file", valid, "--file", missing],
+        &["create", "--file", temp.path().to_str().unwrap()],
+        &["create", "--file", valid, "--file", valid],
+        &["update", "B4"],
+        &["update", "B4", "--file", missing],
+        &["update", "..", "--title", "Title"],
+        &["update", "B4", "--remove-file", "../a"],
+        &[
+            "update",
+            "B4",
+            "--file",
+            valid,
+            "--remove-file",
+            "notes.txt",
+        ],
+    ] {
+        let output = run_snippet(&server, &[args, &["--output", "json"]].concat());
+        assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
+        assert!(output.stderr.is_empty());
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(matches!(
+            error["error"]["code"].as_str(),
+            Some("invalid_input" | "io_error")
+        ));
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn snippet_writes_return_json_errors_on_permission_denied() {
+    let server = MockServer::start();
+    let denied = server.mock(|_, then| {
+        then.status(403)
+            .json_body(json!({"error":{"message":"No access"}}));
+    });
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("file.txt");
+    fs::write(&path, "test").unwrap();
+    let path = path.to_str().unwrap();
+    for args in [
+        &["create", "--file", path][..],
+        &["update", "B4", "--title", "New"],
+        &["update", "B4", "--file", path],
+    ] {
+        let output = run_snippet(&server, &[args, &["--output", "json"]].concat());
+        assert_write_error(&output, "json", 403);
+    }
+    denied.assert_hits(3);
+}
+
+#[test]
+fn snippet_delete_reports_workspace_and_id_only_after_204() {
+    let server = MockServer::start();
+    let delete = server.mock(|when, then| {
+        when.method(DELETE)
+            .path("/2.0/snippets/acme/B4")
+            .header("authorization", "Bearer token-123");
+        then.status(204);
+    });
+    let text = run_snippet(&server, &["delete", "B4"]);
+    assert!(text.status.success(), "{text:?}");
+    assert!(text.stderr.is_empty());
+    let message = String::from_utf8(text.stdout).unwrap();
+    assert!(message.contains("Deleted") && message.contains("B4") && message.contains("acme"));
+    let json = run_snippet(&server, &["delete", "B4", "--output", "json"]);
+    assert!(json.status.success(), "{json:?}");
+    assert!(json.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&json.stdout).unwrap(),
+        json!({"workspace":"acme","id":"B4","ok":true,"action":"deleted"})
+    );
+    delete.assert_hits(2);
+}
+
+#[test]
+fn snippet_delete_keeps_the_403_summary_and_names_the_required_scope() {
+    let server = MockServer::start();
+    let denied = server.mock(|when, then| {
+        when.method(DELETE).path("/2.0/snippets/acme/B4");
+        then.status(403)
+            .json_body(json!({"error":{"message":"Insufficient permissions"}}));
+    });
+    for mode in ["text", "json"] {
+        let output = run_snippet(&server, &["delete", "B4", "--output", mode]);
+        assert_write_error(&output, mode, 403);
+        let message = if mode == "json" {
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            value["error"]["message"].as_str().unwrap().to_owned()
+        } else {
+            String::from_utf8(output.stderr).unwrap()
+        };
+        assert!(message.contains("Insufficient permissions"), "{message}");
+        assert!(message.contains("delete:snippet:bitbucket"), "{message}");
+    }
+    denied.assert_hits(2);
+}
+
+#[test]
+fn snippet_delete_rejects_unexpected_status_without_false_scope_advice() {
+    let server = MockServer::start();
+    for status in [200, 202, 404, 429] {
+        let id = format!("B{status}");
+        let delete = server.mock(|when, then| {
+            when.method(DELETE).path(format!("/2.0/snippets/acme/{id}"));
+            then.status(status).body("<html>login</html>");
+        });
+        for mode in ["text", "json"] {
+            let output = run_snippet(&server, &["delete", &id, "--output", mode]);
+            assert_write_error(&output, mode, status);
+            let message = [output.stdout, output.stderr].concat();
+            let message = String::from_utf8(message).unwrap();
+            assert!(!message.contains("delete:snippet:bitbucket"));
+            assert!(!message.contains("deleted") && !message.contains("Deleted"));
+            assert!(!message.contains("<html>"));
+        }
+        delete.assert_hits(2);
+    }
+}
+
+#[test]
+fn snippet_delete_rejects_unsafe_targets_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(204);
+    });
+    for id in [
+        "",
+        ".",
+        "..",
+        "../other",
+        r"..\other",
+        "%2e%2e",
+        "x/y",
+        "x?y",
+        "x#y",
+    ] {
+        let output = run_snippet(&server, &["delete", id, "--output", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{id} {output:?}");
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+    }
+    let invalid_format = run_snippet(&server, &["delete", "B4", "--output", "table"]);
+    assert_eq!(invalid_format.status.code(), Some(1));
+    any.assert_hits(0);
+}
+
+#[test]
+fn snippet_commands_appear_in_help_and_every_completion() {
+    for args in [&[][..], &["snippet"], &["snippet", "--help"]] {
+        let output = bb_command().args(args).output().unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("snippet"));
+        if !args.is_empty() {
+            for command in [
+                "list", "get", "view", "file", "create", "update", "edit", "delete",
+            ] {
+                assert!(text.contains(command), "{text}");
+            }
+            assert!(!text.contains("--repository"));
+        }
+    }
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        let output = bb_command().args(["completion", shell]).output().unwrap();
+        assert!(output.status.success());
+        let script = String::from_utf8(output.stdout)
+            .unwrap()
+            .replace(['"', '\''], "")
+            .replace(',', " ");
+        assert!(
+            script.lines().any(|line| line.contains("snippet")
+                && line.contains("list get view file create update edit delete")),
+            "{shell}"
+        );
+        assert!(
+            script.lines().any(|line| line.contains("snippet")
+                && line.contains("repo")
+                && line.contains("pipeline")),
+            "{shell}"
+        );
+    }
+}
+
 #[test]
 fn pr_list_limit_uses_bitbucket_page_bounds_and_stops_at_requested_count() {
     let server = MockServer::start();

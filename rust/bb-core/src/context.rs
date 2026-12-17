@@ -61,9 +61,14 @@ pub fn resolve_repo_target(
     Ok((workspace, repo))
 }
 
-/// Workspace and repository slugs/UUIDs are interpolated into URL paths, where reqwest::Url
+/// Slugs, UUIDs, and snippet IDs are interpolated into URL paths, where reqwest::Url
 /// treats '\' as '/' and resolves dot segments. Allow only characters that cannot alter the path.
-fn validate_target_segment(flag_name: &str, value: &str) -> Result<(), CliError> {
+pub(crate) fn validate_target_segment(flag_name: &str, value: &str) -> Result<(), CliError> {
+    if value.is_empty() {
+        return Err(CliError::InvalidInput(format!(
+            "{flag_name} must not be empty"
+        )));
+    }
     let allowed =
         |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '~' | '{' | '}');
     if !value.chars().all(allowed) || value == "." || value == ".." {

@@ -65,7 +65,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit operations (reports, statuses)\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO only with pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit operations (reports, statuses)\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO only with pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
         version::display_version()
     )
 }
@@ -76,6 +76,10 @@ pub fn auth_usage() -> &'static str {
 
 pub fn repo_usage() -> &'static str {
     "Repository operations\n\nUsage:\n  bb repo <command>\n\nCommands:\n  list   List repositories in a workspace\n"
+}
+
+pub fn snippet_usage() -> &'static str {
+    "Workspace snippets\n\nUsage:\n  bb snippet <command> [--workspace WORKSPACE]\n\nCommands:\n  list            List snippets in a workspace\n  get (view)      Show metadata and file names\n  file            Write the original file bytes to stdout\n  create          Upload files to a new snippet (private by default)\n  update (edit)   Update metadata or files\n  delete          Delete a snippet without prompting\n"
 }
 
 pub fn pr_usage() -> &'static str {
@@ -122,12 +126,13 @@ pub fn bash_completion_script() -> &'static str {
   case "${prev}" in
     auth)       COMPREPLY=($(compgen -W "login status list switch logout" -- "${cur}")); return;;
     repo)       COMPREPLY=($(compgen -W "list" -- "${cur}")); return;;
+    snippet)    COMPREPLY=($(compgen -W "list get view file create update edit delete" -- "${cur}")); return;;
     pr)         COMPREPLY=($(compgen -W "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks activity" -- "${cur}")); return;;
     pipeline)   COMPREPLY=($(compgen -W "list get steps log run stop cancel" -- "${cur}")); return;;
     commit)     COMPREPLY=($(compgen -W "report status" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
-  local cmds="auth api repo pr pipeline commit completion version skill help"
+  local cmds="auth api repo snippet pr pipeline commit completion version skill help"
   COMPREPLY=($(compgen -W "${cmds}" -- "${cur}"))
 }
 complete -F _bb_complete bb"#
@@ -137,11 +142,12 @@ pub fn zsh_completion_script() -> &'static str {
     r#"#compdef bb
 _bb() {
   local -a commands subcmds
-  commands=(auth api repo pr pipeline commit completion version skill help)
+  commands=(auth api repo snippet pr pipeline commit completion version skill help)
   _arguments "1:command:($commands)" "*::arg:->args"
   case $words[1] in
     auth)       subcmds=(login status list switch logout);;
     repo)       subcmds=(list);;
+    snippet)    subcmds=(list get view file create update edit delete);;
     pr)         subcmds=(list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks activity);;
     pipeline)   subcmds=(list get steps log run stop cancel);;
     commit)
@@ -159,9 +165,10 @@ compdef _bb bb"#
 }
 
 pub fn fish_completion_script() -> &'static str {
-    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo pr pipeline commit completion version skill help"
+    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo snippet pr pipeline commit completion version skill help"
 complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list switch logout"
 complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
+complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view file create update edit delete"
 complete -c bb -f -n '__fish_seen_subcommand_from pr' -a "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks activity"
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline' -a "list get steps log run stop cancel"
 complete -c bb -f -n '__fish_seen_subcommand_from commit; and not __fish_seen_subcommand_from report status' -a "report status"
@@ -177,6 +184,7 @@ pub fn powershell_completion_script() -> &'static str {
   $subcmds = @{
     'auth'       = @('login','status','list','switch','logout')
     'repo'       = @('list')
+    'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-resolve','comment-reopen','comments','diff','diffstat','statuses','checks','activity')
     'pipeline'   = @('list','get','steps','log','run','stop','cancel')
     'commit'     = @('report','status')
@@ -195,7 +203,7 @@ pub fn powershell_completion_script() -> &'static str {
       Where-Object { $_ -like "$wordToComplete*" } |
       ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
   } else {
-    "auth","api","repo","pr","pipeline","commit","completion","version","skill","help" |
+    "auth","api","repo","snippet","pr","pipeline","commit","completion","version","skill","help" |
       Where-Object { $_ -like "$wordToComplete*" } |
       ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
   }
@@ -239,6 +247,55 @@ pub fn render_repo_table(values: &[Value]) -> String {
         })
         .collect::<Vec<_>>();
     format!("{}\n", render_table(&["SLUG", "FULL_NAME"], &rows))
+}
+
+fn snippet_id(value: &Value) -> String {
+    match &value["id"] {
+        Value::Number(id) => id.to_string(),
+        Value::String(id) => id.clone(),
+        _ => "-".to_string(),
+    }
+}
+
+fn snippet_visibility(value: &Value) -> &'static str {
+    match value["is_private"].as_bool() {
+        Some(true) => "private",
+        Some(false) => "public",
+        None => "-",
+    }
+}
+
+pub fn render_snippet_table(values: &[Value]) -> String {
+    let rows = values
+        .iter()
+        .map(|value| {
+            vec![
+                snippet_id(value),
+                compact_text(value["title"].as_str().unwrap_or("-"), 80),
+                snippet_visibility(value).to_string(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    format!("{}\n", render_table(&["ID", "TITLE", "VISIBILITY"], &rows))
+}
+
+pub fn render_snippet(value: &Value) -> String {
+    let mut text = format!(
+        "ID: {}\nTitle: {}\nVisibility: {}\n",
+        snippet_id(value),
+        value["title"].as_str().unwrap_or("-"),
+        snippet_visibility(value)
+    );
+    if let Some(url) = string_field(value, &["links", "html", "href"]) {
+        text.push_str(&format!("URL: {url}\n"));
+    }
+    if let Some(files) = value["files"].as_object() {
+        text.push_str("Files:\n");
+        for name in files.keys() {
+            text.push_str(&format!("  {name}\n"));
+        }
+    }
+    text
 }
 
 pub fn render_pr_table(

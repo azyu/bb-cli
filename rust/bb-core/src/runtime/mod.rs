@@ -5,6 +5,7 @@ use crate::render::{self, ErrorEnvelope, ErrorPayload};
 use crate::version;
 use crate::{
     AuthRequest, CommitRequest, CompletionShell, PipelineRequest, PrRequest, RepoRequest, Request,
+    SnippetAction,
 };
 
 mod api;
@@ -13,6 +14,7 @@ mod commit;
 mod pipeline;
 mod pr;
 mod repo;
+mod snippet;
 mod support;
 
 pub const STDIN_TOKEN_SENTINEL: &str = "__bb_stdin_token__";
@@ -81,6 +83,7 @@ fn dispatch<R: BufRead, O: Write, E: Write>(
         Request::Auth(auth) => auth::handle_auth(auth, stdin, stdout)?,
         Request::Api(api) => api::handle_api(api, stdin, stdout)?,
         Request::Repo(repo) => repo::handle_repo(repo, stdout)?,
+        Request::Snippet(snippet) => snippet::handle_snippet(snippet, stdout)?,
         Request::Pr(pr) => pr::handle_pr(pr, stdout, stderr, stdout_is_tty, stderr_is_tty)?,
         Request::Pipeline(pipeline) => pipeline::handle_pipeline(pipeline, stdout)?,
         Request::Commit(commit) => commit::handle_commit(commit, stdin, stdout)?,
@@ -114,6 +117,14 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Api(_) => true,
         Request::Auth(AuthRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Repo(RepoRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Snippet(req) => match &req.action {
+            SnippetAction::List { output, .. }
+            | SnippetAction::Get { output, .. }
+            | SnippetAction::Create { output, .. }
+            | SnippetAction::Update { output, .. }
+            | SnippetAction::Delete { output, .. } => output.trim().eq_ignore_ascii_case("json"),
+            SnippetAction::Help | SnippetAction::File { .. } => false,
+        },
         Request::Pr(PrRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Create(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Merge(req)) => req.output.trim().eq_ignore_ascii_case("json"),

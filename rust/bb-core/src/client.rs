@@ -1,6 +1,6 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 
-use reqwest::blocking::{Client as HttpClient, Response};
+use reqwest::blocking::{Client as HttpClient, Response, multipart::Form};
 use reqwest::{Method, StatusCode, Url, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -27,6 +27,11 @@ pub enum ApiResponse {
 pub(crate) enum MergeResponse {
     Completed(Value),
     Pending(Option<String>),
+}
+
+enum RequestBody {
+    Json(Value),
+    Multipart(Form),
 }
 
 pub struct Client {
@@ -192,7 +197,7 @@ impl Client {
         body: Option<Value>,
         raw_out: &mut W,
     ) -> Result<ApiResponse, CliError> {
-        let mut response = self.send_request(method, path, query, body)?;
+        let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
         let is_json = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -200,13 +205,7 @@ impl Client {
             .is_some_and(is_json_content_type);
 
         if !is_json {
-            // stdout must receive either the complete body or only the error envelope, never a
-            // mix: errors are printed as JSON to the same stream. Spool to an anonymous temp file
-            // so a mid-download failure never touches the sink, without buffering in memory.
-            let mut spool = tempfile::tempfile().map_err(CliError::from)?;
-            std::io::copy(&mut response, &mut spool).map_err(CliError::from)?;
-            spool.seek(SeekFrom::Start(0)).map_err(CliError::from)?;
-            std::io::copy(&mut spool, raw_out).map_err(CliError::from)?;
+            copy_raw(response, raw_out)?;
             return Ok(ApiResponse::Raw);
         }
 
@@ -219,6 +218,19 @@ impl Client {
         let value = serde_json::from_slice(&bytes)
             .map_err(|error| CliError::Internal(format!("decode response: {error}")))?;
         Ok(ApiResponse::Json(value))
+    }
+
+    pub(crate) fn get_file<W: Write>(
+        &self,
+        directory: &str,
+        path: &str,
+        stdout: &mut W,
+    ) -> Result<(), CliError> {
+        let mut url = self.request_url(directory, &[])?;
+        url.path_segments_mut()
+            .expect("HTTP(S) URL")
+            .extend(path.split('/'));
+        copy_raw(self.send_url(Method::GET, url, None)?, stdout)
     }
 
     pub fn request_text(
@@ -255,7 +267,7 @@ impl Client {
         path: &str,
         body: Value,
     ) -> Result<MergeResponse, CliError> {
-        let response = self.send_request(Method::POST, path, &[], Some(body))?;
+        let response = self.send_request(Method::POST, path, &[], Some(RequestBody::Json(body)))?;
         match response.status() {
             reqwest::StatusCode::OK => {
                 response
@@ -289,10 +301,18 @@ impl Client {
         query: &[(String, String)],
         body: Option<Value>,
     ) -> Result<T, CliError> {
-        let response = self.send_request(method, path, query, body)?;
-        response
-            .json::<T>()
-            .map_err(|error| CliError::Internal(format!("decode response: {error}")))
+        let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
+        decode_json(response)
+    }
+
+    pub(crate) fn request_multipart(
+        &self,
+        method: Method,
+        path: &str,
+        form: Form,
+    ) -> Result<Value, CliError> {
+        let response = self.send_request(method, path, &[], Some(RequestBody::Multipart(form)))?;
+        decode_json(response)
     }
 
     fn send_request(
@@ -300,7 +320,7 @@ impl Client {
         method: Method,
         path: &str,
         query: &[(String, String)],
-        body: Option<Value>,
+        body: Option<RequestBody>,
     ) -> Result<Response, CliError> {
         self.send_url(method, self.request_url(path, query)?, body)
     }
@@ -325,7 +345,7 @@ impl Client {
         &self,
         mut method: Method,
         mut url: Url,
-        mut body: Option<Value>,
+        mut body: Option<RequestBody>,
     ) -> Result<Response, CliError> {
         for _ in 0..=10 {
             if url.origin() != self.base_url.origin()
@@ -343,9 +363,11 @@ impl Client {
             } else {
                 request = request.basic_auth(&self.username, Some(&self.token));
             }
-            if let Some(payload) = body.take() {
-                request = request.json(&payload);
-            }
+            request = match body.take() {
+                Some(RequestBody::Json(payload)) => request.json(&payload),
+                Some(RequestBody::Multipart(form)) => request.multipart(form),
+                None => request,
+            };
             let response = request.send().map_err(|error| CliError::Api {
                 status: 0,
                 body: error.without_url().to_string(),
@@ -380,6 +402,21 @@ impl Client {
             body: "too many redirects".to_string(),
         })
     }
+}
+
+fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T, CliError> {
+    response
+        .json()
+        .map_err(|error| CliError::Internal(format!("decode response: {error}")))
+}
+
+fn copy_raw(mut source: impl Read, out: &mut impl Write) -> Result<(), CliError> {
+    // A failed download must leave stdout untouched, including when it carries a JSON error.
+    let mut spool = tempfile::tempfile()?;
+    std::io::copy(&mut source, &mut spool)?;
+    spool.seek(SeekFrom::Start(0))?;
+    std::io::copy(&mut spool, out)?;
+    Ok(())
 }
 
 fn response_error(response: Response, token: &str) -> CliError {
@@ -495,6 +532,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn failed_file_download_leaves_stdout_untouched() {
+        struct InterruptedDownload;
+        impl Read for InterruptedDownload {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("connection lost"))
+            }
+        }
+
+        let mut stdout = Vec::new();
+        let source = b"first chunk".as_slice().chain(InterruptedDownload);
+        assert!(copy_raw(source, &mut stdout).is_err());
+        assert!(stdout.is_empty());
+    }
 
     #[test]
     fn error_summary_caps_reads_even_for_streamed_bodies() {
@@ -671,6 +723,57 @@ mod tests {
             username: String::new(),
         })
         .unwrap()
+    }
+
+    #[test]
+    fn multipart_request_sets_a_boundary_and_keeps_authentication() {
+        let server = MockServer::start();
+        let upload = server.mock(|when, then| {
+            when.method(httpmock::Method::POST)
+                .path("/snippets/acme")
+                .header("authorization", "Bearer token")
+                .matches(|req| {
+                    req.headers.iter().flatten().any(|(key, value)| {
+                        key.eq_ignore_ascii_case("content-type")
+                            && value.starts_with("multipart/form-data; boundary=")
+                    })
+                })
+                .body_contains("name=\"file\"; filename=\"notes.txt\"\r\n\r\nhello\r\n");
+            then.status(201).json_body(json!({"id":"B4"}));
+        });
+        let form = Form::new().part(
+            "file",
+            reqwest::blocking::multipart::Part::text("hello").file_name("notes.txt"),
+        );
+        let value = api_client(&server)
+            .request_multipart(Method::POST, "/snippets/acme", form)
+            .unwrap();
+        assert_eq!(value, json!({"id":"B4"}));
+        upload.assert();
+    }
+
+    #[test]
+    fn json_request_preserves_content_type_query_and_body() {
+        let server = MockServer::start();
+        let body = json!({"title":"Notes", "is_private":false});
+        let update = server.mock(|when, then| {
+            when.method(httpmock::Method::PUT)
+                .path("/snippets/acme/B4")
+                .query_param("fields", "id")
+                .header("content-type", "application/json")
+                .json_body(body.clone());
+            then.json_body(json!({"id":"B4"}));
+        });
+        let value = api_client(&server)
+            .request_value(
+                Method::PUT,
+                "/snippets/acme/B4",
+                &[("fields".into(), "id".into())],
+                Some(body),
+            )
+            .unwrap();
+        assert_eq!(value, json!({"id":"B4"}));
+        update.assert();
     }
 
     #[test]

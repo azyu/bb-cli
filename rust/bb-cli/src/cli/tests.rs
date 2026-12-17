@@ -1,6 +1,7 @@
 use bb_core::{
     AuthRequest, CommitRequest, CommitStatusAction, PipelineRequest, PrDeclineRequest, PrRequest,
-    PrRequestChangesRequest, PrStatusesRequest, PrUpdateRequest, Request,
+    PrRequestChangesRequest, PrStatusesRequest, PrUpdateRequest, Request, SnippetAction,
+    SnippetRequest,
 };
 
 use super::*;
@@ -40,6 +41,180 @@ fn global_repository_selector_rejects_invalid_or_conflicting_inputs() {
         .is_err()
     );
     assert!(parse_from(["bb", "api", "-R", "acme/widgets", "user"]).is_err());
+}
+
+fn parse_snippet(args: &[&str]) -> SnippetRequest {
+    let request = parse_from(["bb", "snippet"].into_iter().chain(args.iter().copied())).unwrap();
+    let Request::Snippet(request) = request else {
+        panic!("expected snippet")
+    };
+    request
+}
+
+#[test]
+fn snippet_list_maps_workspace_role_and_projection() {
+    let request = parse_snippet(&[
+        "--workspace",
+        "acme",
+        "list",
+        "--all",
+        "--role",
+        "contributor",
+        "--profile",
+        "work",
+        "--output",
+        "json",
+        "--json-fields",
+        "id,title",
+    ]);
+    assert_eq!(request.workspace.as_deref(), Some("acme"));
+    assert_eq!(request.profile.as_deref(), Some("work"));
+    assert!(matches!(request.action,
+        SnippetAction::List { role: Some(role), all: true, output, json_fields: Some(fields) }
+        if role == "contributor" && output == "json" && fields == "id,title"
+    ));
+    assert!(matches!(parse_snippet(&["list"]).action,
+        SnippetAction::List { role: None, all: false, output, json_fields: None } if output == "table"
+    ));
+}
+
+#[test]
+fn snippet_get_view_and_file_map_positional_arguments() {
+    for command in ["get", "view"] {
+        let request =
+            parse_snippet(&[command, "B4", "--fields", "id,files", "--workspace", "acme"]);
+        assert_eq!(request.workspace.as_deref(), Some("acme"));
+        assert!(matches!(request.action,
+            SnippetAction::Get { id, fields: Some(fields), output, json_fields: None }
+            if id == "B4" && fields == "id,files" && output == "text"
+        ));
+    }
+    let request = parse_snippet(&["file", "B4", "src/file.txt"]);
+    assert!(request.workspace.is_none());
+    assert!(matches!(request.action, SnippetAction::File { id, path }
+        if id == "B4" && path == "src/file.txt"));
+}
+
+#[test]
+fn snippet_rejects_repository_selectors_and_unsupported_flags() {
+    for args in [
+        &["bb", "-R", "acme/widgets", "snippet", "list"][..],
+        &["bb", "snippet", "get", "B4", "-R", "acme/widgets"],
+        &["bb", "snippet", "list", "--role", "admin"],
+        &["bb", "snippet", "list", "--fields", "id"],
+        &["bb", "snippet", "list", "--q", "title"],
+        &["bb", "snippet", "list", "--sort", "title"],
+        &["bb", "snippet", "file", "B4", "file", "--output", "json"],
+    ] {
+        assert!(parse_from(args).is_err(), "{args:?}");
+    }
+}
+
+#[test]
+fn snippet_create_maps_files_title_and_visibility() {
+    let request = parse_snippet(&[
+        "create",
+        "--file",
+        "src/a",
+        "--file",
+        "b",
+        "--title",
+        "Notes",
+        "--workspace",
+        "acme",
+    ]);
+    assert_eq!(request.workspace.as_deref(), Some("acme"));
+    let SnippetAction::Create {
+        files,
+        title,
+        is_private,
+        output,
+    } = request.action
+    else {
+        panic!("expected snippet create")
+    };
+    assert_eq!(
+        files,
+        [std::path::Path::new("src/a"), std::path::Path::new("b")]
+    );
+    assert_eq!(title.as_deref(), Some("Notes"));
+    assert!(is_private);
+    assert_eq!(output, "text");
+    assert!(matches!(
+        parse_snippet(&["create", "--file", "a", "--public"]).action,
+        SnippetAction::Create {
+            is_private: false,
+            ..
+        }
+    ));
+    assert!(parse_from(["bb", "snippet", "create", "--title", "No files"]).is_err());
+}
+
+#[test]
+fn snippet_update_and_edit_preserve_unspecified_visibility() {
+    for command in ["update", "edit"] {
+        let request = parse_snippet(&[
+            command,
+            "B4",
+            "--file",
+            "src/a",
+            "--remove-file",
+            "b",
+            "--remove-file",
+            "c",
+            "--output",
+            "json",
+        ]);
+        let SnippetAction::Update {
+            id,
+            files,
+            remove_files,
+            title,
+            is_private,
+            output,
+        } = request.action
+        else {
+            panic!("expected snippet update")
+        };
+        assert_eq!(id, "B4");
+        assert_eq!(files, [std::path::Path::new("src/a")]);
+        assert_eq!(remove_files, ["b", "c"]);
+        assert!(title.is_none() && is_private.is_none());
+        assert_eq!(output, "json");
+        assert!(parse_from(["bb", "snippet", command, "B4", "--public", "--private"]).is_err());
+    }
+    for (flag, expected) in [("--public", false), ("--private", true)] {
+        let request = parse_snippet(&["update", "B4", "--title", "Notes", flag]);
+        assert!(matches!(request.action,
+            SnippetAction::Update { title: Some(title), is_private: Some(private), .. }
+            if title == "Notes" && private == expected));
+    }
+}
+
+#[test]
+fn snippet_delete_maps_id_workspace_profile_and_output() {
+    let request = parse_snippet(&[
+        "delete",
+        "B4",
+        "--workspace",
+        "acme",
+        "--profile",
+        "work",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(request.workspace.as_deref(), Some("acme"));
+    assert_eq!(request.profile.as_deref(), Some("work"));
+    assert!(
+        matches!(request.action, SnippetAction::Delete { id, output }
+        if id == "B4" && output == "json")
+    );
+    assert!(
+        matches!(parse_snippet(&["delete", "B4"]).action, SnippetAction::Delete { output, .. }
+        if output == "text")
+    );
+    assert!(parse_from(["bb", "snippet", "delete"]).is_err());
+    assert!(parse_from(["bb", "snippet", "delete", "B4", "-R", "acme/widgets"]).is_err());
 }
 
 #[test]
@@ -671,7 +846,7 @@ fn help_contract_readme_examples_parse() {
                 if command.starts_with("bb auth login") {
                     assert!(command.contains("--with-token"));
                 }
-                parse_from(shell_words(command))
+                parse_from(shell_words(command.split(" > ").next().unwrap()))
                     .unwrap_or_else(|error| panic!("{command}: {error}"));
                 checked += 1;
             }

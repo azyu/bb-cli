@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, pull requests, pipelines, commit reports/statuses, and raw API calls
+- `gh`-style command groups for repositories, workspace snippets, pull requests, pipelines, commit reports/statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -76,7 +76,7 @@ bb auth status
 ### 3. Run common commands
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
-Use `-R <workspace>/<repo>` with `pr`, `pipeline` or `commit` commands to select a repository explicitly. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list`. For `bb api`, put the repository in the endpoint path.
+Use `-R <workspace>/<repo>` with `pr`, `pipeline` or `commit` commands to select a repository explicitly. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
 
 ```bash
 bb pr list
@@ -98,6 +98,27 @@ bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
 
+#### Workspace snippets
+
+`list` shows the first page by default. Add `--all` to fetch every page. Use `get` (alias `view`) to find file names, then `file` to save the original bytes, even for JSON and binary files.
+
+```bash
+bb snippet list --workspace acme --role owner
+bb snippet get B4 --workspace acme --output json --json-fields id,files
+bb snippet file B4 src/data.json --workspace acme > data.json
+```
+
+New snippets are private by default. Use `--public` only if anyone should be able to read the files. Repeat `--file` to upload multiple files. Each keeps its local basename. `update` (alias `edit`) keeps the current visibility unless you pass `--public` or `--private`.
+
+```bash
+bb snippet create --workspace acme --title "Notes" --file notes.txt --file out.log
+bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log
+```
+
+For nested directories, create a snippet first, then use the Git URL in `bb snippet get B4 --workspace acme --output json --json-fields links` under `links.clone`. Clone the snippet, commit your files and push with Git.
+
+Check the workspace and ID before running `bb snippet delete B4 --workspace acme`. It deletes the entire snippet without prompting. To remove just one file, use `bb snippet update B4 --workspace acme --remove-file out.log`.
+
 ### 4. Enable shell completion
 
 Generate a completion script for your shell (`bash`, `zsh`, `fish`, or `powershell`):
@@ -112,6 +133,7 @@ bb completion zsh
 |-------|-------------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
+| `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
 | `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `activity` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
@@ -136,7 +158,7 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 | 1 | Runtime failure | Read stderr in text mode. JSON mode and `bb api` return `error.code` and `error.message` on stdout. HTTP errors include the status and may include a short, filtered message. On 429, wait for the indicated delay and check write status before retrying. |
 | 2 | Argument error | Read the text on stderr, even if you requested JSON. For example, `auth switch` requires `--profile <name>`. |
 
-`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen` and `commit report delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For `--all`, `pr list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Pagination requires a `values` array on each page. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
@@ -192,6 +214,10 @@ For read-only usage, start with this baseline set of scopes:
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
 
+Add `read:snippet:bitbucket` to list snippets, view metadata or download files. To create or update snippets, also grant `write:snippet:bitbucket`. Write access does not include read access.
+
+Grant `delete:snippet:bitbucket` only if you need to delete entire snippets.
+
 Grant write scopes only when the endpoint requires them. Atlassian lists `read:pullrequest:bitbucket` for both creating and updating PR comments with an API token.
 
 <details>
@@ -200,6 +226,9 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | Command | Required scopes |
 |---------|-----------------|
 | `bb repo list` | `read:repository` |
+| `bb snippet list/get/file` | `read:snippet` |
+| `bb snippet create/update` | `read:snippet`, `write:snippet` |
+| `bb snippet delete` | `delete:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |

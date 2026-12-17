@@ -133,6 +133,46 @@ This document is the contract baseline for `bb` command behavior.
   - Missing workspace -> non-zero exit
   - Unsupported output -> non-zero exit
 
+## `bb snippet`
+
+All snippet commands accept `--workspace <workspace>` and fall back to the workspace in the Bitbucket Git origin. They reject `-R` and `--repo`. A snippet ID is one nonempty URL segment containing ASCII letters, digits or `- _ . ~ { }`. Reject `.` and `..` before sending a request.
+
+### `bb snippet list`
+
+- `GET /snippets/{workspace}` returns the first server page by default. `--all` follows the API's `next` links.
+- `--role owner|contributor|member` filters by the caller's role. The endpoint has no `--q`, `--sort` or `--fields` flag.
+- `--output table` (default) shows `ID`, `TITLE` and `VISIBILITY`. `--output json` prints an array.
+
+### `bb snippet get <id>` (alias `view`)
+
+- `GET /snippets/{workspace}/{encoded_id}` returns metadata. `--fields` passes through to the API.
+- `--output text` (default) shows the ID, title, visibility, web link and file names when available. `--output json` prints the API object.
+- Both `list` and `get` accept `--json-fields` with `--output json`. The local projection allows `created_on`, `creator`, `files`, `id`, `is_private`, `links`, `owner`, `scm`, `title`, `type` and `updated_on`.
+
+### `bb snippet file <id> <path>`
+
+- `GET /snippets/{workspace}/{encoded_id}/files/{path}` follows a same-origin redirect to the pinned revision. Use a relative path with `/` between components. Empty components, `.`, `..`, backslashes and control characters are invalid.
+- Stdout receives the original bytes, including for JSON files, with no extra newline. Download errors go to stderr. There is no `--output` flag.
+- All three read commands require `read:snippet:bitbucket`.
+
+### `bb snippet create --file <path> [--file <path> ...]`
+
+- `POST /snippets/{workspace}` sends multipart form data. Each `--file` adds a `file` part named after the local file's basename. At least one file is required.
+- `--title` supplies the optional `title` field. The form always sends `is_private=true` unless `--public` sets it to `false`. Anyone can read a public snippet.
+
+### `bb snippet update <id>` (alias `edit`)
+
+- `PUT /snippets/{workspace}/{encoded_id}` requires at least one change. Use `--title`, `--public` or `--private` for metadata. Omitting both visibility flags leaves visibility unchanged. The flags conflict with each other.
+- `--file <path>` adds or replaces a file. `--remove-file <name>` sends a `files` field with no corresponding `file` part. Both flags are repeatable. File changes use multipart form data with optional `title` and `is_private` fields. Metadata-only changes use JSON.
+- Both `create` and `update` reject missing or unreadable uploads and duplicate target names before sending a request. Each file needs a UTF-8 name. Removal paths follow the same rules as `snippet file`.
+- Both commands print the workspace and snippet details by default (`--output text`). `--output json` returns the API object. Grant both `read:snippet:bitbucket` and `write:snippet:bitbucket`.
+
+### `bb snippet delete <id>`
+
+- `DELETE /snippets/{workspace}/{encoded_id}` deletes the entire snippet without a confirmation prompt. Check the workspace and ID first.
+- Only HTTP 204 confirms deletion. `--output text` (default) prints the deleted ID and workspace. `--output json` prints `{"workspace":"acme","id":"B4","action":"deleted","ok":true}` for snippet `B4` in `acme`.
+- HTTP 403 preserves the status and safe error summary and adds the required `delete:snippet:bitbucket` scope. Other errors follow the global error policy.
+
 ## `bb version`
 
 ### `bb version` / `bb --version` / `bb -v`

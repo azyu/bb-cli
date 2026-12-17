@@ -8,6 +8,7 @@ pub mod runtime;
 pub mod version;
 
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
 
 pub use error::CliError;
 
@@ -399,6 +400,52 @@ pub enum RepoRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct SnippetRequest {
+    pub workspace: Option<String>,
+    pub profile: Option<String>,
+    pub action: SnippetAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum SnippetAction {
+    Help,
+    List {
+        role: Option<String>,
+        all: bool,
+        output: String,
+        json_fields: Option<String>,
+    },
+    Get {
+        id: String,
+        fields: Option<String>,
+        output: String,
+        json_fields: Option<String>,
+    },
+    File {
+        id: String,
+        path: String,
+    },
+    Create {
+        files: Vec<PathBuf>,
+        title: Option<String>,
+        is_private: bool,
+        output: String,
+    },
+    Update {
+        id: String,
+        title: Option<String>,
+        files: Vec<PathBuf>,
+        remove_files: Vec<String>,
+        is_private: Option<bool>,
+        output: String,
+    },
+    Delete {
+        id: String,
+        output: String,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub enum PrRequest {
     Help,
     List(PrListRequest),
@@ -505,6 +552,7 @@ pub enum Request {
     Auth(AuthRequest),
     Api(ApiRequest),
     Repo(RepoRequest),
+    Snippet(SnippetRequest),
     Pr(PrRequest),
     Pipeline(PipelineRequest),
     Commit(CommitRequest),
