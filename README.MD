@@ -139,6 +139,8 @@ bb completion zsh
 2. `$XDG_CONFIG_HOME/bb/config.json`
 3. `~/.config/bb/config.json`
 
+Only the third path requires a home directory.
+
 Supported authentication modes:
 
 | Mode | Scheme | Username required |
@@ -147,7 +149,18 @@ Supported authentication modes:
 | Access token | Bearer | No |
 
 > [!CAUTION]
-> Tokens are stored in plain text in your local config file. Make sure the file permissions are restricted to your user.
+> New profiles store tokens in plain text in the config file by default. Restrict access to your user. For unattended CI, use a job-specific `BB_CONFIG_PATH` and supply `BITBUCKET_TOKEN` to `bb auth login`.
+
+On macOS, use `--keychain` to store a token in Keychain. To migrate an existing profile, sign in again with its name and supply the token on stdin. Include the same username for Basic auth. Omit `--username` for Bearer auth.
+
+```bash
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --profile work --username "<email>" --keychain --with-token
+bb auth status --profile work
+```
+
+Check for `Token storage: macOS Keychain`. A successful login replaces that profile's file token with a Keychain reference. Other profiles and old backups stay unchanged. There is no automatic migration.
+
+Later logins keep using Keychain for that profile. If Keychain is unavailable, the command fails without saving the token to a file. To return to file storage or change the API base URL, first run `bb auth logout --profile work` to remove the profile and its Keychain entry. Then sign in again with the desired settings.
 
 For details on creating tokens and configuring permissions, see the Atlassian documentation:
 

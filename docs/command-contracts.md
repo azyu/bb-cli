@@ -30,19 +30,23 @@ This document is the contract baseline for `bb` command behavior.
 ### `bb auth login`
 - Purpose: Save token/base URL into a named profile and set it active.
 - Required inputs:
-  - `--token <value>` or `--with-token` or `BITBUCKET_TOKEN` environment variable
+  - Prefer `--with-token` for stdin. Bare `--token` also reads stdin. The CLI accepts `--token <value>` and the `BITBUCKET_TOKEN` environment variable.
 - Optional flags:
   - `--username` (Bitbucket username/email; when set, uses Basic auth)
   - `--base-url` (default: `https://api.bitbucket.org/2.0`)
   - `--with-token` (read token from stdin)
+  - `--keychain` (store the supplied token in macOS Keychain)
 - Optional env:
   - `BITBUCKET_USERNAME` (same as `--username`)
 - Auth behavior notes:
   - Personal API token: set `--username` to Atlassian account email (Basic auth for REST API).
   - Access-token-style profile: omit `--username` (Bearer mode for REST API).
+  - New profiles default to plaintext file storage. To migrate a file profile, repeat login with the same profile name, token, username if applicable, and `--keychain`. No other profile changes storage.
+  - Keychain logins retain an existing base URL when omitted. Subsequent logins keep Keychain storage even without the flag. Log out before changing that base URL or returning to file storage.
 - Output:
-  - Human: confirmation message with profile name
+  - Human: profile name, token storage and auth mode
 - Failure behavior:
+  - Unsupported or unavailable Keychain -> exit 1 without falling back to plaintext
   - Missing token -> non-zero exit with actionable message
   - Config write failure -> non-zero exit
 
@@ -50,8 +54,9 @@ This document is the contract baseline for `bb` command behavior.
 - Purpose: Show current/selected profile status without leaking secret values.
 - Optional flags: none
 - Output:
-  - Human only: profile name, base URL, auth mode, token configured state
+  - Human only: profile name, base URL, token storage, auth mode, token configured state
 - Failure behavior:
+  - Missing or inaccessible Keychain token -> exit 1 without printing the token
   - No active profile -> non-zero exit with login guidance
 
 ### `bb auth list`
@@ -80,6 +85,7 @@ This document is the contract baseline for `bb` command behavior.
 
 ### `bb auth logout`
 - Purpose: Remove a saved profile credential and clear/switch active profile.
+- For a Keychain profile, remove only its entry. A missing entry permits local logout. If Keychain denies access, exit 1 and retain the profile.
 - Optional flags: none
 - Output:
   - Human: removed profile name; prints new active profile when one remains

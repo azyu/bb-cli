@@ -139,6 +139,8 @@ bb completion zsh
 2. `$XDG_CONFIG_HOME/bb/config.json`
 3. `~/.config/bb/config.json`
 
+홈 디렉터리는 3번째 경로에서만 필요합니다.
+
 지원하는 인증 방식은 다음과 같습니다.
 
 | 모드 | 인증 방식 | 사용자명 필요 여부 |
@@ -147,7 +149,18 @@ bb completion zsh
 | Access token | Bearer | 아니오 |
 
 > [!CAUTION]
-> 토큰은 로컬 설정 파일에 평문으로 저장됩니다. 본인 계정만 읽을 수 있도록 파일 권한을 제한해 두세요.
+> 새 프로필의 토큰은 기본적으로 설정 파일에 평문으로 저장됩니다. 본인 계정만 파일을 읽을 수 있도록 권한을 제한하세요. CI에서는 작업마다 별도의 `BB_CONFIG_PATH`를 지정하세요. `bb auth login`에 `BITBUCKET_TOKEN` 환경변수로 토큰을 전달하면 사용자 입력이 필요 없습니다.
+
+macOS에서는 `--keychain`으로 토큰을 키체인에 저장할 수 있습니다. 기존 프로필을 이전하려면 같은 프로필 이름으로 다시 로그인하세요. 토큰은 표준 입력으로 전달하세요. Basic 인증에는 기존 사용자명을 지정하세요. Bearer 인증에는 `--username`을 생략하세요.
+
+```bash
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --profile work --username "<email>" --keychain --with-token
+bb auth status --profile work
+```
+
+상태 출력에서 `Token storage: macOS Keychain`을 확인하세요. 로그인에 성공하면 해당 프로필의 설정 파일에서 토큰을 키체인 참조로 교체합니다. 다른 프로필과 기존 백업은 그대로 유지됩니다. 자동 이전은 없습니다.
+
+이후 같은 프로필로 로그인하면 키체인을 계속 사용합니다. 키체인을 사용할 수 없으면 명령이 실패합니다. 이때 토큰을 파일에 저장하지 않습니다. 파일 저장 방식으로 돌아가거나 API 기본 URL을 변경하려면 먼저 `bb auth logout --profile work`로 프로필과 키체인 항목을 삭제하세요. 그런 다음 원하는 설정으로 다시 로그인하세요.
 
 토큰 발급 방법과 세부 권한은 Atlassian 공식 문서를 참고하세요.
 

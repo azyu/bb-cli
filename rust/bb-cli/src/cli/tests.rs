@@ -39,6 +39,14 @@ fn global_repository_selector_rejects_invalid_or_conflicting_inputs() {
 }
 
 #[test]
+fn auth_storage_keychain_login_accepts_stdin() {
+    let request = parse_from(["bb", "auth", "login", "--keychain", "--with-token"]);
+    assert!(
+        matches!(request, Ok(Request::Auth(AuthRequest::Login(login))) if login.keychain && login.with_token)
+    );
+}
+
+#[test]
 fn bare_token_is_normalized_to_stdin_sentinel() {
     let request = parse_from(["bb", "auth", "login", "--token"]).expect("parse should succeed");
     let Request::Auth(AuthRequest::Login(request)) = request else {

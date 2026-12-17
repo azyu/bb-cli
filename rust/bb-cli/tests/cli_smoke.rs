@@ -84,6 +84,94 @@ fn skill_prints_embedded_skill() {
 }
 
 #[test]
+fn auth_config_precedence_without_home() {
+    let root = tempdir().unwrap();
+    let explicit = root.path().join("explicit.json");
+    let xdg = root.path().join("xdg");
+    let home = root.path().join("home");
+    for (name, path) in [
+        ("explicit", explicit.clone()),
+        ("xdg", xdg.join("bb/config.json")),
+        ("home", home.join(".config/bb/config.json")),
+    ] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write_config(&path, &format!("https://{name}.invalid"));
+    }
+    for (use_explicit, use_xdg, use_home, expected) in [
+        (true, true, false, "explicit"),
+        (false, true, true, "xdg"),
+        (false, true, false, "xdg"),
+        (false, false, true, "home"),
+    ] {
+        let mut cmd = bb_command();
+        cmd.env_clear().args(["auth", "status"]);
+        if use_explicit {
+            cmd.env("BB_CONFIG_PATH", &explicit);
+        }
+        if use_xdg {
+            cmd.env("XDG_CONFIG_HOME", &xdg);
+        }
+        if use_home {
+            cmd.env("HOME", &home);
+        }
+        let output = cmd.output().unwrap();
+        assert!(output.status.success(), "failed to select {expected}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains(&format!("https://{expected}.invalid")));
+        assert!(!text.contains("token-123"));
+    }
+    let output = bb_command()
+        .env_clear()
+        .args(["auth", "status"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("home directory"));
+}
+
+#[test]
+fn auth_storage_file_login_works_in_ci_without_home() {
+    let temp = tempdir().unwrap();
+    let config = temp.path().join("config.json");
+    let output = bb_command()
+        .env_clear()
+        .env("BB_CONFIG_PATH", &config)
+        .env("BITBUCKET_TOKEN", "ci-marker")
+        .args(["auth", "login"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("ci-marker"));
+    assert!(text.contains("plaintext"));
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(config).unwrap()).unwrap();
+    assert_eq!(saved["profiles"]["default"]["token"], "ci-marker");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn auth_storage_unsupported_keychain_leaves_file_profile_alone() {
+    let temp = tempdir().unwrap();
+    let config = temp.path().join("config.json");
+    write_config(&config, "https://mock.invalid");
+    let original = fs::read(&config).unwrap();
+    let output = bb_command()
+        .env_clear()
+        .env("BB_CONFIG_PATH", &config)
+        .env("BITBUCKET_TOKEN", "replacement-marker")
+        .args(["auth", "login", "--keychain"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("Keychain unavailable"));
+    assert!(!error.contains("replacement-marker"));
+    assert_eq!(fs::read(config).unwrap(), original);
+}
+
+#[test]
 fn auth_status_without_login_writes_error_to_stderr() {
     let temp = tempdir().unwrap();
     let output = bb_command()

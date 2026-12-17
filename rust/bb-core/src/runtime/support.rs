@@ -29,7 +29,8 @@ pub(super) fn client_from_profile(profile_name: Option<&str>) -> Result<Client, 
 
 pub(super) fn profile_from_config(profile_name: Option<&str>) -> Result<Profile, CliError> {
     let config = config::load()?;
-    let (profile, _) = config.active_profile(profile_name)?;
+    let (profile, _) =
+        crate::credentials::resolve(&config, profile_name, &crate::credentials::Keychain)?;
     if profile.token.trim().is_empty() {
         return Err(CliError::Config(
             "profile has no token configured".to_string(),

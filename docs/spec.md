@@ -26,13 +26,16 @@
 
 ## Config and Auth
 - Config file path resolution:
-  - `BB_CONFIG_PATH` if set
-  - else `XDG_CONFIG_HOME/bb/config.json`
-  - else `~/.config/bb/config.json`
+  - Use a nonempty `BB_CONFIG_PATH` first.
+  - Otherwise use `XDG_CONFIG_HOME/bb/config.json` if `XDG_CONFIG_HOME` is nonempty.
+  - Only the `~/.config/bb/config.json` fallback requires a home directory.
 - Config model:
   - active profile name
   - map of named profiles
-  - each profile stores `base_url`, `token`, and optional `username`
+  - Each profile stores `base_url`, optional `username`, and either a plaintext `token` or a `keychain_id`.
+  - File storage remains the default for new profiles and CI. Only an explicit `auth login --keychain` migrates a file profile. Later logins keep that choice until logout.
+  - macOS Keychain entries use a random identifier, profile name and base URL. Resolve only the selected credential for status and API use. Listing and switching profiles require no credential access.
+  - Fail closed when Keychain is unavailable. Never fall back to file storage. Remove the selected entry on logout and restore the prior credential if saving config fails.
 - Default REST base URL: `https://api.bitbucket.org/2.0`
 - REST auth mode:
   - Basic auth when profile `username` is non-empty

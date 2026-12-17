@@ -56,11 +56,11 @@ bb version
 
 ### auth
 
-- `login` - Save a profile and set it active.
+- `login` - Save a profile and set it active. New profiles default to plaintext config storage. On macOS, use `--keychain --with-token` to opt in or migrate the named profile. Keychain remains selected until logout. Never retry a failed Keychain login without the flag to bypass the failure.
 - `status` - Show current profile status without leaking token values.
 - `list` - List saved profiles and mark the active one.
 - `switch --profile <name>` - Set the active profile without re-entering credentials.
-- `logout` - Remove a saved profile.
+- `logout` - Remove the selected profile and its Keychain entry, if any.
 
 ### repo
 

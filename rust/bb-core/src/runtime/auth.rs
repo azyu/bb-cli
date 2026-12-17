@@ -2,6 +2,7 @@ use std::io::{BufRead, Write};
 
 use crate::config;
 use crate::config::Profile;
+use crate::credentials::{self, Keychain};
 use crate::error::CliError;
 use crate::render;
 use crate::{
@@ -123,16 +124,17 @@ fn handle_auth_login<R: BufRead, O: Write>(
         })
         .unwrap_or_default();
 
-    let mut config = config::load()?;
-    config.set_profile_with_auth(
-        &request.profile,
+    let keychain = credentials::login(
+        config::load()?,
+        request,
         &username,
         &token,
-        request.base_url.as_deref(),
-    );
-    config::save(&config)?;
+        &Keychain,
+        config::save,
+    )?;
 
     writeln!(stdout, "authenticated profile {:?}", request.profile)?;
+    writeln!(stdout, "Token storage: {}", storage_label(keychain))?;
     if username.is_empty() {
         writeln!(stdout, "auth mode: bearer token")?;
     } else {
@@ -141,15 +143,37 @@ fn handle_auth_login<R: BufRead, O: Write>(
     Ok(())
 }
 
+fn storage_label(keychain: bool) -> &'static str {
+    if keychain {
+        "macOS Keychain"
+    } else {
+        "plaintext config file"
+    }
+}
+
 fn handle_auth_status<O: Write>(
     request: &AuthStatusRequest,
     stdout: &mut O,
 ) -> Result<(), CliError> {
     let config = config::load()?;
-    let (profile, name) = config.active_profile(request.profile.as_deref())?;
+    write_status(&config, request.profile.as_deref(), &Keychain, stdout)
+}
+
+fn write_status(
+    config: &config::Config,
+    selected: Option<&str>,
+    store: &dyn credentials::Store,
+    stdout: &mut impl Write,
+) -> Result<(), CliError> {
+    let (profile, name) = credentials::resolve(config, selected, store)?;
 
     writeln!(stdout, "Profile: {name}")?;
     writeln!(stdout, "Base URL: {}", profile.base_url)?;
+    writeln!(
+        stdout,
+        "Token storage: {}",
+        storage_label(profile.keychain_id.is_some())
+    )?;
     if profile.username.trim().is_empty() {
         writeln!(stdout, "Auth: bearer token")?;
     } else {
@@ -167,31 +191,15 @@ fn handle_auth_logout<O: Write>(
     request: &crate::AuthLogoutRequest,
     stdout: &mut O,
 ) -> Result<(), CliError> {
-    let mut config = config::load()?;
-    if request
-        .profile
-        .as_deref()
-        .unwrap_or_default()
-        .trim()
-        .is_empty()
-        && config.current.trim().is_empty()
-    {
-        return Err(CliError::NotLoggedIn);
-    }
-
-    let (removed, ok) = config.remove_profile(request.profile.as_deref());
-    if !ok {
-        return if removed.trim().is_empty() {
-            Err(CliError::NotLoggedIn)
-        } else {
-            Err(CliError::Config(format!("profile {:?} not found", removed)))
-        };
-    }
-
-    config::save(&config)?;
+    let (removed, current) = credentials::logout(
+        config::load()?,
+        request.profile.as_deref(),
+        &Keychain,
+        config::save,
+    )?;
     writeln!(stdout, "logged out profile {:?}", removed)?;
-    if !config.current.trim().is_empty() {
-        writeln!(stdout, "active profile: {:?}", config.current)?;
+    if !current.trim().is_empty() {
+        writeln!(stdout, "active profile: {:?}", current)?;
     }
     Ok(())
 }
@@ -240,4 +248,244 @@ fn read_token_from_stdin<R: BufRead>(stdin: &mut R) -> Result<String, CliError> 
         ));
     }
     Ok(token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct FakeStore {
+        entries: RefCell<HashMap<String, String>>,
+        fail_read: bool,
+        fail_write: bool,
+    }
+
+    impl credentials::Store for FakeStore {
+        fn read(&self, account: &str) -> Result<Option<String>, CliError> {
+            if self.fail_read {
+                return Err(CliError::Config("Keychain unavailable".into()));
+            }
+            Ok(self.entries.borrow().get(account).cloned())
+        }
+
+        fn replace(&self, account: &str, token: Option<&str>) -> Result<(), CliError> {
+            if self.fail_write {
+                return Err(CliError::Config("Keychain denied write".into()));
+            }
+            let mut entries = self.entries.borrow_mut();
+            if let Some(token) = token {
+                entries.insert(account.into(), token.into());
+            } else {
+                entries.remove(account);
+            }
+            Ok(())
+        }
+    }
+
+    fn login_request(name: &str, keychain: bool) -> AuthLoginRequest {
+        AuthLoginRequest {
+            profile: name.into(),
+            token: None,
+            username: None,
+            with_token: true,
+            keychain,
+            base_url: None,
+        }
+    }
+
+    fn login(
+        config: &mut Config,
+        store: &FakeStore,
+        name: &str,
+        token: &str,
+        keychain: bool,
+    ) -> Result<bool, CliError> {
+        credentials::login(
+            config.clone(),
+            &login_request(name, keychain),
+            "",
+            token,
+            store,
+            |updated| {
+                *config = serde_json::from_slice(&serde_json::to_vec(updated)?)?;
+                Ok(())
+            },
+        )
+    }
+
+    #[test]
+    fn auth_storage_migrates_only_selected_profile_and_keeps_tokens_private() {
+        let store = FakeStore::default();
+        let mut config = Config::default();
+        config.set_profile_with_auth("work", "", "old-marker", Some("https://mock.invalid"));
+        config.set_profile_with_auth("ci", "", "file-marker", None);
+        assert!(login(&mut config, &store, "work", "work-marker", true).unwrap());
+        assert!(login(&mut config, &store, "other", "other-marker", true).unwrap());
+        assert_eq!(config.profiles["ci"].token, "file-marker");
+        assert_eq!(config.profiles["work"].base_url, "https://mock.invalid");
+        let saved = serde_json::to_value(&config).unwrap();
+        for name in ["work", "other"] {
+            assert!(saved["profiles"][name].get("token").is_none());
+        }
+        config.switch_profile("work").unwrap();
+        assert_eq!(
+            credentials::resolve(&config, None, &store).unwrap().0.token,
+            "work-marker"
+        );
+        assert_eq!(
+            credentials::resolve(&config, Some("other"), &store)
+                .unwrap()
+                .0
+                .token,
+            "other-marker"
+        );
+        let mut output = Vec::new();
+        write_status(&config, None, &store, &mut output).unwrap();
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("macOS Keychain"));
+        assert!(!output.contains("marker"));
+        assert!(login(&mut config, &store, "work", "rotated-marker", false).unwrap());
+        assert!(config.profiles["work"].token.is_empty());
+        assert_eq!(
+            credentials::resolve(&config, None, &store).unwrap().0.token,
+            "rotated-marker"
+        );
+        assert_eq!(store.entries.borrow().len(), 2);
+        let (removed, current) = credentials::logout(config.clone(), None, &store, |updated| {
+            config = updated.clone();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((removed.as_str(), current.as_str()), ("work", "ci"));
+        assert_eq!(store.entries.borrow().len(), 1);
+        assert_eq!(
+            credentials::resolve(&config, Some("other"), &store)
+                .unwrap()
+                .0
+                .token,
+            "other-marker"
+        );
+    }
+
+    #[test]
+    fn auth_storage_isolates_same_name_and_rejects_rebound_references() {
+        let store = FakeStore::default();
+        let mut a = Config::default();
+        let mut b = Config::default();
+        login(&mut a, &store, "work", "first", true).unwrap();
+        login(&mut b, &store, "work", "second", true).unwrap();
+        assert_eq!(
+            credentials::resolve(&a, None, &store).unwrap().0.token,
+            "first"
+        );
+        assert_eq!(
+            credentials::resolve(&b, None, &store).unwrap().0.token,
+            "second"
+        );
+        a.profiles.insert("copy".into(), a.profiles["work"].clone());
+        assert!(credentials::resolve(&a, Some("copy"), &store).is_err());
+        a.profiles.get_mut("work").unwrap().base_url = "https://other.invalid".into();
+        assert!(credentials::resolve(&a, None, &store).is_err());
+    }
+
+    #[test]
+    fn auth_storage_failure_never_falls_back_to_plaintext() {
+        let mut store = FakeStore::default();
+        let mut config = Config::default();
+        login(&mut config, &store, "work", "secure-marker", true).unwrap();
+        let saved = serde_json::to_string(&config).unwrap();
+        for read_failure in [true, false] {
+            store.fail_read = read_failure;
+            store.fail_write = !read_failure;
+            let error =
+                login(&mut config, &store, "work", "replacement-marker", false).unwrap_err();
+            assert!(!error.message().contains("marker"));
+            assert!(login(&mut config, &store, "new", "new-marker", true).is_err());
+            assert!(
+                credentials::logout(config.clone(), None, &store, |_| panic!("must not save"))
+                    .is_err()
+            );
+            assert_eq!(serde_json::to_string(&config).unwrap(), saved);
+            assert_eq!(store.entries.borrow().len(), 1);
+        }
+        store.entries.borrow_mut().clear();
+        let mut output = Vec::new();
+        assert!(write_status(&config, None, &store, &mut output).is_err());
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn auth_storage_rolls_back_if_config_save_fails() {
+        let store = FakeStore::default();
+        let mut config = Config::default();
+        let fail = |_: &Config| Err(CliError::Config("write failed".into()));
+        let request = login_request("work", true);
+        assert!(credentials::login(config.clone(), &request, "", "new", &store, fail).is_err());
+        assert!(store.entries.borrow().is_empty());
+        login(&mut config, &store, "work", "old", true).unwrap();
+        assert!(credentials::login(config.clone(), &request, "", "new", &store, fail).is_err());
+        assert!(credentials::logout(config.clone(), None, &store, fail).is_err());
+        assert_eq!(
+            credentials::resolve(&config, None, &store).unwrap().0.token,
+            "old"
+        );
+    }
+
+    #[test]
+    fn auth_storage_sends_only_the_selected_credential_to_its_origin() {
+        let server = httpmock::MockServer::start();
+        let endpoint = server.mock(|when, then| {
+            when.method(httpmock::Method::GET)
+                .path("/2.0/user")
+                .header("authorization", "Bearer work-marker");
+            then.json_body(serde_json::json!({"ok":true}));
+        });
+        let store = FakeStore::default();
+        let mut config = Config::default();
+        config.set_profile_with_auth(
+            "work",
+            "",
+            "old",
+            Some(&format!("{}/2.0", server.base_url())),
+        );
+        login(&mut config, &store, "work", "work-marker", true).unwrap();
+        login(&mut config, &store, "other", "other-marker", true).unwrap();
+        let (profile, _) = credentials::resolve(&config, Some("work"), &store).unwrap();
+        let client = crate::client::Client::from_profile(&profile).unwrap();
+        client
+            .request_value(reqwest::Method::GET, "/user", &[], None)
+            .unwrap();
+        endpoint.assert();
+        assert!(!serde_json::to_string(&config).unwrap().contains("marker"));
+
+        let mut request = login_request("work", true);
+        request.base_url = Some("https://other.invalid".into());
+        let error = credentials::login(config, &request, "", "replaced-marker", &store, |_| {
+            panic!("must not change a Keychain profile's origin")
+        })
+        .unwrap_err();
+        assert_eq!(error.code(), "invalid_input");
+        assert!(!error.message().contains("marker"));
+    }
+
+    #[test]
+    fn auth_storage_missing_entry_allows_logout_but_never_a_plaintext_fallback() {
+        let store = FakeStore::default();
+        let mut config = Config::default();
+        login(&mut config, &store, "work", "work-marker", true).unwrap();
+        store.entries.borrow_mut().clear();
+        config.profiles.get_mut("work").unwrap().token = "unsafe-fallback".into();
+        assert!(credentials::resolve(&config, None, &store).is_err());
+        let (removed, current) = credentials::logout(config, None, &store, |updated| {
+            assert!(updated.profiles.is_empty());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(removed, "work");
+        assert!(current.is_empty());
+    }
 }

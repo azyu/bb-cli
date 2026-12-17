@@ -1045,6 +1045,7 @@ mod tests {
         let client = Client::from_profile(&Profile {
             base_url: server.base_url(),
             token: "token".to_string(),
+            keychain_id: None,
             username: String::new(),
         })
         .unwrap();
