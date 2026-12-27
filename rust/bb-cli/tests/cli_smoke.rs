@@ -1676,15 +1676,25 @@ fn api_pagination_matches_pr_routes_under_the_configured_base_path() {
     let base = server.url("/proxy/2.0");
     write_config(&config, &base);
 
-    for suffix in ["", "/", "/42/activity", "/42/activity/"] {
-        let route = format!("repositories/acme/widgets/pullrequests{suffix}");
+    for route in [
+        "repositories/acme/widgets/pullrequests",
+        "repositories/acme/widgets/pullrequests/",
+        "repositories/acme/widgets/pullrequests/42/activity",
+        "repositories/acme/widgets/pullrequests/42/activity/",
+        "repositories/acme/widgets/pullrequests/activity",
+        "workspaces/acme/pullrequests/%7Buser-1%7D",
+    ] {
         let first = server.mock(|when, then| {
             when.method(GET)
                 .path(format!("/proxy/2.0/{route}"))
                 .matches(|r| query_is(r, &[("fields", "values.id,next"), ("pagelen", "50")]));
             then.json_body(json!({"values":[{"id":1}]}));
         });
-        for path in [format!("/{route}"), format!("{base}/{route}"), route] {
+        for path in [
+            format!("/{route}"),
+            format!("{base}/{route}"),
+            route.to_string(),
+        ] {
             let endpoint = format!("{path}?fields=values.id,next");
             let output = bb_command()
                 .args(["api", &endpoint, "--paginate"])
@@ -1730,8 +1740,9 @@ fn api_pagination_uses_the_standard_page_size_for_similar_paths() {
         "/2.0/repositories/acme/widgets/pullrequests/42/activity//",
         "/2.0/repositories/acme/widgets/pullrequests/42//activity/",
         "/2.0/repositories/acme/widgets/pullrequests/42/comments/",
-        "/2.0/repositories/acme/widgets/pullrequests/activity",
         "/2.0/repositories/acme/widgets/pullrequests/other/activity",
+        "/2.0/workspaces/acme/pullrequests",
+        "/2.0/workspaces/acme/pullrequests/user-1/extra",
         "/2.0/repositories/acme/widgets/pullrequests/42/activity/extra",
     ] {
         let page = server.mock(|when, then| {

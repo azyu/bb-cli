@@ -453,7 +453,7 @@ Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entr
 
 For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin. Only `bb pipeline log` can follow a redirect to external log storage, and it sends no credentials there.
 
-`bb pr list --all` and `bb pr activity <id> --all` request 50 items on the first page. `bb pr list --limit 51` can fetch the 51st PR from the next page. For these two endpoints, `bb api --paginate` uses `pagelen=50` unless you specify a page size in the URL.
+`bb pr list --all` and `bb pr activity <id> --all` request 50 items on the first page. `bb pr list --limit 51` can fetch the 51st PR from the next page. For PR lists and PR activity, `bb api --paginate` uses `pagelen=50` unless you specify a page size in the URL.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json
