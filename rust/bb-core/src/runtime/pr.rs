@@ -16,7 +16,7 @@ use crate::{
 };
 
 use super::support::{
-    DIFFSTAT_JSON_FIELDS, STATUS_JSON_FIELDS, client_from_profile, collect_query,
+    DIFFSTAT_JSON_FIELDS, STATUS_JSON_FIELDS, bare_uuid, client_from_profile, collect_query,
     is_relative_file_path, optional_trimmed, parse_json_fields, parse_list_output,
     parse_write_output, print_json_list, print_json_object, required_string, review_id,
     set_optional_string,
@@ -328,16 +328,6 @@ fn normalize_reviewer_uuid(value: &str) -> Result<String, CliError> {
         )
     })?;
     Ok(format!("{{{uuid}}}"))
-}
-
-fn bare_uuid(value: &str) -> Option<&str> {
-    let uuid = value
-        .strip_prefix('{')
-        .and_then(|inner| inner.strip_suffix('}'))
-        .unwrap_or(value);
-    (uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
-        && uuid.bytes().all(|ch| ch.is_ascii_hexdigit() || ch == b'-'))
-    .then_some(uuid)
 }
 
 fn is_merged_pr(value: &Value, pr_number: u64) -> bool {

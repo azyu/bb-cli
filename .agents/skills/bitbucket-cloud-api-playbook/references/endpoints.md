@@ -55,6 +55,8 @@
 - Send a bodyless `POST|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/approve`. Require HTTP 200 with the approved participant for POST and HTTP 204 for DELETE. Never follow redirects for commit review writes.
 - Commit reports list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
 - Commit report get/put/delete: `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`
+- List or bulk upsert annotations with `GET|POST .../reports/{reportId}/annotations`. GET uses `next`. POST takes an array of 1–100 annotations with distinct `external_id` values and returns an array with HTTP 200.
+- Use `GET|PUT|DELETE .../reports/{reportId}/annotations/{annotationId}` for one finding. Each write object needs `annotation_type` and `summary`. GET and PUT return HTTP 200 with an object. DELETE requires HTTP 204. Reject write redirects.
 - Commit statuses list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses`
 - Commit status create: `POST /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses/build`
 - Commit status get/update: `GET|PUT /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses/build/{key}`

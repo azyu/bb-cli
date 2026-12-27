@@ -97,7 +97,7 @@
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
-- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, comment or task deletion, commit report deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
+- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, comment or task deletion, commit report or annotation deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
 - PR comments use either a reply parent or a file location. A location needs a repository-relative path and at most one positive line number on the old or new side of the diff. Delete comments directly. The `/resolve` endpoint changes thread status.
 - Keep PR, task and comment IDs separate. PR comment and task creation require HTTP 201 with a positive ID. Link tasks to comments only on creation. Task updates send only the requested content or state and require HTTP 200 with the matching ID.
 - Require the original response to confirm PR comment creation or deletion and PR task creation, update or deletion. Reject redirects for these writes without sending another request. Task reads can follow same-origin redirects.
@@ -119,6 +119,11 @@
 - Require HTTP 200 for each comment page and detail. Follow `next` only with `--all`. Preserve deleted parents and partial responses. Reject conflicting comment IDs and commit hashes. Match abbreviated hashes as case-insensitive prefixes.
 - Preserve nonblank UTF-8 comment text verbatim in `content.raw`. Only creation accepts `parent.id`. POST requires HTTP 201 and accepts an empty body. PUT requires HTTP 200 with the comment. Report `Location` when available without fetching it.
 - Send no body for approval, approval removal or comment deletion. Require HTTP 200 with `approved: true` for approval and HTTP 204 for both deletes. Never follow a redirect or retry a commit review write.
+
+## Code Insights Annotations
+- Scope annotations to an existing report on an explicit commit SHA-1 or prefix. Validate the report and annotation IDs as separate URL segments. Follow `next` for `list --all`. Correct the `/commits/{sha}/reports` path in `next` links for reports and annotations to `/commit/{sha}/reports` and restore `fields`. Require HTTP 200 for each page or detail. Allow identity fields to be omitted in partial responses.
+- Read one JSON object for PUT or an array of 1–100 objects for POST. Validate every finding before sending a request. Require unique `external_id` values within a batch. Leave the report-wide limit to Bitbucket.
+- Require a direct HTTP 200 with a saved annotation for PUT or one returned object per submitted finding for POST. Preserve response order and additional fields in JSON. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
 
 ## Repository Branches and Tags
 - Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.

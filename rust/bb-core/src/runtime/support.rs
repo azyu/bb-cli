@@ -152,6 +152,16 @@ pub(super) fn optional_trimmed(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
+pub(super) fn bare_uuid(value: &str) -> Option<&str> {
+    let uuid = value
+        .strip_prefix('{')
+        .and_then(|inner| inner.strip_suffix('}'))
+        .unwrap_or(value);
+    (uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        && uuid.bytes().all(|ch| ch.is_ascii_hexdigit() || ch == b'-'))
+    .then_some(uuid)
+}
+
 pub(super) fn review_id(name: &str, value: Option<&str>) -> Result<u64, CliError> {
     let value = required_string(&format!("{name} is required"), value)?;
     value

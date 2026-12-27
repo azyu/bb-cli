@@ -207,6 +207,7 @@ impl Client {
             url = page_url
                 .join(&next)
                 .map_err(|_| CliError::Internal("invalid pagination link".to_string()))?;
+            repair_report_link(&mut url, &page_url);
         }
 
         Ok(values)
@@ -335,6 +336,16 @@ impl Client {
         )?;
         expect_status(response, expected)?;
         Ok(())
+    }
+
+    pub(crate) fn post_annotations(&self, path: &str, body: Value) -> Result<Vec<Value>, CliError> {
+        let response = self.send_url_with_redirects(
+            Method::POST,
+            self.request_url(path, &[])?,
+            Some(RequestBody::Json(body)),
+            false,
+        )?;
+        decode_json(expect_status(response, StatusCode::OK)?)
     }
 
     pub(crate) fn write_commit_comment(
@@ -575,6 +586,30 @@ impl Client {
             status: 0,
             body: "too many redirects".to_string(),
         })
+    }
+}
+
+/// Bitbucket's `next` links for commit reports and annotations use `/commits/{sha}/reports`,
+/// which returns HTTP 404. Both collections exist only under `/commit/{sha}/reports`.
+/// These links also drop the `fields` parameter of the previous page.
+fn repair_report_link(url: &mut Url, previous: &Url) {
+    let mut parts: Vec<&str> = url.path().split('/').collect();
+    let index = match parts.as_slice() {
+        [head @ .., "commits", sha, "reports"]
+        | [head @ .., "commits", sha, "reports", _, "annotations"]
+            if sha.len() == 40 =>
+        {
+            head.len()
+        }
+        _ => return,
+    };
+    parts[index] = "commit";
+    let path = parts.join("/");
+    url.set_path(&path);
+    if !url.query_pairs().any(|(key, _)| key == "fields")
+        && let Some((_, fields)) = previous.query_pairs().find(|(key, _)| key == "fields")
+    {
+        url.query_pairs_mut().append_pair("fields", &fields);
     }
 }
 
