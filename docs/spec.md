@@ -50,6 +50,10 @@
   - `auth login` sets the profile it wrote as active; `auth switch` changes the active profile without re-supplying credentials
   - `auth switch` requires `--profile <NAME>`. Show it in the usage line.
 - Environment-variable precedence is limited to config-path resolution and `auth login` input resolution; general command execution does not have a global env-over-config override layer. In particular there is no environment variable that selects a stored profile.
+- `auth status` stays offline unless the caller passes `--verify`. Resolve the selected credential once. A missing profile, blank token or Keychain failure must stop verification before HTTP.
+- Verification sends one authenticated `GET /user` under the selected API base URL. Never follow redirects or retry. Require HTTP 200 with a JSON object whose `type` is `user`, `app_user`, `team` or `account` and which has no `error` field. Neither email nor UUID is required.
+- Report only the result of this identity check. Keep response data, credentials and request URLs out of verification diagnostics. Distinguish HTTP 401, HTTP 403 and network failures. Denial of user access does not establish token expiry.
+- Omit configuration values from decoding errors. Report the line and column instead. Redact status fields that contain the selected token and URLs with embedded credentials, queries or fragments.
 
 ## Repo Inference
 - Repo-scoped commands may infer missing `--workspace` and `--repo` from local Git `remote.origin.url`.
@@ -96,7 +100,7 @@
 - Support relative API paths and absolute URLs. Check scheme, host and effective port against the configured origin before authenticating each request, including pagination and redirects. Never replay writes.
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
-- Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
+- Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay unless it contains the selected token. Advise checking write status before retrying.
 - Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, comment or task deletion, commit report or annotation deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
 - PR comments use either a reply parent or a file location. A location needs a repository-relative path and at most one positive line number on the old or new side of the diff. Delete comments directly. The `/resolve` endpoint changes thread status.
 - Keep PR, task and comment IDs separate. PR comment and task creation require HTTP 201 with a positive ID. Link tasks to comments only on creation. Task updates send only the requested content or state and require HTTP 200 with the matching ID.

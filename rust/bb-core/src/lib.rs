@@ -63,6 +63,7 @@ pub struct AuthLoginRequest {
 #[derive(Debug, Clone)]
 pub struct AuthStatusRequest {
     pub profile: Option<String>,
+    pub verify: bool,
 }
 
 #[derive(Debug, Clone)]

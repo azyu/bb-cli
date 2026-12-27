@@ -1,5 +1,6 @@
 use std::io::{BufRead, Write};
 
+use crate::client::{Client, parse_base_url};
 use crate::config;
 use crate::config::Profile;
 use crate::credentials::{self, Keychain};
@@ -156,19 +157,52 @@ fn handle_auth_status<O: Write>(
     stdout: &mut O,
 ) -> Result<(), CliError> {
     let config = config::load()?;
-    write_status(&config, request.profile.as_deref(), &Keychain, stdout)
+    write_status(
+        &config,
+        request.profile.as_deref(),
+        request.verify,
+        &Keychain,
+        stdout,
+    )
+}
+
+fn status_field<'a>(value: &'a str, token: &str) -> &'a str {
+    if (!token.is_empty() && value.contains(token)) || value.chars().any(char::is_control) {
+        "[redacted]"
+    } else {
+        value
+    }
 }
 
 fn write_status(
     config: &config::Config,
     selected: Option<&str>,
+    verify: bool,
     store: &dyn credentials::Store,
     stdout: &mut impl Write,
 ) -> Result<(), CliError> {
     let (profile, name) = credentials::resolve(config, selected, store)?;
+    let token = profile.token.trim();
+    let name = status_field(&name, token);
+    if verify {
+        Client::from_profile(&profile)?.verify_user()?;
+        writeln!(stdout, "Profile: {name}")?;
+        writeln!(
+            stdout,
+            "GET /user: authentication verified (HTTP 200). Repository access was not checked."
+        )?;
+        return Ok(());
+    }
 
+    let base_url = if parse_base_url(&profile.base_url)
+        .is_ok_and(|url| url.query().is_none() && url.fragment().is_none())
+    {
+        status_field(&profile.base_url, token)
+    } else {
+        "[redacted]"
+    };
     writeln!(stdout, "Profile: {name}")?;
-    writeln!(stdout, "Base URL: {}", profile.base_url)?;
+    writeln!(stdout, "Base URL: {base_url}")?;
     writeln!(
         stdout,
         "Token storage: {}",
@@ -177,9 +211,13 @@ fn write_status(
     if profile.username.trim().is_empty() {
         writeln!(stdout, "Auth: bearer token")?;
     } else {
-        writeln!(stdout, "Auth: basic ({})", profile.username.trim())?;
+        writeln!(
+            stdout,
+            "Auth: basic ({})",
+            status_field(profile.username.trim(), token)
+        )?;
     }
-    if profile.token.trim().is_empty() {
+    if token.is_empty() {
         writeln!(stdout, "Token: not configured")?;
     } else {
         writeln!(stdout, "Token: configured")?;
@@ -344,7 +382,7 @@ mod tests {
             "other-marker"
         );
         let mut output = Vec::new();
-        write_status(&config, None, &store, &mut output).unwrap();
+        write_status(&config, None, false, &store, &mut output).unwrap();
         let output = String::from_utf8(output).unwrap();
         assert!(output.contains("macOS Keychain"));
         assert!(!output.contains("marker"));
@@ -414,8 +452,46 @@ mod tests {
         }
         store.entries.borrow_mut().clear();
         let mut output = Vec::new();
-        assert!(write_status(&config, None, &store, &mut output).is_err());
+        assert!(write_status(&config, None, false, &store, &mut output).is_err());
         assert!(output.is_empty());
+    }
+
+    #[test]
+    fn auth_status_verify_resolves_only_the_selected_keychain_token_before_http() {
+        let server = httpmock::MockServer::start();
+        let user = server.mock(|when, then| {
+            when.method(httpmock::Method::GET)
+                .path("/2.0/user")
+                .header("authorization", "Bearer work-marker");
+            then.json_body(json!({"type":"user"}));
+        });
+        let any = server.mock(|_, then| {
+            then.status(500);
+        });
+        let mut store = FakeStore::default();
+        let mut config = Config::default();
+        config.set_profile_with_auth(
+            "work",
+            "",
+            "old",
+            Some(&format!("{}/2.0", server.base_url())),
+        );
+        login(&mut config, &store, "work", "work-marker", true).unwrap();
+        config.set_profile_with_auth("ci", "", "file-marker", Some(&server.base_url()));
+        let mut output = Vec::new();
+        write_status(&config, Some("work"), true, &store, &mut output).unwrap();
+        assert!(!String::from_utf8(output).unwrap().contains("marker"));
+        store.entries.borrow_mut().clear();
+        config.profiles.get_mut("work").unwrap().token = "fallback-marker".into();
+        for fail_read in [false, true] {
+            store.fail_read = fail_read;
+            let mut output = Vec::new();
+            let error = write_status(&config, Some("work"), true, &store, &mut output).unwrap_err();
+            assert!(error.message().contains("Keychain"));
+            assert!(output.is_empty());
+        }
+        user.assert();
+        any.assert_hits(0);
     }
 
     #[test]

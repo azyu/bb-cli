@@ -1,6 +1,6 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 
-use reqwest::blocking::{Client as HttpClient, Response, multipart::Form};
+use reqwest::blocking::{Client as HttpClient, RequestBuilder, Response, multipart::Form};
 use reqwest::{Method, StatusCode, Url, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -43,6 +43,19 @@ pub struct Client {
     http: HttpClient,
 }
 
+pub(crate) fn parse_base_url(value: &str) -> Result<Url, CliError> {
+    Url::parse(value)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+        .ok_or_else(|| {
+            CliError::Config("expected an HTTP(S) base URL without embedded credentials".into())
+        })
+}
+
 impl Client {
     pub fn from_profile(profile: &Profile) -> Result<Self, CliError> {
         if profile.token.trim().is_empty() {
@@ -51,18 +64,7 @@ impl Client {
             ));
         }
 
-        let mut base_url = Url::parse(&profile.base_url)
-            .ok()
-            .filter(|url| {
-                matches!(url.scheme(), "http" | "https")
-                    && url.username().is_empty()
-                    && url.password().is_none()
-            })
-            .ok_or_else(|| {
-                CliError::Config(
-                    "expected an HTTP(S) base URL without embedded credentials".to_string(),
-                )
-            })?;
+        let mut base_url = parse_base_url(&profile.base_url)?;
         if !base_url.path().ends_with('/') {
             base_url.set_path(&format!("{}/", base_url.path()));
         }
@@ -77,6 +79,57 @@ impl Client {
                 .build()
                 .map_err(|error| CliError::Internal(error.to_string()))?,
         })
+    }
+
+    pub(crate) fn verify_user(&self) -> Result<(), CliError> {
+        // Only the original /user response can confirm access. Never echo server details.
+        let network_error = |error: reqwest::Error| {
+            if error.is_builder() {
+                return CliError::Config(
+                    "the saved token contains characters that cannot be sent. Run bb auth login again."
+                        .into(),
+                );
+            }
+            CliError::Io(
+                "GET /user failed: network error. Check the API URL and connection.".into(),
+            )
+        };
+        let response = self
+            .authenticated_request(Method::GET, self.request_url("/user", &[])?)?
+            .header(header::ACCEPT, "application/json")
+            .send()
+            .map_err(network_error)?;
+        let status = response.status();
+        if status != StatusCode::OK {
+            let mut error = response_error(response, &self.token, false);
+            if let CliError::Api { body, .. } = &mut error {
+                body.push_str(match status {
+                    StatusCode::UNAUTHORIZED => ". GET /user: authentication rejected. Check the saved credentials. This endpoint does not accept repository, project or workspace access tokens, even if they work on their own resource.",
+                    StatusCode::FORBIDDEN => ". GET /user: check the token type and scope (read:user:bitbucket for API tokens, account for OAuth). Resource tokens may lack access.",
+                    _ => ". GET /user requires a direct 200 OK.",
+                });
+            }
+            return Err(error);
+        }
+        let invalid = || CliError::Api {
+            status: 200,
+            body: "GET /user: expected a JSON account object".into(),
+        };
+        if let Some(mime) = response.headers().get(header::CONTENT_TYPE)
+            && !mime.to_str().is_ok_and(is_json_content_type)
+        {
+            return Err(invalid());
+        }
+        let bytes = response.bytes().map_err(network_error)?;
+        let user: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+        if !matches!(
+            user["type"].as_str(),
+            Some("user" | "account" | "app_user" | "team")
+        ) || user.get("error").is_some()
+        {
+            return Err(invalid());
+        }
+        Ok(())
     }
 
     pub fn get_page(
@@ -572,6 +625,23 @@ impl Client {
         self.send_url_with_redirects(method, url, body, true)
     }
 
+    fn authenticated_request(&self, method: Method, url: Url) -> Result<RequestBuilder, CliError> {
+        if url.origin() != self.base_url.origin()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(CliError::InvalidInput(
+                "API URL must use the configured origin without embedded credentials".to_string(),
+            ));
+        }
+        let request = self.http.request(method, url);
+        Ok(if self.username.is_empty() {
+            request.bearer_auth(&self.token)
+        } else {
+            request.basic_auth(&self.username, Some(&self.token))
+        })
+    }
+
     fn send_url_with_redirects(
         &self,
         mut method: Method,
@@ -582,22 +652,8 @@ impl Client {
         // Even a short error message can echo values from a sensitive request.
         let allow_summary = !matches!(body, Some(RequestBody::SensitiveJson(_)));
         for _ in 0..=10 {
-            if url.origin() != self.base_url.origin()
-                || !url.username().is_empty()
-                || url.password().is_some()
-            {
-                return Err(CliError::InvalidInput(
-                    "API URL must use the configured origin without embedded credentials"
-                        .to_string(),
-                ));
-            }
-            let mut request = self.http.request(method.clone(), url);
-            if self.username.is_empty() {
-                request = request.bearer_auth(&self.token);
-            } else {
-                request = request.basic_auth(&self.username, Some(&self.token));
-            }
-            request = match body.take() {
+            let request = self.authenticated_request(method.clone(), url)?;
+            let request = match body.take() {
                 Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
                     request.json(&payload)
                 }
@@ -713,6 +769,7 @@ fn response_error(response: Response, token: &str, allow_summary: bool) -> CliEr
             .headers()
             .get(header::RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
+            .filter(|value| !value.contains(token.trim()))
             .and_then(|value| value.parse::<u64>().ok());
         if let Some(seconds) = delay {
             body.push_str(&format!(". Wait {seconds} seconds before retrying"));

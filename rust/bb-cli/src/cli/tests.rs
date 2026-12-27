@@ -845,6 +845,9 @@ fn help_contract_examples_parse_with_the_real_parser() {
         parse_from(["bb", "commit", "patch", "--help"])
             .unwrap_err()
             .to_string(),
+        parse_from(["bb", "auth", "status", "--help"])
+            .unwrap_err()
+            .to_string(),
         parse_from(["bb", "auth", "switch", "--help"])
             .unwrap_err()
             .to_string(),

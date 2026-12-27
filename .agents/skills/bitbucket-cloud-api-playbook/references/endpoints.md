@@ -1,5 +1,6 @@
 # Bitbucket Cloud Endpoint Map (MVP)
 
+- Check the selected profile with `GET /user` only for `bb auth status --verify`. Require a direct HTTP 200 with an account object of type `user`, `app_user`, `team` or `account`. Bitbucket does not support repository, project or workspace access tokens on this endpoint ([BCLOUD-23528](https://jira.atlassian.com/browse/BCLOUD-23528)).
 - Workspaces: `GET /user/workspaces`
 - Repositories list: `GET /repositories/{workspace}`
 - `GET|POST|PUT|DELETE /repositories/{workspace}/{repo_slug}` returns HTTP 200 for lookups, creation and updates. Check the target with GET before PUT. A PUT 201 means creation. Report a rename’s `Location` without fetching it. Only DELETE 204 confirms deletion.
