@@ -48,6 +48,8 @@
 - Pipeline log: `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps/{step_uuid}/log`
 - Pipeline run: `POST /repositories/{workspace}/{repo_slug}/pipelines`
 - Pipeline stop: `POST /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/stopPipeline`
+- Read history with `GET /repositories/{workspace}/{repo_slug}/commits` or `.../commits/{revision}`. Read one SHA with `GET .../commit/{commit}`.
+- Compare one revision or `SOURCE..DESTINATION` with `GET .../diff/{spec}`, `.../diffstat/{spec}` or `.../patch/{spec}`. Encode the whole spec as one segment. Follow `next` for history and diffstat. Preserve the raw bytes of diffs and patches.
 - Commit reports list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
 - Commit report get/put/delete: `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`
 - Commit statuses list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses`

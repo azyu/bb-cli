@@ -117,6 +117,12 @@
 - Require HTTP 200 on each read. Preserve API objects in JSON. Reject a conflicting ref type or name in the response. Partial reads can omit identity fields.
 - Creation sends the exact name and an explicit `target.hash`. Only tag creation accepts `message`. Require a direct HTTP 201 with the requested name. Delete exactly one named ref and require a direct HTTP 204. Never follow a write redirect or retry the write.
 
+## Commit History and Comparisons
+- Fetch repository history across all refs unless the caller supplies one revision. For commit details, require a hexadecimal SHA-1 or prefix. Reject a returned hash that conflicts with the selector.
+- Validate each short ref or hash before sending a comparison. Preserve Cloud's `SOURCE..DESTINATION` order. Append the entire revision or comparison as one encoded path segment. Pass `topic` only when explicitly set on diff or diffstat.
+- Require HTTP 200 for each read. Use shared GET pagination for history and diffstat. Reject invalid result objects before writing output. Partial API responses can omit identity fields.
+- Spool diff and patch responses as raw bytes regardless of content type. Preserve empty bodies, non-UTF-8 content and line endings. A failed download leaves stdout empty.
+
 ## Code Search
 - `bb search code` uses `--workspace` or infers the workspace from the local Bitbucket origin. Search all accessible repositories in that workspace unless filters narrow the search.
 - Send JSON to `POST /workspaces/{workspace}/codesearch`. Require a direct HTTP 200 with a `matched_files` array of objects. Keep the search term and the order of `and` and `or` arrays unchanged across pages.

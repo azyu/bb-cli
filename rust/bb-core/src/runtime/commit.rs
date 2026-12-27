@@ -18,6 +18,8 @@ use super::support::{
     set_optional_string,
 };
 
+mod history;
+
 pub(super) fn handle_commit<R: Read, O: Write>(
     request: &CommitRequest,
     stdin: &mut R,
@@ -25,6 +27,7 @@ pub(super) fn handle_commit<R: Read, O: Write>(
 ) -> Result<(), CliError> {
     match request {
         CommitRequest::Help => write!(stdout, "{}", render::commit_usage()).map_err(CliError::from),
+        CommitRequest::Read(request) => history::handle_read(request, stdout),
         CommitRequest::ReportHelp => {
             write!(stdout, "{}", render::commit_report_usage()).map_err(CliError::from)
         }

@@ -4,8 +4,8 @@ use crate::error::CliError;
 use crate::render::{self, ErrorEnvelope, ErrorPayload};
 use crate::version;
 use crate::{
-    AuthRequest, CommitRequest, CompletionShell, PipelineRequest, PrRequest, RepoRequest, Request,
-    SearchRequest, SnippetAction,
+    AuthRequest, CommitReadAction, CommitRequest, CompletionShell, PipelineRequest, PrRequest,
+    RepoRequest, Request, SearchRequest, SnippetAction,
 };
 
 mod api;
@@ -185,6 +185,13 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Pipeline(PipelineRequest::Stop(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")
         }
+        Request::Commit(CommitRequest::Read(req)) => match &req.action {
+            CommitReadAction::List { page, .. } | CommitReadAction::Diffstat { page, .. } => {
+                page.output.trim().eq_ignore_ascii_case("json")
+            }
+            CommitReadAction::Get { output, .. } => output.trim().eq_ignore_ascii_case("json"),
+            CommitReadAction::Diff { .. } | CommitReadAction::Patch { .. } => false,
+        },
         Request::Commit(CommitRequest::Report(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")
         }

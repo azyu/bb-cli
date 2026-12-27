@@ -60,6 +60,7 @@ Core API groups for CLI MVP:
 - Pull Requests: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/
 - [Merge queues](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-merge-queues/)
 - Pipelines: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/
+- [Commits and comparisons](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/)
 - Reports (Code Insights): https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/
 - Issues and Wiki: no longer applicable. Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58. Announcement: https://community.atlassian.com/forums/Bitbucket-articles/Announcing-sunset-of-Bitbucket-Issues-and-Wikis/ba-p/3193882
 
@@ -190,6 +191,9 @@ Operational UX:
   - The [Run a pipeline examples](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/#api-repositories-workspace-repo-slug-pipelines-post) specify the JSON body. A ref or commit target uses `commit: {type: "commit", hash}` when pinned. The PR example uses hash-only `commit` and `destination_commit` objects, a string `pullrequest.id` and a `pull-requests` selector. The published schema omits that target and selector type. Follow the operation example for PRs.
   - Custom pipelines accept a top-level `variables` array. The optional boolean `secured` defaults to false. See [variable names and value limits](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/). A successful POST returns HTTP 201 with the created pipeline.
 - `POST /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/stopPipeline`
+- [`GET /repositories/{workspace}/{repo_slug}/commits`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-commits-get) covers all branches and tags. Append `/{revision}` for history from a hash or ref. Follow the iterator's `next` link. Singular `GET /repositories/{workspace}/{repo_slug}/commit/{commit}` takes a SHA-1. These reads and the comparisons below require `read:repository:bitbucket`.
+- [`GET /repositories/{workspace}/{repo_slug}/diff/{spec}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-diff-spec-get) returns raw bytes. `GET /repositories/{workspace}/{repo_slug}/diffstat/{spec}` returns a paginated JSON list. One commit compares against its first parent. For `SOURCE..DESTINATION`, `topic=true` compares the source to the merge base and `topic=false` compares it to the destination. Only the diff parameter description specifies `true` as the default.
+- [`GET /repositories/{workspace}/{repo_slug}/patch/{spec}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-patch-spec-get) returns one patch or a source-side series with commit headers. All three comparison endpoints document HTTP 555 for timeouts.
 - `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
 - `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`
   - The published OpenAPI lists only `read:repository:bitbucket` for all four operations, including `PUT` and `DELETE`.
@@ -254,6 +258,7 @@ Rust migration decisions:
   - `bb pr merge-queue list|get`, `bb pr merge-queue entry list|get|remove`
   - `bb pipeline list|get|steps|log|run|stop`
   - `bb pipeline step get|test-report|test-cases|test-case-reasons|start`
+  - `bb commit list|get|diff|diffstat|patch`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`
   - `bb completion`
   - `bb version`

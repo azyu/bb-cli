@@ -9,7 +9,7 @@ use super::support::{
 };
 use crate::{CliError, ListOutput, RefAction, RefKind, RefRequest, WriteOutput, context, render};
 
-fn valid_ref_name(name: &str) -> bool {
+pub(super) fn valid_ref_name(name: &str) -> bool {
     // Match Git's short ref syntax without normalizing any part of a write target.
     is_relative_file_path(name)
         && name != "@"
@@ -66,7 +66,7 @@ pub(super) fn handle_ref(request: &RefRequest, stdout: &mut impl Write) -> Resul
                 ("sort", sort.as_deref()),
                 ("fields", fields.as_deref()),
             ]);
-            let values = client()?.list_refs(&base, &query, *all)?;
+            let values = client()?.list_values(&base, &query, *all, None)?;
             let partial = query.iter().any(|(key, _)| key == "fields");
             if !values.iter().all(|value| {
                 is_ref(value, kind)

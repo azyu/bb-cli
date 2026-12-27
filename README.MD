@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, branches, tags, workspace snippets, pull requests, pipelines, commit reports/statuses, and raw API calls
+- `gh`-style command groups for repositories, branches, tags, workspace snippets, pull requests, pipelines, commit history, comparisons, reports, statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -119,6 +119,20 @@ bb tag get v1.0
 
 Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
 
+#### Inspect commit history and compare revisions
+
+`bb commit list` includes all branches and tags. Use `--revision` to start at a specific hash, branch or tag. Enter names such as `feature/widgets` without URL encoding. Both `list` and `diffstat` show one page by default. Use `--limit N` for at most N items or `--all` for every page.
+
+```bash
+bb commit list --revision feature/widgets --limit 10
+bb commit get 110daa97 --output json
+bb commit diffstat 3a8b42..9ff173 --all
+bb commit diff 3a8b42..9ff173 --topic false > changes.diff
+bb commit patch 3a8b42..9ff173 > changes.patch
+```
+
+Bitbucket Cloud takes `SOURCE..DESTINATION`, the reverse of `git diff` order. Here `3a8b42` contains the changes. For `diff` and `diffstat`, `--topic true` compares the source with the merge base. `--topic false` compares it directly with the destination. A single revision compares against its first parent. `patch` returns the source commits as a patch series for a pair. Redirect `diff` and `patch` to save the original bytes.
+
 #### Inspect or resume a pipeline step
 
 Find the step UUID with `steps`. Use `test-cases --all` to find the UUID of a failed test case.
@@ -201,7 +215,7 @@ bb completion zsh
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
-| `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
+| `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Direct Bitbucket Cloud API requests |
 | `bb completion` | `bash`, `zsh`, `fish`, `powershell` |
 | `bb version` | Build metadata |
@@ -235,7 +249,7 @@ Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entr
 
 `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
-For GET requests with `--all`, `pr list --limit`, `pipeline list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
+For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json
@@ -326,6 +340,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb pipeline step get/test-report/test-cases/test-case-reasons` | `read:pipeline:bitbucket` |
 | `bb pipeline step start` | `write:pipeline:bitbucket` plus `read:pipeline:bitbucket` for a build number |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
+| [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | `bb commit status list/get/create/update` | `read:repository` |
 | `bb api` | Varies by endpoint |

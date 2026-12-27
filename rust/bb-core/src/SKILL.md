@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Use the local bb CLI for Bitbucket Cloud repositories, branches, tags, code search, snippets, pull requests, pipelines, commit reports/statuses and raw REST endpoints."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, branches, tags, code search, snippets, pull requests, pipelines, commits and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -139,6 +139,11 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 
 ### commit
 
+- `list` covers all branches and tags. Pass `--revision` with a hash or an unencoded short ref name such as `feature/widgets`. `get <SHA>` (alias `view`) requires a hexadecimal hash.
+- `diff`, `diffstat` and `patch` take one revision against its first parent or `SOURCE..DESTINATION`. Put the source changes first, opposite to `git diff`. Use hashes for a reproducible comparison.
+- `diff` and `diffstat` accept `--topic true` for the merge base or `--topic false` to compare directly with the destination. Only `diff` documents a default of `true`.
+- `list` and `diffstat` fetch one page by default. Use `--all` or `--limit N`. Both commands and `get` support `--output json`, `--fields` and `--json-fields`.
+- Redirect `diff` and `patch` to files. Both write the original bytes and reject `--output`. A patch series contains source-side commits.
 - `report list`, `report get`, `report put`, `report delete` - Code Insights reports on a commit.
 - `status list`, `status get` (alias: `view`), `status create`, `status update` (alias: `edit`) - Build statuses on a commit.
 
@@ -223,6 +228,11 @@ bb pr task get 123 -R acme/widgets --task-id 789 --output json
 bb pipeline list --workspace acme --repo widgets --output json
 bb pipeline get "{pipeline-uuid}" --workspace acme --repo widgets --output json
 bb pipeline log "{pipeline-uuid}" --workspace acme --repo widgets --step "{step-uuid}"
+bb commit list -R acme/widgets --revision feature/widgets --limit 10 --output json --json-fields hash,message
+bb commit get 110daa97 -R acme/widgets --output json
+bb commit diffstat 3a8b42..9ff173 -R acme/widgets --all --output json
+bb commit diff 3a8b42..9ff173 -R acme/widgets --topic false > changes.diff
+bb commit patch 3a8b42..9ff173 -R acme/widgets > changes.patch
 bb commit report list --workspace acme --repo widgets --commit 110daa97 --output json
 bb commit status list --workspace acme --repo widgets --commit 110daa97 --output json
 bb commit status get --workspace acme --repo widgets --commit 110daa97 --key ci-build --output json

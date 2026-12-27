@@ -678,6 +678,49 @@ pub enum PipelineRequest {
     Stop(PipelineStopRequest),
 }
 
+#[derive(Debug, Clone)]
+pub struct CommitReadRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub profile: Option<String>,
+    pub action: CommitReadAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum CommitReadAction {
+    List {
+        revision: Option<String>,
+        page: CommitPageOptions,
+    },
+    Get {
+        sha: String,
+        fields: Option<String>,
+        json_fields: Option<String>,
+        output: String,
+    },
+    Diff {
+        spec: String,
+        topic: Option<bool>,
+    },
+    Diffstat {
+        spec: String,
+        topic: Option<bool>,
+        page: CommitPageOptions,
+    },
+    Patch {
+        spec: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct CommitPageOptions {
+    pub all: bool,
+    pub limit: Option<usize>,
+    pub fields: Option<String>,
+    pub json_fields: Option<String>,
+    pub output: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitReportAction {
     List,
@@ -735,6 +778,7 @@ pub struct CommitStatusRequest {
 #[derive(Debug, Clone)]
 pub enum CommitRequest {
     Help,
+    Read(CommitReadRequest),
     ReportHelp,
     Report(CommitReportRequest),
     StatusHelp,

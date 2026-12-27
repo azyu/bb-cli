@@ -16,9 +16,9 @@ use crate::{
 };
 
 use super::support::{
-    STATUS_JSON_FIELDS, client_from_profile, collect_query, is_relative_file_path,
-    optional_trimmed, parse_json_fields, parse_list_output, parse_write_output, print_json_list,
-    print_json_object, required_string, set_optional_string,
+    DIFFSTAT_JSON_FIELDS, STATUS_JSON_FIELDS, client_from_profile, collect_query,
+    is_relative_file_path, optional_trimmed, parse_json_fields, parse_list_output,
+    parse_write_output, print_json_list, print_json_object, required_string, set_optional_string,
 };
 
 mod merge;
@@ -65,15 +65,6 @@ const PR_COMMENTS_JSON_FIELDS: &[&str] = &[
     "pullrequest",
     "updated_on",
     "user",
-];
-
-const PR_DIFFSTAT_JSON_FIELDS: &[&str] = &[
-    "lines_added",
-    "lines_removed",
-    "new",
-    "old",
-    "status",
-    "type",
 ];
 
 const PR_ACTIVITY_JSON_FIELDS: &[&str] = &[
@@ -1081,7 +1072,7 @@ fn handle_pr_diffstat<O: Write>(
         request.json_fields.as_deref(),
         output == ListOutput::Json,
         "bb pr diffstat",
-        PR_DIFFSTAT_JSON_FIELDS,
+        DIFFSTAT_JSON_FIELDS,
     )?;
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
