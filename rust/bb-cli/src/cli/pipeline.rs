@@ -1,6 +1,7 @@
 use bb_core::{
     PipelineGetRequest, PipelineListRequest, PipelineLogRequest, PipelineRequest,
-    PipelineRunRequest, PipelineStepsRequest, PipelineStopRequest, Request,
+    PipelineRunRequest, PipelineStepAction, PipelineStepRequest, PipelineStepsRequest,
+    PipelineStopRequest, Request,
 };
 use clap::{Args, Subcommand};
 
@@ -12,8 +13,13 @@ pub(super) enum PipelineCommands {
     Get(PipelineGetArgs),
     /// List steps for a pipeline
     Steps(PipelineStepsArgs),
+    /// Inspect a step, read its test results or request a start
+    Step {
+        #[command(subcommand)]
+        command: Option<StepCommands>,
+    },
     /// Get a pipeline step log
-    Log(PipelineLogArgs),
+    Log(StepArgs),
     /// Run a pipeline for a branch, tag, commit or pull request
     #[command(after_help = "\
 Custom pipeline variables
@@ -132,21 +138,68 @@ pub(super) struct PipelineStepsArgs {
 }
 
 #[derive(Debug, Args)]
-pub(super) struct PipelineLogArgs {
+pub(super) struct StepTarget {
     #[arg(long)]
-    pub(super) workspace: Option<String>,
+    workspace: Option<String>,
     #[arg(long)]
-    pub(super) repo: Option<String>,
+    repo: Option<String>,
+    /// Pipeline UUID
     #[arg(long, conflicts_with = "build")]
-    pub(super) uuid: Option<String>,
+    uuid: Option<String>,
+    /// Pipeline build number
     #[arg(long, conflicts_with = "uuid")]
-    pub(super) build: Option<String>,
+    build: Option<String>,
+    /// Build number or {pipeline-uuid} (omit with --uuid or --build)
     #[arg(index = 1, value_name = "SELECTOR", conflicts_with_all = ["uuid", "build"])]
-    pub(super) selector: Option<String>,
-    #[arg(long)]
-    pub(super) step: Option<String>,
+    selector: Option<String>,
+    /// Required step UUID from bb pipeline steps
+    #[arg(long, value_name = "UUID")]
+    step: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct StepArgs {
+    #[command(flatten)]
+    target: StepTarget,
+    /// Output format (text or json)
     #[arg(long, default_value = "text")]
-    pub(super) output: String,
+    output: String,
+}
+
+#[derive(Debug, Subcommand)]
+pub(super) enum StepCommands {
+    /// Show a step's state, stage and execution details
+    #[command(visible_alias = "view")]
+    Get(StepArgs),
+    /// Show the test report summary for this step
+    TestReport(StepArgs),
+    /// List test cases for this step
+    TestCases {
+        #[command(flatten)]
+        target: StepTarget,
+        /// Follow all pages instead of returning just the first page
+        #[arg(long)]
+        all: bool,
+        /// Output format (table or json)
+        #[arg(long, default_value = "table")]
+        output: String,
+    },
+    /// Show the output for a single test case
+    TestCaseReasons {
+        #[command(flatten)]
+        args: StepArgs,
+        /// Required test case UUID from bb pipeline step test-cases
+        #[arg(long, value_name = "UUID")]
+        test_case: Option<String>,
+    },
+    /// Request a start for a PENDING step at stage PAUSED or HALTED
+    #[command(after_help = "\
+HTTP 202 means Bitbucket accepted the request. Check the step with bb pipeline step get.
+The CLI does not poll or retry the request.
+
+Example
+  bb pipeline step start 123 --step \"{step-uuid}\" --output json")]
+    Start(StepArgs),
 }
 
 #[derive(Debug, Args)]
@@ -211,6 +264,36 @@ pub(super) struct PipelineStopArgs {
     pub(super) output: String,
 }
 
+fn step_request(command: StepCommands, profile: Option<String>) -> PipelineStepRequest {
+    let (args, action) = match command {
+        StepCommands::Get(args) => (args, PipelineStepAction::Get),
+        StepCommands::TestReport(args) => (args, PipelineStepAction::TestReport),
+        StepCommands::TestCases {
+            target,
+            all,
+            output,
+        } => (
+            StepArgs { target, output },
+            PipelineStepAction::TestCases { all },
+        ),
+        StepCommands::TestCaseReasons { args, test_case } => {
+            (args, PipelineStepAction::TestCaseReasons { test_case })
+        }
+        StepCommands::Start(args) => (args, PipelineStepAction::Start),
+    };
+    PipelineStepRequest {
+        workspace: args.target.workspace,
+        repo: args.target.repo,
+        uuid: args.target.uuid,
+        build: args.target.build,
+        positional_selector: args.target.selector,
+        step: args.target.step,
+        output: args.output,
+        profile,
+        action,
+    }
+}
+
 pub(super) fn map_request(command: Option<PipelineCommands>, profile: Option<String>) -> Request {
     Request::Pipeline(match command {
         None => PipelineRequest::Help,
@@ -255,13 +338,17 @@ pub(super) fn map_request(command: Option<PipelineCommands>, profile: Option<Str
             fields: args.fields,
             json_fields: args.json_fields,
         }),
+        Some(PipelineCommands::Step { command: None }) => PipelineRequest::StepHelp,
+        Some(PipelineCommands::Step {
+            command: Some(command),
+        }) => PipelineRequest::Step(step_request(command, profile)),
         Some(PipelineCommands::Log(args)) => PipelineRequest::Log(PipelineLogRequest {
-            workspace: args.workspace,
-            repo: args.repo,
-            uuid: args.uuid,
-            build: args.build,
-            positional_selector: args.selector,
-            step: args.step,
+            workspace: args.target.workspace,
+            repo: args.target.repo,
+            uuid: args.target.uuid,
+            build: args.target.build,
+            positional_selector: args.target.selector,
+            step: args.target.step,
             profile,
             output: args.output,
         }),

@@ -676,6 +676,23 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
   - Invalid positional `<selector>`, `--uuid`, or `--build` value -> non-zero exit
   - Unsupported output -> non-zero exit
 
+### `bb pipeline step`
+
+Use `bb pipeline steps <selector>` to find the step UUID. Each command below requires `--step <UUID>` and one pipeline selector. Pass a positive build number or `{pipeline-uuid}` positionally, or use `--build <number>` or `--uuid <UUID>`. Braces are optional for UUID flags. Use `-R <workspace>/<repo>` or `--workspace` and `--repo` to override the Bitbucket Git origin.
+
+| Command after `bb pipeline step` | Default output | `--output json` |
+|---|---|---|
+| `get` (alias `view`) | Step UUID and state, plus name, stage, result, timestamps and URL when available | Step object without `image.password` |
+| `test-report` | Summary fields returned by Bitbucket | Original summary |
+| `test-cases [--all]` | Table with `UUID`, `RESULT` and `NAME OR DETAIL` | Array of test cases |
+| `test-case-reasons --test-case <UUID>` | Output for the case selected from `test-cases` | Original test case reasons |
+| `start` | Acceptance message with HTTP 202 and the optional `Location` | `pipeline_uuid`, `step_uuid`, `http_status` (202) and `location` (string or `null`) |
+
+- `test-cases` defaults to `--output table` and the first page. Use `--all` to follow opaque `next` links. A malformed page fails without partial output. An empty page returns `[]` in JSON mode.
+- Other commands default to `--output text`. Empty JSON objects and arrays are valid report summaries or reasons. A missing report (HTTP 404) exits 1.
+- `start` sends a single POST without a body. Bitbucket requires `state.name` to be `PENDING` and `state.stage.name` to be `PAUSED` or `HALTED`. HTTP 202 exits 0 for acceptance only. Use `step get` to check progress. The CLI never follows a redirect, polls or retries the POST.
+- Any other start response exits 1, including permission denial (403), a missing step (404), an invalid state (409) or another 2xx status. Invalid identifiers and unsupported output formats exit 1 before any request. Conflicting pipeline selectors or flags on the wrong command exit 2.
+
 ### `bb pipeline log`
 - Purpose: Get the raw log for a pipeline step on a pipeline selected by UUID or build number.
 - Required flags:

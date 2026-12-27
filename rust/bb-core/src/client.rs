@@ -320,6 +320,13 @@ impl Client {
         Ok(pipeline)
     }
 
+    pub(crate) fn start_pipeline_step(&self, path: &str) -> Result<Option<String>, CliError> {
+        let response =
+            self.send_url_with_redirects(Method::POST, self.request_url(path, &[])?, None, false)?;
+        let response = expect_status(response, StatusCode::ACCEPTED)?;
+        Ok(response_location(&response))
+    }
+
     pub(crate) fn merge_pull_request(
         &self,
         path: &str,
@@ -337,13 +344,7 @@ impl Client {
                     })
             }
             reqwest::StatusCode::ACCEPTED => {
-                let location = response
-                    .headers()
-                    .get(reqwest::header::LOCATION)
-                    .and_then(|value| value.to_str().ok())
-                    .filter(|url| !url.trim().is_empty())
-                    .map(str::to_owned);
-                Ok(MergeResponse::Pending(location))
+                Ok(MergeResponse::Pending(response_location(&response)))
             }
             status => Err(CliError::Api {
                 status: status.as_u16(),
@@ -508,6 +509,15 @@ fn expect_status(response: Response, expected: StatusCode) -> Result<Response, C
         });
     }
     Ok(response)
+}
+
+fn response_location(response: &Response) -> Option<String> {
+    response
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .filter(|url| !url.trim().is_empty())
+        .map(str::to_owned)
 }
 
 fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T, CliError> {

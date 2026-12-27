@@ -1922,6 +1922,9 @@ fn api_malformed_json_response_emits_internal_error() {
     broken.assert();
 }
 
+#[path = "cli_smoke/pipeline_step.rs"]
+mod pipeline_step;
+
 #[test]
 fn pipeline_help_lists_debugging_commands() {
     let output = bb_command()

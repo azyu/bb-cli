@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
 
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -12,7 +12,8 @@ use crate::error::CliError;
 use crate::render;
 use crate::{
     ListOutput, PipelineGetRequest, PipelineListRequest, PipelineLogRequest, PipelineRequest,
-    PipelineRunRequest, PipelineStepsRequest, PipelineStopRequest, WriteOutput,
+    PipelineRunRequest, PipelineStepAction, PipelineStepRequest, PipelineStepsRequest,
+    PipelineStopRequest, WriteOutput,
 };
 
 use super::support::{
@@ -66,6 +67,10 @@ pub(super) fn handle_pipeline<R: Read, O: Write>(
         PipelineRequest::List(request) => handle_pipeline_list(request, stdout),
         PipelineRequest::Get(request) => handle_pipeline_get(request, stdout),
         PipelineRequest::Steps(request) => handle_pipeline_steps(request, stdout),
+        PipelineRequest::StepHelp => {
+            write!(stdout, "{}", render::pipeline_step_usage()).map_err(CliError::from)
+        }
+        PipelineRequest::Step(request) => handle_pipeline_step(request, stdout),
         PipelineRequest::Log(request) => handle_pipeline_log(request, stdout),
         PipelineRequest::Run(request) => handle_pipeline_run(request, stdin, stdout),
         PipelineRequest::Stop(request) => handle_pipeline_stop(request, stdout),
@@ -198,6 +203,152 @@ fn handle_pipeline_steps<O: Write>(
         ListOutput::Table => write!(stdout, "{}", render::render_pipeline_steps_table(&values))
             .map_err(CliError::from),
     }
+}
+
+fn handle_pipeline_step<O: Write>(
+    request: &PipelineStepRequest,
+    stdout: &mut O,
+) -> Result<(), CliError> {
+    let selector = validate_pipeline_selector(
+        request.uuid.as_deref(),
+        request.build.as_deref(),
+        request.positional_selector.as_deref(),
+    )?;
+    let (step, step_uuid) = normalize_uuid_arg("--step", request.step.as_deref())?;
+    // Resolve numeric builds only after validating the action's output and nested IDs.
+    let target = || -> Result<_, CliError> {
+        let (workspace, repo) = context::resolve_repo_target(
+            request.workspace.as_deref(),
+            request.repo.as_deref(),
+            true,
+        )?;
+        let client = client_from_profile(request.profile.as_deref())?;
+        let (pipeline, pipeline_uuid) =
+            resolve_pipeline_selector(&client, &workspace, &repo, &selector)?;
+        let path =
+            format!("/repositories/{workspace}/{repo}/pipelines/{pipeline_uuid}/steps/{step_uuid}");
+        Ok((client, pipeline, path))
+    };
+    match &request.action {
+        PipelineStepAction::Get => {
+            let output = parse_write_output(&request.output)?;
+            let (client, _, path) = target()?;
+            let mut value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
+            if let Some(image) = value.get_mut("image").and_then(Value::as_object_mut) {
+                image.remove("password");
+            }
+            match output {
+                WriteOutput::Json => render::print_json(stdout, &value),
+                WriteOutput::Text => {
+                    writeln!(stdout, "Step {}", value["uuid"].as_str().unwrap_or(&step))?;
+                    writeln!(
+                        stdout,
+                        "State: {}",
+                        value["state"]["name"].as_str().unwrap_or("-")
+                    )?;
+                    for (label, field) in [
+                        ("Name", value.get("name").unwrap_or(&value["step"]["name"])),
+                        ("Stage", &value["state"]["stage"]["name"]),
+                        ("Result", &value["state"]["result"]["name"]),
+                        ("Started", &value["started_on"]),
+                        ("Completed", &value["completed_on"]),
+                        ("URL", &value["links"]["html"]["href"]),
+                    ] {
+                        if let Some(text) = field.as_str().filter(|s| !s.trim().is_empty()) {
+                            writeln!(stdout, "{label}: {text}")?;
+                        }
+                    }
+                    Ok(())
+                }
+            }
+        }
+        PipelineStepAction::TestCases { all } => {
+            let output = parse_list_output(&request.output)?;
+            let (client, _, path) = target()?;
+            let path = format!("{path}/test_reports/test_cases");
+            let values = if *all {
+                client.get_all_values(&path, &[])?
+            } else {
+                client.get_page(&path, &[])?.0
+            };
+            match output {
+                ListOutput::Json => render::print_json(stdout, &values),
+                ListOutput::Table => write!(
+                    stdout,
+                    "{}",
+                    render::render_pipeline_test_cases_table(&values)
+                )
+                .map_err(CliError::from),
+            }
+        }
+        PipelineStepAction::TestReport | PipelineStepAction::TestCaseReasons { .. } => {
+            let output = parse_write_output(&request.output)?;
+            let (suffix, label) =
+                if let PipelineStepAction::TestCaseReasons { test_case } = &request.action {
+                    let (_, case) = normalize_uuid_arg("--test-case", test_case.as_deref())?;
+                    (
+                        format!("/test_cases/{case}/test_case_reasons"),
+                        "test case reasons",
+                    )
+                } else {
+                    (String::new(), "test report data")
+                };
+            let (client, _, path) = target()?;
+            let value = client.request_value(
+                Method::GET,
+                &format!("{path}/test_reports{suffix}"),
+                &[],
+                None,
+            )?;
+            match output {
+                WriteOutput::Json => render::print_json(stdout, &value),
+                WriteOutput::Text => write_test_data(stdout, &value, label),
+            }
+        }
+        PipelineStepAction::Start => {
+            let output = parse_write_output(&request.output)?;
+            let (client, pipeline, path) = target()?;
+            let location = client.start_pipeline_step(&format!("{path}/start"))?;
+            match output {
+                WriteOutput::Json => render::print_json(
+                    stdout,
+                    &json!({
+                        "pipeline_uuid": pipeline, "step_uuid": step,
+                        "http_status": StatusCode::ACCEPTED.as_u16(), "location": location,
+                    }),
+                ),
+                WriteOutput::Text => {
+                    writeln!(
+                        stdout,
+                        "Start request accepted for step {step} in pipeline {pipeline} (HTTP 202)"
+                    )?;
+                    if let Some(url) = location {
+                        writeln!(stdout, "Location: {url}")?;
+                    }
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
+fn write_test_data(stdout: &mut impl Write, value: &Value, label: &str) -> Result<(), CliError> {
+    match value {
+        Value::Object(fields) if !fields.is_empty() => {
+            for (key, field) in fields {
+                if let Some(text) = field.as_str() {
+                    writeln!(stdout, "{key}: {text}")?;
+                } else {
+                    writeln!(stdout, "{key}: {field}")?;
+                }
+            }
+        }
+        Value::Array(items) if !items.is_empty() => return render::print_json(stdout, value),
+        Value::String(text) if !text.is_empty() => writeln!(stdout, "{text}")?,
+        Value::Bool(_) | Value::Number(_) => writeln!(stdout, "{value}")?,
+        _ => writeln!(stdout, "No {label} returned.")?,
+    }
+    Ok(())
 }
 
 fn handle_pipeline_log<O: Write>(

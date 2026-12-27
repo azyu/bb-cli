@@ -811,6 +811,9 @@ fn help_contract_examples_parse_with_the_real_parser() {
         parse_from(["bb", "pipeline", "run", "--help"])
             .unwrap_err()
             .to_string(),
+        parse_from(["bb", "pipeline", "step", "start", "--help"])
+            .unwrap_err()
+            .to_string(),
         parse_from(["bb", "auth", "switch", "--help"])
             .unwrap_err()
             .to_string(),

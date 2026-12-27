@@ -37,6 +37,11 @@
 - Pipelines list: `GET /repositories/{workspace}/{repo_slug}/pipelines`
 - Pipeline get: `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}`
 - Pipeline steps: `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps`
+- Read one step with `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps/{step_uuid}`.
+- Read its test summary with `GET .../steps/{step_uuid}/test_reports`.
+- List test cases with `GET .../steps/{step_uuid}/test_reports/test_cases`. Follow `next` for all pages.
+- Read case output with `GET .../steps/{step_uuid}/test_reports/test_cases/{test_case_uuid}/test_case_reasons`.
+- Request a start with `POST .../steps/{step_uuid}/start` without a body. Only HTTP 202 confirms acceptance. Preserve `Location` when present.
 - Pipeline log: `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps/{step_uuid}/log`
 - Pipeline run: `POST /repositories/{workspace}/{repo_slug}/pipelines`
 - Pipeline stop: `POST /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/stopPipeline`

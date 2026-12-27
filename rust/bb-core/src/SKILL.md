@@ -38,7 +38,7 @@ bb version
 - Use `bb api --paginate` only with GET and no input. Keep absolute endpoints on the configured API origin.
 - With `--all`, `--limit`, or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
 - On HTTP 429, wait for the indicated delay if present. Check whether a write took effect before retrying.
-- `bb pipeline get`/`steps`/`log`/`stop` (alias `cancel`) select a pipeline via a positional selector (`bb pipeline get 14588`, `bb pipeline stop 14588`, `bb pipeline log 14588 --step "{uuid}"`) — numeric means build number, brace-wrapped means UUID — or via the `--build <number>`/`--uuid "{uuid}"` flags; passing the positional together with either flag is an error. Braces are optional for `--step`/`--uuid`, but required on a positional selector — that is what distinguishes a UUID from a build number.
+- `bb pipeline get`, `steps`, `step` subcommands, `log` and `stop` (alias `cancel`) take one pipeline selector. Pass a build number or `{pipeline-uuid}` positionally, or use `--build <number>` or `--uuid <UUID>`. Braces are optional for UUID flags.
 - `bb pipeline list` returns the first API page (typically 10 pipelines), newest first (`sort=-created_on`). Override the order with `--sort`. Use `--limit N` for up to N matches or `--all` for every page.
 - Combine `--status`, `--trigger-type`, `--commit <hex>` and `--selector-pattern` with either `--branch` or `--ref-name`. Quote selector patterns to preserve spaces and wildcards. The pipelines endpoint ignores `q`.
 - Raw `bb api repositories/<workspace>/<repo>/pipelines` calls do not inherit that default. Pass `--sort=-created_on` there when inspecting recent pipelines, and `--paginate` when the full history is required.
@@ -108,8 +108,13 @@ Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-u
 ### pipeline
 
 - `list`, `get`, `run`, `stop` (alias: `cancel`), `steps`, `log`
+- `step get` (alias `view`), `step test-report`, `step test-cases`, `step test-case-reasons`, `step start`
 - `list --status` accepts `PARSING`, `PENDING`, `PAUSED`, `HALTED`, `BUILDING`, `ERROR`, `PASSED`, `FAILED`, `STOPPED` or `UNKNOWN`. Use `PASSED` for successful pipelines.
 - `list --trigger-type` accepts `PUSH`, `MANUAL`, `SCHEDULED` or `PARENT_STEP`.
+
+Use the UUID from `bb pipeline steps` for `--step`. Get the test case UUID for `--test-case` from `step test-cases --all`. Without `--all`, only the first page is returned. An empty report can succeed. HTTP 404 remains an error.
+
+Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSED` or `HALTED`. A successful request returns `http_status: 202` and an optional `location` in JSON. Check progress with `step get`. The CLI does not poll or retry. HTTP 409 means the current step state prevents a start.
 
 ### commit
 
@@ -158,6 +163,7 @@ bb pr task delete --help
 bb pr get --help
 bb pr comments --help
 bb pipeline log --help
+bb pipeline step start --help
 bb pipeline run --help
 bb pipeline stop --help
 bb commit report put --help
@@ -209,6 +215,7 @@ bb pipeline run -R acme/widgets --tag v1.0 --commit ce5b743 --output json
 bb pipeline run -R acme/widgets --branch main --custom build --variables ./variables.json --output json
 bb pipeline run -R acme/widgets --pr 3 --source topic --commit 1a372fc --destination main --destination-commit 9f848b7
 bb pipeline stop 14588 --workspace acme --repo widgets --output json
+bb pipeline step start 14588 --step "{step-uuid}" -R acme/widgets --output json
 bb commit report put --workspace acme --repo widgets --commit 110daa97 --id mysystem-001 --input ./report.json
 bb commit status create --workspace acme --repo widgets --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 bb commit status update --workspace acme --repo widgets --commit 110daa97 --key ci-build --state FAILED --url https://ci.example.com/builds/123
@@ -231,7 +238,13 @@ bb pipeline list --status FAILED --trigger-type MANUAL --limit 5 --output json
 # 2. Steps for a build — find the failed step's UUID
 bb pipeline steps 14588 --output json
 
-# 3. Step log — `bb api .../log` now prints the raw log, but prefer the wrapped
+# 3. Inspect the failing step and select a test case by its own UUID.
+bb pipeline step get 14588 --step "{step-uuid}" --output json
+bb pipeline step test-report 14588 --step "{step-uuid}" --output json
+bb pipeline step test-cases 14588 --step "{step-uuid}" --all --output json
+bb pipeline step test-case-reasons 14588 --step "{step-uuid}" --test-case "{case-uuid}" --output json
+
+# 4. Step log — `bb api .../log` now prints the raw log, but prefer the wrapped
 #    command for its selector and --step handling. Logs can be MBs — redirect, then grep/tail.
 bb pipeline log 14588 --step "{step-uuid}" > step.log
 tail -100 step.log

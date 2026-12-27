@@ -104,6 +104,20 @@ bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
 
+#### Inspect or resume a pipeline step
+
+Find the step UUID with `steps`. Use `test-cases --all` to find the UUID of a failed test case.
+
+```bash
+bb pipeline steps 123
+bb pipeline step get 123 --step "{step-uuid}"
+bb pipeline step test-report 123 --step "{step-uuid}"
+bb pipeline step test-cases 123 --step "{step-uuid}" --all
+bb pipeline step test-case-reasons 123 --step "{step-uuid}" --test-case "{case-uuid}"
+```
+
+For a `PENDING` step at stage `PAUSED` or `HALTED`, use `bb pipeline step start 123 --step "{step-uuid}"`. HTTP 202 means Bitbucket accepted the request. Check progress with `step get`.
+
 #### Run a pipeline
 
 Choose a branch or tag. Add `--commit` to pin the run to a revision. A commit without a branch or tag needs a custom pipeline name. For a PR, supply both branches and their commit hashes.
@@ -158,6 +172,7 @@ bb completion zsh
 | `bb pr task` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
+| `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Direct Bitbucket Cloud API requests |
 | `bb completion` | `bash`, `zsh`, `fish`, `powershell` |
@@ -171,7 +186,7 @@ bb completion zsh
 > - Under `bb pr`, pass an existing PR ID positionally or with `--id` (`bb pr comments 123` and `bb pr comments --id 123` are equivalent). Use `--pr` for `bb pipeline run`.
 > - Use `--task-id` for a task and `--comment-id` for a comment. `--id` always refers to the pull request.
 > - Add `--path` to `bb pr comment` for a file-level comment. Add `--from` for an old line or `--to` for a new line. For replies, use `--parent` without a location.
-> - Pipeline commands targeting a run (`get`, `steps`, `log`, `stop`) accept a positional build number or `{uuid}`, or `--build`/`--uuid`.
+> - Pipeline commands targeting a run (`get`, `steps`, `step` subcommands, `log`, `stop`) accept a positional build number or `{uuid}`, or `--build`/`--uuid`.
 > - Combine `--output json` with `--json-fields` when scripts or agents only need a subset of fields.
 
 ## Automation
@@ -276,6 +291,8 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | [`bb pr task list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-tasks-get) | `read:pullrequest:bitbucket` |
 | `bb pr comment-resolve/comment-reopen` | `read:repository`, `read:pullrequest` |
 | `bb pipeline list/get/steps/log` | `read:repository`, `read:pipeline` |
+| `bb pipeline step get/test-report/test-cases/test-case-reasons` | `read:pipeline:bitbucket` |
+| `bb pipeline step start` | `write:pipeline:bitbucket` plus `read:pipeline:bitbucket` for a build number |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | `bb commit status list/get/create/update` | `read:repository` |

@@ -99,7 +99,11 @@ pub fn merge_queue_entry_usage() -> &'static str {
 }
 
 pub fn pipeline_usage() -> &'static str {
-    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  log    Get a pipeline step log\n  run    Run a pipeline for a branch, tag, commit or pull request\n  stop   Stop a pipeline (alias: cancel)\n"
+    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  log    Get a pipeline step log\n  run    Run a pipeline for a branch, tag, commit or pull request\n  stop   Stop a pipeline (alias: cancel)\n"
+}
+
+pub fn pipeline_step_usage() -> &'static str {
+    "Pipeline step operations\n\nUsage:\n  bb pipeline step <command> <selector> --step <UUID> [options]\n\nCommands:\n  get (view)         Show step details\n  test-report        Show the test report summary\n  test-cases         List test cases (first page by default, --all for every page)\n  test-case-reasons  Show test output for --test-case <UUID>\n  start              Request a start for a paused or halted step (HTTP 202)\n"
 }
 
 pub fn commit_usage() -> &'static str {
@@ -151,6 +155,20 @@ pub fn bash_completion_script() -> &'static str {
   local i choices
   for ((i=1; i<COMP_CWORD; i++)); do
     case "${COMP_WORDS[i]}:${COMP_WORDS[i+1]}:${prev}:${cur}" in
+      pipeline:step:*:*)
+        (( COMP_CWORD > i+1 )) || continue
+        if (( COMP_CWORD == i+2 )); then
+          choices="get view test-report test-cases test-case-reasons start"
+        elif [[ "$prev" == --output ]]; then
+          [[ "${COMP_WORDS[i+2]}" == test-cases ]] && choices="table json" || choices="text json"
+        else
+          choices="--uuid --build --step --output --workspace --repo --repository --profile --help"
+          case "${COMP_WORDS[i+2]}" in
+            test-cases)        choices+=" --all";;
+            test-case-reasons) choices+=" --test-case";;
+          esac
+        fi
+        ;;
       pr:merge-status:--output:*) choices="text json";;
       pr:merge-status:*:--*) choices="--task-id --id --output --workspace --repo --repository --profile --help";;
       pr:merge-queue:*:*)
@@ -208,7 +226,7 @@ pub fn bash_completion_script() -> &'static str {
     repo)       COMPREPLY=($(compgen -W "list" -- "${cur}")); return;;
     snippet)    COMPREPLY=($(compgen -W "list get view file create update edit delete" -- "${cur}")); return;;
     pr)         COMPREPLY=($(compgen -W "list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity" -- "${cur}")); return;;
-    pipeline)   COMPREPLY=($(compgen -W "list get steps log run stop cancel" -- "${cur}")); return;;
+    pipeline)   COMPREPLY=($(compgen -W "list get steps step log run stop cancel" -- "${cur}")); return;;
     commit)     COMPREPLY=($(compgen -W "report status" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
@@ -222,6 +240,22 @@ pub fn zsh_completion_script() -> &'static str {
     r#"#compdef bb
 _bb() {
   local -a commands subcmds
+  local pipeline=${words[(i)pipeline]}
+  if (( CURRENT > pipeline+1 )) && [[ $words[pipeline+1] == step ]]; then
+    if (( CURRENT == pipeline+2 )); then
+      subcmds=(get view test-report test-cases test-case-reasons start)
+    elif [[ $words[CURRENT-1] == --output ]]; then
+      if [[ $words[pipeline+2] == test-cases ]]; then subcmds=(table json); else subcmds=(text json); fi
+    else
+      subcmds=(--uuid --build --step --output --workspace --repo --repository --profile --help)
+      case $words[pipeline+2] in
+        test-cases)        subcmds+=(--all);;
+        test-case-reasons) subcmds+=(--test-case);;
+      esac
+    fi
+    compadd -- $subcmds
+    return
+  fi
   local pr=${words[(i)pr]}
   if (( CURRENT > pr+1 )) && [[ $words[pr+1] == merge-queue ]]; then
     local -a common=(--output --workspace --repo --repository --profile --help)
@@ -298,7 +332,7 @@ _bb() {
     repo)       subcmds=(list);;
     snippet)    subcmds=(list get view file create update edit delete);;
     pr)         subcmds=(list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity);;
-    pipeline)   subcmds=(list get steps log run stop cancel);;
+    pipeline)   subcmds=(list get steps step log run stop cancel);;
     commit)
       case $words[2] in
         report) subcmds=(list get put delete);;
@@ -346,7 +380,14 @@ complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_fr
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from create update edit' -x -l content -l body
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from update edit' -x -l state -a "RESOLVED UNRESOLVED"
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from merge' -l strategy -x -a "merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge"
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list run' -a "list get steps log run stop cancel"
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list step run' -a "list get steps step log run stop cancel"
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and not __fish_seen_subcommand_from get view test-report test-cases test-case-reasons start' -a "get view test-report test-cases test-case-reasons start"
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from get view test-report test-cases test-case-reasons start' -x -l uuid -l build -l step -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step' -l help
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from get view test-report test-case-reasons start' -x -l output -a "text json"
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from test-cases' -x -l output -a "table json"
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from test-cases' -l all
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from test-case-reasons' -x -l test-case
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l status -a "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l trigger-type -a "PUSH MANUAL SCHEDULED PARENT_STEP"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l commit -l ref-name -l selector-pattern -l branch -s L -l limit -l sort -l fields -l output -l json-fields -l workspace -l repo -l repository -l profile
@@ -370,7 +411,7 @@ pub fn powershell_completion_script() -> &'static str {
     'repo'       = @('list')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','merge-status','merge-queue','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
-    'pipeline'   = @('list','get','steps','log','run','stop','cancel')
+    'pipeline'   = @('list','get','steps','step','log','run','stop','cancel')
     'commit'     = @('report','status')
     'completion' = @('bash','zsh','fish','powershell')
   }
@@ -378,6 +419,7 @@ pub fn powershell_completion_script() -> &'static str {
     'report' = @('list','get','put','delete')
     'status' = @('list','get','view','create','update','edit')
   }
+  $pipelineIndex = [array]::IndexOf($tokens, 'pipeline')
   $prIndex = [array]::IndexOf($tokens, 'pr')
   $prCommand = if ($prIndex -gt 0) { $tokens[$prIndex + 1] }
   $previous = if ($wordToComplete) { $commandAst.CommandElements[-2] } else { $commandAst.CommandElements[-1] }
@@ -392,6 +434,17 @@ pub fn powershell_completion_script() -> &'static str {
       '--output'    { 'text','json' }
       '--variables' { return }
       default       { '--branch --tag --commit --custom --pr --source --destination --destination-commit --selector-pattern --variables --output --workspace --repo --repository --profile --help' -split ' ' }
+    }
+  } elseif ($pipelineIndex -gt 0 -and $tokens[$pipelineIndex + 1] -eq 'step') {
+    $action = $tokens[$pipelineIndex + 2]
+    if ($previous.Extent.Text -eq '--output') {
+      $choices = if ($action -eq 'test-cases') { 'table','json' } else { 'text','json' }
+    } elseif ($wordToComplete -like '--*') {
+      $choices = '--uuid --build --step --output --workspace --repo --repository --profile --help' -split ' '
+      if ($action -eq 'test-cases') { $choices += '--all' }
+      if ($action -eq 'test-case-reasons') { $choices += '--test-case' }
+    } else {
+      $choices = 'get','view','test-report','test-cases','test-case-reasons','start'
     }
   } elseif ($prCommand -in 'merge-status','merge-queue') {
     $common = '--output --workspace --repo --repository --profile --help' -split ' '
@@ -940,6 +993,31 @@ pub fn render_pipeline_steps_table(values: &[Value]) -> String {
         })
         .collect::<Vec<_>>();
     format!("{}\n", render_table(&["UUID", "STATE", "NAME"], &rows))
+}
+
+pub fn render_pipeline_test_cases_table(values: &[Value]) -> String {
+    if values.is_empty() {
+        return "No test cases returned.\n".to_string();
+    }
+    let rows = values
+        .iter()
+        .map(|case| {
+            let result = first_string_field(case, &[&["result"], &["result", "name"], &["status"]]);
+            let detail = case["name"].as_str().map_or_else(
+                || compact_text(&case.to_string(), 120),
+                |name| compact_text(name, 120),
+            );
+            vec![
+                case["uuid"].as_str().unwrap_or("-").to_string(),
+                result.unwrap_or("-").to_string(),
+                detail,
+            ]
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "{}\n",
+        render_table(&["UUID", "RESULT", "NAME OR DETAIL"], &rows)
+    )
 }
 
 pub fn render_commit_report_table(values: &[Value]) -> String {
