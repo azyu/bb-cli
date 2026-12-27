@@ -105,6 +105,8 @@ This document is the contract baseline for `bb` command behavior.
 - Optional flags:
   - `--method` (default: `GET`)
   - `--input <path>` (`-` reads the request body JSON from stdin)
+  - `--file <path>` (repeatable multipart upload with `--method POST`, see below)
+  - `--branch <name>` and `--message <text>` (optional with `--file` on `/src` only)
   - `--paginate` (GET only, follow `next` links and merge `values`)
   - `--q`, `--sort`, `--fields`
 - Output:
@@ -118,6 +120,21 @@ This document is the contract baseline for `bb` command behavior.
   - `--paginate` with `--input` or a non-GET method -> `invalid_input` before any request
   - Each page must be an object with a `values` array. Empty arrays are valid. Missing or invalid arrays produce `internal_error` and exit 1 without partial output.
   - Missing endpoint -> exit 1 with usage in the JSON `invalid_input` envelope
+
+### `bb api --method POST --file`
+
+Use a workspace ID and repository slug. Supply the endpoint relative to the API base URL or the full URL with the configured base prefix. Omit embedded query strings and fragments. The query flags still work. Use one `--file` per file.
+
+```bash
+bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
+```
+
+- `/src` creates one commit. Pass `REMOTE=LOCAL` with the repository path first. The first `=` separates the paths. The CLI sends the remote path literally, including an optional leading slash. Both `x` and `/x` refer to the same destination. Prefer `x`, because Git Bash on Windows rewrites arguments that start with `/`. Use a short Git branch name or omit `--branch` for the main branch. A branch name that does not exist creates a new branch from the main branch. The CLI preserves nonblank commit messages, including newlines. Each upload writes a regular file. It does not preserve executable or symlink attributes.
+- `/downloads` takes a local path alone. The CLI repeats the `files` part with each file’s basename. Bitbucket replaces an existing download of the same name. Repository Downloads are separate from pipeline step artifacts.
+- Use readable regular files on disk. The CLI opens all files before sending any data. It sends each file up to the size it had when opened, so later appends are not included. A bare `-` cannot supply file contents. Remote paths and local basenames must exclude double quotes, backslashes and control characters. Empty, `.` and `..` path components and duplicate destinations are invalid.
+- Missing files, invalid values, unsupported endpoints or methods, and combinations with `--input` or `--paginate` fail before HTTP. Runtime errors exit 1 with the usual JSON envelope.
+- Only an HTTP 201 from the POST confirms success. Empty responses print nothing. Nonempty responses follow the content type rules above. The CLI never follows a redirect or retries an upload. It stops waiting after 1 hour. If the request ends without a response, the error says that the upload is not confirmed. Check the repository before resubmitting an unconfirmed write.
 
 ## `bb repo`
 

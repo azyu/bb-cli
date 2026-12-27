@@ -1,4 +1,5 @@
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::time::Duration;
 
 use reqwest::blocking::{Client as HttpClient, RequestBuilder, Response, multipart::Form};
 use reqwest::{Method, StatusCode, Url, header};
@@ -309,6 +310,46 @@ impl Client {
         raw_out: &mut W,
     ) -> Result<ApiResponse, CliError> {
         let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
+        Self::api_response(response, raw_out)
+    }
+
+    pub(crate) fn repository_upload_url(
+        &self,
+        endpoint: &str,
+        query: &[(String, String)],
+    ) -> Result<Url, CliError> {
+        // Validate the original path before URL parsing can resolve dot segments or backslashes.
+        let path = endpoint
+            .strip_prefix(self.base_url.as_str())
+            .or_else(|| endpoint.strip_prefix('/'))
+            .unwrap_or(endpoint);
+        let segments: Vec<_> = path.split('/').collect();
+        if !matches!(segments.as_slice(), ["repositories", workspace, repo, "src" | "downloads"]
+            if crate::context::valid_workspace_id(workspace) && crate::context::valid_repo_slug(repo))
+        {
+            return Err(CliError::InvalidInput(
+                "--file requires repositories/<workspace>/<repo>/src or /downloads under the configured API base URL. Omit queries and fragments".into(),
+            ));
+        }
+        self.request_url(path, query)
+    }
+
+    pub(crate) fn post_repository_upload(
+        &self,
+        url: Url,
+        form: Form,
+        raw_out: &mut impl Write,
+    ) -> Result<ApiResponse, CliError> {
+        let response = self.send_url_with_redirects(
+            Method::POST,
+            url,
+            Some(RequestBody::Multipart(form)),
+            false,
+        )?;
+        Self::api_response(expect_status(response, StatusCode::CREATED)?, raw_out)
+    }
+
+    fn api_response(response: Response, raw_out: &mut impl Write) -> Result<ApiResponse, CliError> {
         let is_json = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -649,6 +690,7 @@ impl Client {
         mut body: Option<RequestBody>,
         follow_redirects: bool,
     ) -> Result<Response, CliError> {
+        let upload = matches!(body, Some(RequestBody::Multipart(_)));
         // Even a short error message can echo values from a sensitive request.
         let allow_summary = !matches!(body, Some(RequestBody::SensitiveJson(_)));
         for _ in 0..=10 {
@@ -663,9 +705,17 @@ impl Client {
                 Some(RequestBody::Multipart(form)) => request.multipart(form),
                 None => request,
             };
-            let response = request.send().map_err(|error| CliError::Api {
-                status: 0,
-                body: error.without_url().to_string(),
+            let request = if upload {
+                with_upload_timeout(request)
+            } else {
+                request
+            };
+            let response = request.send().map_err(|error| {
+                let mut body = error.without_url().to_string();
+                if upload {
+                    body.push_str(". The upload is not confirmed. Bitbucket may have rejected it early or completed it. Check the result before retrying");
+                }
+                CliError::Api { status: 0, body }
             })?;
             let status = response.status();
             if status.is_success() {
@@ -732,6 +782,11 @@ fn expect_status(response: Response, expected: StatusCode) -> Result<Response, C
         });
     }
     Ok(response)
+}
+
+fn with_upload_timeout(request: RequestBuilder) -> RequestBuilder {
+    // The client default of 30 seconds covers the whole upload and the reply.
+    request.timeout(Duration::from_secs(60 * 60))
 }
 
 fn response_location(response: &Response) -> Option<String> {
@@ -1094,6 +1149,13 @@ mod tests {
             .unwrap();
         assert_eq!(value, json!({"id":"B4"}));
         upload.assert();
+    }
+
+    #[test]
+    fn uploads_are_not_limited_to_the_default_thirty_seconds() {
+        let request = HttpClient::new().post("https://example.org/downloads");
+        let request = with_upload_timeout(request).build().unwrap();
+        assert_eq!(request.timeout(), Some(&Duration::from_secs(3600)));
     }
 
     #[test]

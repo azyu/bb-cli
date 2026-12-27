@@ -213,6 +213,20 @@ pub fn bash_completion_script() -> &'static str {
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
   fi
+  if [[ "$group" == api ]]; then
+    case "$prev" in
+      --file|--input)
+        local file
+        COMPREPLY=()
+        while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
+        return
+        ;;
+      --method) choices="GET POST PUT PATCH DELETE HEAD OPTIONS";;
+      *) choices="--method --input --file --branch --message --paginate --q --sort --fields --profile --help";;
+    esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
+    return
+  fi
   if [[ "$group" == commit ]]; then
     choices="--workspace --repo -R --repository --profile --help"
     case "$action:$prev" in
@@ -398,6 +412,14 @@ _bb() {
       *) subcmds=(list get view create update edit delete fork);;
     esac
     compadd -- $subcmds
+    return
+  fi
+  if [[ $group == api ]]; then
+    case "$words[CURRENT-1]" in
+      --file|--input) _files;;
+      --method) compadd -- GET POST PUT PATCH DELETE HEAD OPTIONS;;
+      *) compadd -- --method --input --file --branch --message --paginate --q --sort --fields --profile --help;;
+    esac
     return
   fi
   if [[ $group == commit ]]; then
@@ -622,6 +644,10 @@ complete -c bb -n '__bb_repo_at repo create update edit fork:create' -x -l descr
 complete -c bb -f -n '__bb_repo_at repo create update edit fork:create' -l public -l private
 complete -c bb -n '__bb_repo_at repo update edit fork:create' -x -l name
 complete -c bb -n '__bb_repo_at repo delete' -x -l confirm
+complete -c bb -n '__bb_repo_at api' -x -l method -a "GET POST PUT PATCH DELETE HEAD OPTIONS"
+complete -c bb -n '__bb_repo_at api' -r -F -l input -l file
+complete -c bb -n '__bb_repo_at api' -x -l branch -l message -l q -l sort -l fields -l profile
+complete -c bb -f -n '__bb_repo_at api' -l paginate -l help
 complete -c bb -f -n '__bb_repo_at branch,tag group' -a "list get view create delete"
 complete -c bb -n '__bb_repo_at branch,tag' -x -s R -l workspace -l repo -l repository -l profile
 complete -c bb -f -n '__bb_repo_at branch,tag' -l help
@@ -772,6 +798,12 @@ pub fn powershell_completion_script() -> &'static str {
       $choices = 'list','create'
     } else {
       $choices = $subcmds['repo']
+    }
+  } elseif ($group -eq 'api') {
+    $choices = switch ($previous.Extent.Text) {
+      '--method' { 'GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS' }
+      { $_ -in '--file','--input' } { return }
+      default { '--method --input --file --branch --message --paginate --q --sort --fields --profile --help' -split ' ' }
     }
   } elseif ($group -eq 'commit') {
     if ($action -in 'report','status') {
