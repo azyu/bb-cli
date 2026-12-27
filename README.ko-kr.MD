@@ -214,6 +214,15 @@ bb pipeline run --branch main --custom build --variables variables.json
 
 사용자 지정 파이프라인의 변수는 `[{"key":"REGION","value":"west"}]` 같은 JSON 배열로 넘기세요. stdin에서 읽으려면 `--variables -`를 쓰세요. 비밀 값에는 `"secured":true`를 지정하세요. 변수를 넘기면 CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다.
 
+커밋 전에 파이프라인을 시험하려면 `--yaml`로 파일을 지정하세요. 기존 브랜치에 쓰기 권한이 있어야 합니다. Bitbucket은 이번 실행에만 해당 YAML을 사용합니다. stdin에서 읽으려면 `-`를 쓰세요.
+
+```bash
+bb pipeline run --branch main --yaml build.yml
+cat build.yml | bb pipeline run --branch main --custom test --yaml -
+```
+
+`--yaml`과 함께 `--tag`, `--commit`, `--pr`, `--variables`를 쓸 수 없습니다. CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다.
+
 #### 워크스페이스 코드 검색
 
 `bb search code`는 워크스페이스에서 읽기 권한이 있는 저장소를 검색합니다. Bitbucket 저장소에서 `--workspace`를 생략하면 Git 원격 저장소 `origin`의 워크스페이스를 사용합니다. 같은 워크스페이스의 다른 저장소도 검색 대상에 포함됩니다.

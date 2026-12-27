@@ -118,7 +118,7 @@ pub fn merge_queue_entry_usage() -> &'static str {
 }
 
 pub fn pipeline_usage() -> &'static str {
-    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  log    Get a pipeline step log\n  run    Run a pipeline for a branch, tag, commit or pull request\n  stop   Stop a pipeline (alias: cancel)\n"
+    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  log    Get a pipeline step log\n  run    Run a pipeline from the repository or supply YAML with --yaml\n  stop   Stop a pipeline (alias: cancel)\n"
 }
 
 pub fn pipeline_step_usage() -> &'static str {
@@ -167,18 +167,6 @@ pub fn bash_completion_script() -> &'static str {
     esac
     return
   fi
-  if [[ "${cmd}" == pipeline && "${COMP_WORDS[2]}" == run && COMP_CWORD -ge 3 ]]; then
-    case "${prev}" in
-      --variables)
-        local file
-        COMPREPLY=()
-        while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "${cur}")
-        ;;
-      --output) COMPREPLY=($(compgen -W "text json" -- "${cur}"));;
-      *) COMPREPLY=($(compgen -W "--branch --tag --commit --custom --pr --source --destination --destination-commit --selector-pattern --variables --output --workspace --repo --repository --profile --help" -- "${cur}"));;
-    esac
-    return
-  fi
   local i choices group="" action="" sub=""
   for ((i=1; i<COMP_CWORD; i++)); do
     case "${COMP_WORDS[i]}" in
@@ -191,6 +179,18 @@ pub fn bash_completion_script() -> &'static str {
     action="${COMP_WORDS[i]}"
     [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork ]] || break
   done
+  if [[ "$group" == pipeline && "$action" == run ]]; then
+    case "${prev}" in
+      --variables|--yaml)
+        local file
+        COMPREPLY=()
+        while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "${cur}")
+        ;;
+      --output) COMPREPLY=($(compgen -W "text json" -- "${cur}"));;
+      *) COMPREPLY=($(compgen -W "--branch --tag --commit --custom --pr --source --destination --destination-commit --selector-pattern --variables --yaml --output --workspace --repo --repository --profile --help" -- "${cur}"));;
+    esac
+    return
+  fi
   if [[ "$group" == auth && "$action" == status ]]; then
     COMPREPLY=($(compgen -W "--verify --profile --help" -- "$cur"))
     return
@@ -567,16 +567,17 @@ _bb() {
       '--workspace:workspace:' '--repo:repo:' '--repository:workspace/repo:' '--profile:profile:' '--help'
     return
   fi
-  if [[ $words[2] == pipeline && $words[3] == run && CURRENT -gt 3 ]]; then
-    shift 2 words
-    (( CURRENT -= 2 ))
+  if [[ $group == pipeline && $action == run ]]; then
+    shift $((i - 1)) words
+    (( CURRENT -= i - 1 ))
     _arguments \
-      '(--pr --tag)--branch:branch:' '(--pr --branch)--tag:tag:' '--commit:commit hash:' \
-      '(--pr)--custom:custom pipeline:' '(--branch --tag --custom --variables)--pr:pull request ID:' \
-      '--source:source branch:' '--destination:destination branch:' \
-      '--destination-commit:destination commit hash:' '--selector-pattern:pull request pattern:' \
-      '(--pr)--variables:JSON file:_files' '--output:output:(text json)' \
-      '--workspace:workspace:' '--repo:repo:' '--repository:workspace/repo:' '--profile:profile:' '--help'
+      '(--pr --tag)--branch:branch:' '(--pr --branch --yaml)--tag:tag:' '(--yaml)--commit:commit hash:' \
+      '(--pr)--custom:custom pipeline:' '(--branch --tag --custom --variables --yaml)--pr:pull request ID:' \
+      '(--yaml)--source:source branch:' '(--yaml)--destination:destination branch:' \
+      '(--yaml)--destination-commit:destination commit hash:' '(--yaml)--selector-pattern:pull request pattern:' \
+      '(--pr --yaml)--variables:JSON file:_files' '--output:output:(text json)' \
+      '(--tag --commit --pr --source --destination --destination-commit --selector-pattern --variables)--yaml:YAML file:_files' \
+      '--workspace:workspace:' '--repo:repo:' '(-R --repository)'{-R,--repository}':workspace/repo:' '--profile:profile:' '--help'
     return
   fi
   _arguments "1:command:($commands)" "*::arg:->args"
@@ -704,7 +705,7 @@ complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcomm
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l commit -l ref-name -l selector-pattern -l branch -s L -l limit -l sort -l fields -l output -l json-fields -l workspace -l repo -l repository -l profile
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -l all -l help
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -x -l branch -l tag -l commit -l custom -l pr -l source -l destination -l destination-commit -l selector-pattern -l workspace -l repo -l repository -l profile
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -r -F -l variables
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -r -F -l variables -l yaml
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -x -l output -a "text json"
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -l help
 complete -c bb -f -n '__bb_repo_at commit group' -a "list get view diff diffstat patch report status comment approve unapprove"
@@ -869,11 +870,11 @@ pub fn powershell_completion_script() -> &'static str {
       '--trigger-type' { 'PUSH MANUAL SCHEDULED PARENT_STEP' -split ' ' }
       default          { '--status --commit --ref-name --selector-pattern --trigger-type --branch --all --limit --sort --fields --output --json-fields --workspace --repo --repository --profile --help' -split ' ' }
     }
-  } elseif ($tokens.Count -ge 3 -and $tokens[1] -eq 'pipeline' -and $tokens[2] -eq 'run') {
+  } elseif ($group -eq 'pipeline' -and $action -eq 'run') {
     $choices = switch ($previous.Extent.Text) {
       '--output'    { 'text','json' }
-      '--variables' { return }
-      default       { '--branch --tag --commit --custom --pr --source --destination --destination-commit --selector-pattern --variables --output --workspace --repo --repository --profile --help' -split ' ' }
+      { $_ -in '--variables','--yaml' } { return }
+      default       { '--branch --tag --commit --custom --pr --source --destination --destination-commit --selector-pattern --variables --yaml --output --workspace --repo --repository --profile --help' -split ' ' }
     }
   } elseif ($pipelineIndex -gt 0 -and $tokens[$pipelineIndex + 1] -eq 'step') {
     $action = $tokens[$pipelineIndex + 2]

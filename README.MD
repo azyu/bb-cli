@@ -214,6 +214,15 @@ bb pipeline run --branch main --custom build --variables variables.json
 
 Use a JSON array such as `[{"key":"REGION","value":"west"}]` for custom pipeline variables. Use `--variables -` to read from stdin. Set `"secured":true` for secrets. With variables, the CLI limits output to the pipeline UUID, build number and state.
 
+To try a pipeline definition without committing it, use `--yaml` with an existing branch you can write to. Bitbucket uses the supplied YAML for this run only. Pass `-` to read from stdin.
+
+```bash
+bb pipeline run --branch main --yaml build.yml
+cat build.yml | bb pipeline run --branch main --custom test --yaml -
+```
+
+With `--yaml`, omit `--tag`, `--commit`, `--pr` and `--variables`. Output is limited to the pipeline UUID, build number and state.
+
 #### Search workspace code
 
 `bb search code` searches the repositories you can read in a workspace. Omit `--workspace` inside a Bitbucket clone to use the workspace from its Git origin. The search can return files from other repositories in that workspace.

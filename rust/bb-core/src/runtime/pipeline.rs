@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
+use std::path::Path;
 
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -16,9 +17,10 @@ use crate::{
     PipelineStopRequest, WriteOutput,
 };
 
+use super::refs::valid_ref_name;
 use super::support::{
-    client_from_profile, collect_query, parse_json_fields, parse_list_output, parse_write_output,
-    print_json_list, print_json_object, required_string,
+    bare_uuid, client_from_profile, collect_query, parse_json_fields, parse_list_output,
+    parse_write_output, print_json_list, print_json_object, required_string,
 };
 
 enum PipelineSelector {
@@ -394,6 +396,86 @@ fn handle_pipeline_run<R: Read, O: Write>(
     stdout: &mut O,
 ) -> Result<(), CliError> {
     let output = parse_write_output(&request.output)?;
+    // Quoted YAML keys may carry spaces. Only trim to check for blanks.
+    for (flag, pattern) in [
+        ("--custom", &request.custom),
+        ("--selector-pattern", &request.selector_pattern),
+    ] {
+        if pattern.as_deref().is_some_and(|p| p.trim().is_empty()) {
+            return Err(CliError::InvalidInput(format!("{flag} must not be empty")));
+        }
+    }
+    let value = match request.yaml.as_deref() {
+        Some(file) => run_yaml(request, file, stdin)?,
+        None => run_json(request, stdin)?,
+    };
+    match output {
+        WriteOutput::Json => render::print_json(stdout, &value),
+        WriteOutput::Text => write_pipeline_summary(stdout, "Triggered pipeline", &value),
+    }
+}
+
+fn run_endpoint(request: &PipelineRunRequest) -> Result<(Client, String), CliError> {
+    let (workspace, repo) =
+        context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
+    let client = client_from_profile(request.profile.as_deref())?;
+    Ok((
+        client,
+        format!("/repositories/{workspace}/{repo}/pipelines"),
+    ))
+}
+
+fn run_yaml(
+    request: &PipelineRunRequest,
+    file: &Path,
+    stdin: &mut impl Read,
+) -> Result<Value, CliError> {
+    let branch = request.branch.as_deref().unwrap_or_default();
+    if branch.trim().is_empty()
+        || !valid_ref_name(branch)
+        || branch.starts_with('-')
+        || branch == "HEAD"
+    {
+        return Err(CliError::InvalidInput(
+            "--yaml requires --branch with a short Git branch name".into(),
+        ));
+    }
+    let mut query = vec![
+        ("target.type".into(), "pipeline_ref_target".into()),
+        ("target.ref_type".into(), "branch".into()),
+        ("target.ref_name".into(), branch.to_owned()),
+    ];
+    if let Some(pattern) = &request.custom {
+        query.push(("target.selector.type".into(), "custom".into()));
+        query.push(("target.selector.pattern".into(), pattern.clone()));
+    }
+    let yaml = if file.as_os_str() == "-" {
+        let mut bytes = Vec::new();
+        stdin.read_to_end(&mut bytes).map(|_| bytes)
+    } else {
+        std::fs::read(file)
+    }
+    .map_err(|e| CliError::Io(format!("read --yaml: {e}")))?;
+    if std::str::from_utf8(&yaml).is_ok_and(|s| s.trim_start_matches('\u{feff}').trim().is_empty())
+    {
+        return Err(CliError::InvalidInput("--yaml must not be empty".into()));
+    }
+    let (client, path) = run_endpoint(request)?;
+    let pipeline = client.run_yaml_pipeline(&path, &query, yaml)?;
+    let uuid = pipeline["uuid"].as_str().unwrap_or_default();
+    if bare_uuid(uuid).is_none()
+        || pipeline.get("type").is_some_and(|kind| kind != "pipeline")
+        || pipeline.get("error").is_some()
+    {
+        return Err(CliError::Api {
+            status: 201,
+            body: "expected a pipeline with a UUID. Check the run before retrying".into(),
+        });
+    }
+    Ok(run_summary(&pipeline, uuid))
+}
+
+fn run_json(request: &PipelineRunRequest, stdin: &mut impl Read) -> Result<Value, CliError> {
     let mut body = json!({"target": run_target(request)?});
     let variables = request
         .variables
@@ -403,20 +485,14 @@ fn handle_pipeline_run<R: Read, O: Write>(
     if let Some(variables) = &variables {
         body["variables"] = json!(variables);
     }
-    let (workspace, repo) =
-        context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
-    let client = client_from_profile(request.profile.as_deref())?;
-    let mut value =
-        client.run_pipeline(&format!("/repositories/{workspace}/{repo}/pipelines"), body)?;
+    let (client, path) = run_endpoint(request)?;
+    let mut value = client.run_pipeline(&path, body)?;
     if let Some(variables) = variables {
         value = variable_run_summary(&value, &variables)?;
     } else if let Some(fields) = value.as_object_mut() {
         fields.remove("variables");
     }
-    match output {
-        WriteOutput::Json => render::print_json(stdout, &value),
-        WriteOutput::Text => write_pipeline_summary(stdout, "Triggered pipeline", &value),
-    }
+    Ok(value)
 }
 
 fn commit_hash<'a>(flag: &str, value: &'a str) -> Result<&'a str, CliError> {
@@ -430,15 +506,6 @@ fn commit_hash<'a>(flag: &str, value: &'a str) -> Result<&'a str, CliError> {
 }
 
 fn run_target(request: &PipelineRunRequest) -> Result<Value, CliError> {
-    // Quoted YAML keys may carry spaces. Only trim to check for blanks.
-    for (flag, pattern) in [
-        ("--custom", &request.custom),
-        ("--selector-pattern", &request.selector_pattern),
-    ] {
-        if pattern.as_deref().is_some_and(|p| p.trim().is_empty()) {
-            return Err(CliError::InvalidInput(format!("{flag} must not be empty")));
-        }
-    }
     let commit = request
         .commit
         .as_deref()
@@ -558,8 +625,6 @@ fn read_run_variables(path: &str, stdin: &mut impl Read) -> Result<Vec<RunVariab
     Ok(variables)
 }
 
-// The server may echo inputs anywhere, including links and nested diagnostics.
-// Keep only run identifiers and Cloud state names in both output modes.
 fn variable_run_summary(value: &Value, variables: &[RunVariable]) -> Result<Value, CliError> {
     let uuid = value["uuid"].as_str().unwrap_or_default().trim();
     let id = uuid.trim_matches(['{', '}']);
@@ -581,6 +646,11 @@ fn variable_run_summary(value: &Value, variables: &[RunVariable]) -> Result<Valu
             body: "invalid pipeline UUID. Check pipeline status before retrying".to_string(),
         });
     }
+    Ok(run_summary(value, uuid))
+}
+
+// The server may echo YAML or variable values anywhere, including links and diagnostics.
+fn run_summary(value: &Value, uuid: &str) -> Value {
     let mut summary = json!({"uuid":uuid});
     if let Some(number) = value["build_number"].as_u64() {
         summary["build_number"] = json!(number);
@@ -589,7 +659,7 @@ fn variable_run_summary(value: &Value, variables: &[RunVariable]) -> Result<Valu
     {
         summary["state"] = json!({"name":name});
     }
-    Ok(summary)
+    summary
 }
 
 fn handle_pipeline_stop<O: Write>(

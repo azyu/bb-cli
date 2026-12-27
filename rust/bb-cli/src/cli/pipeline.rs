@@ -20,14 +20,23 @@ pub(super) enum PipelineCommands {
     },
     /// Get a pipeline step log
     Log(StepArgs),
-    /// Run a pipeline for a branch, tag, commit or pull request
+    /// Run a pipeline from the repository or supply YAML with --yaml
     #[command(after_help = "\
 Custom pipeline variables
   Supply a JSON array of objects with string key and value fields.
   Set the optional boolean secured to true for secrets. It defaults to false.
   With variables, output includes only the UUID, build number and state.
 
+On-demand YAML
+  Select an existing branch with --branch. Supply --yaml FILE or use
+  --yaml - to read from stdin. The definition applies to this run only.
+  Use --custom to select a pipeline in the supplied YAML.
+  Omit --tag, --commit, --pr and --variables.
+  Output includes only the UUID, build number and state.
+
 Examples
+  bb pipeline run --branch main --yaml build.yml
+  bb pipeline run --branch main --custom test --yaml -
   bb pipeline run --branch main --custom build --variables variables.json
   bb pipeline run --tag v1.0 --commit ce5b743
   bb pipeline run --commit a3c4e02 --custom build
@@ -222,7 +231,7 @@ pub(super) struct PipelineRunArgs {
     /// Hexadecimal commit hash (PR source hash with --pr). Without a ref or PR, supply --custom
     #[arg(long, value_name = "SHA")]
     pub(super) commit: Option<String>,
-    /// Run the custom pipeline with this name from bitbucket-pipelines.yml
+    /// Select a custom pipeline from the repository configuration or supplied YAML
     #[arg(long, value_name = "PATTERN")]
     pub(super) custom: Option<String>,
     /// Run a pull request pipeline with both branches and commit hashes
@@ -243,6 +252,14 @@ pub(super) struct PipelineRunArgs {
     /// Read variables for --custom from a JSON file or stdin (-)
     #[arg(long, value_name = "FILE|-", requires = "custom")]
     pub(super) variables: Option<String>,
+    /// Read an on-demand pipeline definition from a YAML file or stdin (-)
+    #[arg(
+        long,
+        value_name = "FILE|-",
+        requires = "branch",
+        conflicts_with_all = ["tag", "commit", "pr_target", "variables"]
+    )]
+    pub(super) yaml: Option<std::path::PathBuf>,
     /// Output format (text or json)
     #[arg(long, default_value = "text")]
     pub(super) output: String,
@@ -365,6 +382,7 @@ pub(super) fn map_request(command: Option<PipelineCommands>, profile: Option<Str
             destination_commit: args.destination_commit,
             selector_pattern: args.selector_pattern,
             variables: args.variables,
+            yaml: args.yaml,
             profile,
             output: args.output,
         }),
