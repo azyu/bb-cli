@@ -124,7 +124,7 @@
 - Require an explicit target for every `bb pipeline runner` operation. Use `-R WORKSPACE/REPO` or both `--workspace` and `--repo` for a repository. A lone `--workspace` selects a workspace. Never infer a runner target from Git. Reject repeated selectors across command levels.
 - Validate the runner UUID independently of any pipeline or build. Send a brace-wrapped, hyphenated UUID in one path segment. Require HTTP 200 for every GET. Follow the supplied `next` links with `--all`.
 - POST and PUT send only `name` and `labels`. The published Cloud schema omits both request bodies. Read the selected runner before PUT to preserve omitted values and system labels. Never send state or OAuth data. Require HTTP 200 with the expected name and label set. Creation may add system labels. Check the selected UUID on reads and updates.
-- Restrict runner output to `uuid`, `name`, `labels` and `state.status`. Reject malformed results and credential echoes before output or reuse in PUT. Discard registration credentials and omit server details from errors.
+- Restrict runner output to `uuid`, `name`, `labels` and `state.status`. Reject malformed results and credential echoes before output. Before PUT, check the final name and labels against private values from GET. Check the returned runner against private values from both responses. Discard registration credentials and omit server details from errors.
 - Require exact target and UUID confirmation for a bodyless DELETE. Only HTTP 204 confirms deletion. Never follow runner redirects or retry writes. Installation and execution are outside the CLI.
 
 ## Deployments and Environments

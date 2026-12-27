@@ -503,6 +503,80 @@ fn update_rejects_invalid_or_redirected_lookups_before_put() {
 }
 
 #[test]
+fn update_blocks_lookup_credentials_in_new_settings_before_put() {
+    for (collection, scope) in SCOPES {
+        let server = MockServer::start();
+        let current = runner();
+        let secret = current["oauth_client"]["secret"].as_str().unwrap();
+        let setting = format!("build.{secret}.fast");
+        let get = server.mock(|when, then| {
+            when.method(GET).path(detail(collection));
+            then.json_body(current);
+        });
+        let extra = server.mock(|_, then| {
+            then.status(500);
+        });
+        for flag in ["--name", "--label"] {
+            for mode in ["text", "json"] {
+                let output = run(
+                    &server,
+                    &[scope, &["update", ID, flag, &setting, "--output", mode]].concat(),
+                );
+                assert_eq!(extra.hits(), 0, "unsafe update reached the server");
+                assert_eq!(output.status.code(), Some(1));
+                if mode == "json" {
+                    assert!(output.stderr.is_empty());
+                    let body: Value = serde_json::from_slice(&output.stdout).unwrap();
+                    assert_eq!(body["error"]["code"], "invalid_input");
+                } else {
+                    assert!(output.stdout.is_empty());
+                    assert!(!output.stderr.is_empty());
+                }
+            }
+        }
+        get.assert_hits(4);
+    }
+}
+
+#[test]
+fn update_rejects_status_echoes_from_either_get_or_put() {
+    for (collection, scope) in SCOPES {
+        for source in ["GET", "PUT"] {
+            let server = MockServer::start();
+            let mut current = runner();
+            current["state"]["version"]["version"] = json!("5.1.0");
+            let mut saved = json!({
+                "uuid": BRACED, "name": "Builder 5.1.0", "labels": current["labels"],
+                "state": {"status": "UNHEALTHY"}
+            });
+            if source == "GET" {
+                current["oauth_client"]["secret"] = saved["state"]["status"].clone();
+            } else {
+                saved["oauth_client"] = json!({"secret": saved["state"]["status"]});
+            }
+            let get = server.mock(|when, then| {
+                when.method(GET).path(detail(collection));
+                then.json_body(current);
+            });
+            let put = server.mock(|when, then| {
+                when.method(PUT).path(detail(collection));
+                then.json_body(saved);
+            });
+            for mode in ["text", "json"] {
+                let args = ["update", ID, "--name", "Builder 5.1.0", "--output", mode];
+                let output = run(&server, &[scope, &args].concat());
+                for stream in [&output.stdout, &output.stderr] {
+                    assert!(!String::from_utf8_lossy(stream).contains("UNHEALTHY"));
+                }
+                assert_write_error(&output, mode, 200);
+            }
+            get.assert_hits(2);
+            put.assert_hits(2);
+        }
+    }
+}
+
+#[test]
 fn writes_require_matching_identity_name_and_labels_even_on_200() {
     for (method, patch) in [
         ("POST", json!({"uuid":"hidden.uuid"})),

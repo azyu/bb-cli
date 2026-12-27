@@ -149,18 +149,20 @@ impl Runner {
         {
             return Err(invalid());
         }
-        if private.iter().any(|text| runner.echoes(text)) {
+        if runner.echoes(private) {
             return Err(invalid());
         }
         Ok(runner)
     }
 
-    fn echoes(&self, text: &str) -> bool {
-        !text.is_empty()
-            && (self.uuid.contains(text)
-                || self.name.contains(text)
-                || self.state.status.contains(text)
-                || self.labels.iter().any(|label| label.contains(text)))
+    fn echoes(&self, private: &HashSet<&str>) -> bool {
+        private.iter().any(|&text| {
+            !text.is_empty()
+                && (self.uuid.contains(text)
+                    || self.name.contains(text)
+                    || self.state.status.contains(text)
+                    || self.labels.iter().any(|label| label.contains(text)))
+        })
     }
 }
 
@@ -214,11 +216,8 @@ pub(super) fn handle(request: &RunnerRequest, stdout: &mut impl Write) -> Result
     let token = profile.token.trim();
     let client = Client::from_profile(&profile)?.without_redirects_or_error_details();
     let parse = |value: &Value| Runner::parse(value, selected, &private_values([value], token));
-    let read = || {
-        let value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
-        parse(&value)
-    };
-    let save = |name: &str, labels: &[String]| {
+    let read = || client.request_object(Method::GET, &path, &[], None, StatusCode::OK);
+    let save = |name: &str, labels: &[String], prior: &HashSet<&str>| {
         let method = if selected.is_some() {
             Method::PUT
         } else {
@@ -231,7 +230,8 @@ pub(super) fn handle(request: &RunnerRequest, stdout: &mut impl Write) -> Result
             body: "unexpected runner response. Check the runner before retrying".into(),
         };
         let runner = parse(&value).map_err(|_| unconfirmed())?;
-        if name != runner.name
+        if runner.echoes(prior)
+            || name != runner.name
             || labels.iter().any(|s| !runner.labels.contains(s))
             || runner
                 .labels
@@ -260,18 +260,32 @@ pub(super) fn handle(request: &RunnerRequest, stdout: &mut impl Write) -> Result
             let table = render::render_table(&["UUID", "NAME", "STATUS", "LABELS"], &rows);
             return writeln!(stdout, "{table}").map_err(CliError::from);
         }
-        RunnerAction::Get { .. } => ("Runner", read()?),
-        RunnerAction::Create { name, labels } => ("Created runner", save(name, labels)?),
+        RunnerAction::Get { .. } => ("Runner", parse(&read()?)?),
+        RunnerAction::Create { name, labels } => {
+            ("Created runner", save(name, labels, &HashSet::new())?)
+        }
         RunnerAction::Update { name, labels, .. } => {
-            let mut current = read()?;
+            let lookup = read()?;
+            let private = private_values([&lookup], token);
+            let mut current = Runner::parse(&lookup, selected, &private)?;
+            if let Some(name) = name {
+                current.name.clone_from(name);
+            }
             if !labels.is_empty() {
                 current
                     .labels
                     .retain(|s| system_label(s) && !labels.contains(s));
                 current.labels.extend_from_slice(labels);
             }
-            let name = name.as_deref().unwrap_or(&current.name);
-            ("Updated runner", save(name, &current.labels)?)
+            if current.echoes(&private) {
+                return Err(CliError::InvalidInput(
+                    "runner settings must not contain private runner data".into(),
+                ));
+            }
+            (
+                "Updated runner",
+                save(&current.name, &current.labels, &private)?,
+            )
         }
         RunnerAction::Delete { confirm, .. } => {
             client.delete_without_redirects(&path, StatusCode::NO_CONTENT)?;
