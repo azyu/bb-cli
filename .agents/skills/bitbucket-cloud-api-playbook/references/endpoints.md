@@ -2,6 +2,8 @@
 
 - Workspaces: `GET /user/workspaces`
 - Repositories list: `GET /repositories/{workspace}`
+- List or create branches with `GET|POST /repositories/{workspace}/{repo_slug}/refs/branches`. Use `/refs/tags` for tags. POST takes `name` and `target.hash` plus an optional tag `message`. Require HTTP 201.
+- Append the entire short ref name as one encoded segment for `GET` or `DELETE`. Require HTTP 200 for reads and HTTP 204 for deletion. Never follow write redirects.
 - Search code with `POST /workspaces/{workspace}/codesearch`. Preserve `query` and its filter order across pages. Send `request_id` and `pagination.next_cursor` for the next page.
 - List or create workspace snippets with `GET|POST /snippets/{workspace}`
 - Get, update or delete a snippet with `GET|PUT|DELETE /snippets/{workspace}/{encoded_id}`

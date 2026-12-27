@@ -29,6 +29,9 @@ pub(super) fn apply_repository_target(
     target: RepositoryTarget,
 ) -> Result<(), clap::Error> {
     match request {
+        Request::Ref(request) => {
+            set_repository_target(&mut request.workspace, &mut request.repo, target)
+        }
         Request::Pr(request) => match request {
             PrRequest::Help
             | PrRequest::TaskHelp

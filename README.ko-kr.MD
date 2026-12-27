@@ -10,7 +10,7 @@
 
 ## 특징
 
-- 저장소, 워크스페이스 스니펫, PR, 파이프라인, 커밋 리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
+- 저장소, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
 - 로컬 Bitbucket 저장소의 `remote.origin.url`에서 워크스페이스와 저장소 자동 추론
 - 터미널에서 읽기 편한 텍스트·테이블 출력과 자동화·에이전트용 JSON 출력 지원
 - bash, zsh, fish, PowerShell 자동완성 스크립트 생성
@@ -106,6 +106,21 @@ bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
 
+#### 브랜치와 태그
+
+`bb branch`와 `bb tag`로 Bitbucket Cloud의 브랜치와 태그를 관리합니다. `-R <workspace>/<repo>`로 저장소를 지정하세요. 생략하면 로컬 Bitbucket 저장소의 `origin`을 사용합니다. 목록은 기본으로 첫 페이지만 표시합니다.
+
+```bash
+bb branch list -R acme/widgets --all
+bb branch get feature/one --output json
+bb branch create feature/one --target main
+bb tag list --sort name
+bb tag create v1.0 --target 1234abcd --message "Release 1.0"
+bb tag get v1.0
+```
+
+이름에 `/`, `#`, `%`가 있어도 Bitbucket에 표시된 그대로 입력하세요. 짧은 해시는 여러 커밋과 일치할 수 있습니다. 브랜치나 태그를 만들 때는 가급적 전체 커밋 해시를 쓰세요. `bb branch delete <NAME>`과 `bb tag delete <NAME>`은 확인 없이 삭제합니다. 브랜치와 태그에 같은 이름을 쓸 수 있습니다. 삭제 전에 저장소와 대상 종류를 확인하세요.
+
 #### 파이프라인 단계 조회와 재개
 
 `steps`로 단계 UUID를 확인하세요. 실패한 테스트 케이스의 UUID는 `test-cases --all`로 찾을 수 있습니다.
@@ -180,6 +195,7 @@ bb completion zsh
 |------|-----------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
+| `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
 | `bb pr` | `list`, `get`, `create`, `update`, `merge`, `merge-status`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
@@ -219,7 +235,7 @@ bb completion zsh
 
 `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
-`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 GET 요청에 `--all`, `pr list --limit`, `pipeline list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
@@ -290,6 +306,9 @@ bb auth status --profile work
 | 명령 | 필요 권한 |
 |------|-----------|
 | `bb repo list` | `read:repository` |
+| `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
+| `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
+| `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |
 | `bb search code` | `read:workspace:bitbucket`, `read:repository:bitbucket` |
 | `bb snippet list/get/file` | `read:snippet` |
 | `bb snippet create/update` | `read:snippet`, `write:snippet` |

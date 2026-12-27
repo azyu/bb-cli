@@ -19,7 +19,7 @@
 
 ## Supported Scope
 - Bitbucket Cloud only.
-- Supported top-level command groups are `auth`, `api`, `repo`, `search`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
+- Supported top-level command groups are `auth`, `api`, `repo`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
 - Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 - Local Git workflow helpers such as `bb pr checkout` remain out of scope.
 - Detailed subcommand contracts live only in `docs/command-contracts.md`.
@@ -58,7 +58,7 @@
 - Require exactly 2 nonempty path components, workspace and repository. Reject extra components even if URL normalization would remove them. Strip the optional `.git` suffix from the repository.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
-- Show the repository selector only for `pr`, `pipeline` and `commit`. Keep both flag positions valid.
+- Show the repository selector only for `branch`, `tag`, `pr`, `pipeline` and `commit`. Keep both flag positions valid.
 
 ## Output and Errors
 - Success data goes to stdout. Exit 0 covers successful commands, including accepted merges and help. Runtime errors exit 1. CLI parse errors exit 2 before dispatch.
@@ -113,6 +113,11 @@
 - Start a step with one bodyless POST. Only a direct HTTP 202 confirms acceptance. Return the pipeline and step UUIDs, HTTP status and optional `Location` without following redirects, polling or retrying. Bitbucket checks whether the step can start.
 - `bb pipeline run` submits one JSON POST after local validation. Branches and tags use `pipeline_ref_target` with an optional commit. A revision without a ref uses `pipeline_commit_target` with a custom selector. A PR uses `pipeline_pullrequest_target` with explicit source and destination branches and hashes. Preserve nonblank selector patterns verbatim.
 - Read custom pipeline variables only from a JSON file or stdin. Never put values in a URL or diagnostic. For variable-bearing requests, omit server error details and limit success output to the pipeline UUID, build number and state name. Only HTTP 201 with a pipeline UUID confirms creation.
+
+## Repository Branches and Tags
+- Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.
+- Require HTTP 200 on each read. Preserve API objects in JSON. Reject a conflicting ref type or name in the response. Partial reads can omit identity fields.
+- Creation sends the exact name and an explicit `target.hash`. Only tag creation accepts `message`. Require a direct HTTP 201 with the requested name. Delete exactly one named ref and require a direct HTTP 204. Never follow a write redirect or retry the write.
 
 ## Code Search
 - `bb search code` uses `--workspace` or infers the workspace from the local Bitbucket origin. Search all accessible repositories in that workspace unless filters narrow the search.

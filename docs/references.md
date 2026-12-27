@@ -55,6 +55,7 @@ Observed patterns to reuse:
 Core API groups for CLI MVP:
 - Workspaces: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/
 - Repositories: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/
+- [Repository branches and tags](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/)
 - [Workspace snippets](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-snippets/)
 - Pull Requests: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/
 - [Merge queues](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-merge-queues/)
@@ -68,6 +69,8 @@ Core API groups for CLI MVP:
 Recommended top-level commands:
 - `bb auth`
 - `bb repo`
+- `bb branch`
+- `bb tag`
 - `bb search`
 - `bb snippet`
 - `bb pr`
@@ -123,6 +126,10 @@ Operational UX:
 ## 5) Suggested MVP Endpoint Mapping
 - `GET /user/workspaces`
 - `GET /repositories/{workspace}`
+- [Branches and tags](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/) use separate collections at `/repositories/{workspace}/{repo_slug}/refs/branches` and `/repositories/{workspace}/{repo_slug}/refs/tags`.
+  - GET returns HTTP 200. Both lists accept `q` and `sort`. Append one encoded [Git ref name](https://git-scm.com/docs/git-check-ref-format) for a single GET or DELETE.
+  - POST sends `name` and `target.hash` as JSON. The [branch example](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/#api-repositories-workspace-repo-slug-refs-branches-post) uses a named revision. Prefer a full commit hash to avoid an ambiguous prefix. [Tag creation](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/#api-repositories-workspace-repo-slug-refs-tags-post) accepts an optional `message`. HTTP 201 returns the created ref.
+  - DELETE returns HTTP 204. Bitbucket refuses deletion of the main branch with HTTP 400. Preserve the actual status for duplicate names and permission failures.
 - [`POST /workspaces/{workspace}/codesearch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/#api-workspaces-workspace-codesearch-post) replaces the [retired code search endpoints](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3539). API tokens require `read:workspace:bitbucket` and `read:repository:bitbucket`.
   - The operation description defines the request and response. Send `query.search_term` with optional `query.filters`. The server defaults to 50 files per page. `config.max_results` accepts 1–100.
   - The live API returns HTTP 200 with no matches when code search cannot access the workspace. The undocumented `metadata.empty_result_cause.reason` is then `REQUESTED_WORKSPACES_NOT_ACCESSIBLE` (checked 2026-12-27).
@@ -214,6 +221,7 @@ General developer preset (recommended):
 The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) and [update comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) endpoints each list `read:pullrequest:bitbucket` for API tokens. Comment deletion and all five PR task operations list the same scope.
 
 Add only when needed:
+- Branch and tag reads require `read:repository:bitbucket`. Creation also requires `write:repository:bitbucket`. Deletion requires `write:repository:bitbucket`.
 - To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
 - To create or update snippets, include both `read:snippet:bitbucket` and `write:snippet:bitbucket`. The [API token permissions](https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/) list these separately.
 - PR create/update: `write:pullrequest:bitbucket`
@@ -239,6 +247,7 @@ Rust migration decisions:
   - `bb auth login|status|list|switch|logout`
   - `bb api`
   - `bb repo list`
+  - `bb branch list|get|create|delete` and `bb tag list|get|create|delete`
   - `bb search code`
   - `bb snippet list|get|file|create|update|delete`
   - `bb pr list|create|merge|merge-status|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-delete|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|mergeability|activity`

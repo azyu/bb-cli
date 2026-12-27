@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_width::UnicodeWidthStr;
 
+use crate::RefKind;
 use crate::error::CliError;
 use crate::version;
 
@@ -65,7 +66,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit operations (reports, statuses)\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO only with pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit operations (reports, statuses)\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO with branch, tag, pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
         version::display_version()
     )
 }
@@ -76,6 +77,16 @@ pub fn auth_usage() -> &'static str {
 
 pub fn repo_usage() -> &'static str {
     "Repository operations\n\nUsage:\n  bb repo <command>\n\nCommands:\n  list   List repositories in a workspace\n"
+}
+
+pub fn ref_usage(kind: RefKind) -> String {
+    let (name, message) = match kind {
+        RefKind::Branch => ("branch", ""),
+        RefKind::Tag => ("tag", " [--message <TEXT>]"),
+    };
+    format!(
+        "Repository {name} operations\n\nUsage:\n  bb {name} <command> [options]\n\nCommands:\n  list [--all]    List names and target commits\n  get <NAME>      Show one {name} (alias: view)\n  create <NAME> --target <REVISION>{message}\n  delete <NAME>   Delete one {name} without prompting\n"
+    )
 }
 
 pub fn search_usage() -> &'static str {
@@ -156,7 +167,30 @@ pub fn bash_completion_script() -> &'static str {
     esac
     return
   fi
-  local i choices
+  local i choices group="" action=""
+  for ((i=1; i<COMP_CWORD; i++)); do
+    case "${COMP_WORDS[i]}" in
+      -R|--repository|--profile|--workspace|--repo) ((i+=1)); continue;;
+      --*=*|-R?*) continue;;
+    esac
+    if [[ -z "$group" ]]; then group="${COMP_WORDS[i]}"; else action="${COMP_WORDS[i]}"; break; fi
+  done
+  if [[ "$group" == branch || "$group" == tag ]]; then
+    choices="--workspace --repo -R --repository --profile --help"
+    if [[ "$prev" == --output ]]; then
+      [[ "$action" == list ]] && choices="table json" || choices="text json"
+    else
+      case "$action" in
+        list)     choices+=" --all --q --sort --fields --output";;
+        get|view) choices+=" --fields --output";;
+        create)   choices+=" --target --output"; [[ "$group" == tag ]] && choices+=" --message";;
+        delete)   choices+=" --output";;
+        *)        choices+=" list get view create delete";;
+      esac
+    fi
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
+    return
+  fi
   for ((i=1; i<COMP_CWORD; i++)); do
     case "${COMP_WORDS[i]}:${COMP_WORDS[i+1]}:${prev}:${cur}" in
       pipeline:step:*:*)
@@ -237,7 +271,7 @@ pub fn bash_completion_script() -> &'static str {
     commit)     COMPREPLY=($(compgen -W "report status" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
-  local cmds="auth api repo search snippet pr pipeline commit completion version skill help"
+  local cmds="auth api repo branch tag search snippet pr pipeline commit completion version skill help"
   COMPREPLY=($(compgen -W "${cmds}" -- "${cur}"))
 }
 complete -F _bb_complete bb"#
@@ -247,6 +281,30 @@ pub fn zsh_completion_script() -> &'static str {
     r#"#compdef bb
 _bb() {
   local -a commands subcmds
+  local group="" action="" i
+  for ((i=2; i<CURRENT; i++)); do
+    case "$words[i]" in
+      -R|--repository|--profile|--workspace|--repo) ((i+=1)); continue;;
+      --*=*|-R?*) continue;;
+    esac
+    if [[ -z "$group" ]]; then group="$words[i]"; else action="$words[i]"; break; fi
+  done
+  if [[ $group == branch || $group == tag ]]; then
+    subcmds=(--workspace --repo -R --repository --profile --help)
+    if [[ $words[CURRENT-1] == --output ]]; then
+      if [[ $action == list ]]; then subcmds=(table json); else subcmds=(text json); fi
+    else
+      case "$action" in
+        list)     subcmds+=(--all --q --sort --fields --output);;
+        get|view) subcmds+=(--fields --output);;
+        create)   subcmds+=(--target --output); [[ $group == tag ]] && subcmds+=(--message);;
+        delete)   subcmds+=(--output);;
+        *)        subcmds+=(list get view create delete);;
+      esac
+    fi
+    compadd -- $subcmds
+    return
+  fi
   local pipeline=${words[(i)pipeline]}
   if (( CURRENT > pipeline+1 )) && [[ $words[pipeline+1] == step ]]; then
     if (( CURRENT == pipeline+2 )); then
@@ -316,7 +374,7 @@ _bb() {
     list:*:--*) compadd -- --state; return;;
     merge:*:--*) compadd -- --strategy; return;;
   esac
-  commands=(auth api repo search snippet pr pipeline commit completion version skill help)
+  commands=(auth api repo branch tag search snippet pr pipeline commit completion version skill help)
   if [[ $words[2] == pipeline && $words[3] == list && CURRENT -gt 3 ]]; then
     shift 2 words
     (( CURRENT -= 2 ))
@@ -365,9 +423,35 @@ compdef _bb bb"#
 }
 
 pub fn fish_completion_script() -> &'static str {
-    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo search snippet pr pipeline commit completion version skill help"
+    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo branch tag search snippet pr pipeline commit completion version skill help"
 complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list switch logout"
 complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
+# A ref named "tag" or "create" must not select a different command's flags.
+function __bb_ref_at
+    set -l wanted $argv
+    set -l words (commandline -opc)
+    set -l flags R/repository= profile= workspace= repo=
+    argparse -s $flags -- $words[2..] 2>/dev/null; or return 1
+    contains -- "$argv[1]" branch tag; or return 1
+    set -q wanted[1]; or return 0
+    set -l kind $argv[1]
+    argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
+    if not set -q argv[1]
+        contains -- group $wanted
+    else
+        contains -- $argv[1] $wanted; or contains -- "$kind:$argv[1]" $wanted
+    end
+end
+complete -c bb -f -n '__bb_ref_at group' -a "list get view create delete"
+complete -c bb -n '__bb_ref_at' -x -s R -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__bb_ref_at' -l help
+complete -c bb -f -n '__bb_ref_at list' -l all
+complete -c bb -n '__bb_ref_at list' -x -l q -l sort
+complete -c bb -n '__bb_ref_at list get view' -x -l fields
+complete -c bb -n '__bb_ref_at create' -x -l target
+complete -c bb -n '__bb_ref_at tag:create' -x -l message
+complete -c bb -n '__bb_ref_at list' -x -l output -a "table json"
+complete -c bb -n '__bb_ref_at get view create delete' -x -l output -a "text json"
 complete -c bb -f -n '__fish_seen_subcommand_from search; and not __fish_seen_subcommand_from code' -a "code"
 complete -c bb -n '__fish_seen_subcommand_from search; and __fish_seen_subcommand_from code' -x -l workspace -l filters -s L -l limit -l profile
 complete -c bb -n '__fish_seen_subcommand_from search; and __fish_seen_subcommand_from code' -x -l output -a "table json"
@@ -445,7 +529,27 @@ pub fn powershell_completion_script() -> &'static str {
   $prIndex = [array]::IndexOf($tokens, 'pr')
   $prCommand = if ($prIndex -gt 0) { $tokens[$prIndex + 1] }
   $previous = if ($wordToComplete) { $commandAst.CommandElements[-2] } else { $commandAst.CommandElements[-1] }
-  if ($tokens.Count -ge 3 -and $tokens[1] -eq 'search' -and $tokens[2] -eq 'code') {
+  $group = $null
+  $action = $null
+  for ($i = 1; $i -lt $tokens.Count; $i++) {
+    if ($tokens[$i] -in '-R','--repository','--profile','--workspace','--repo') { $i++; continue }
+    if ($tokens[$i] -match '^--.+=' -or $tokens[$i] -like '-R?*') { continue }
+    if (!$group) { $group = $tokens[$i] } else { $action = $tokens[$i]; break }
+  }
+  if ($group -in 'branch','tag') {
+    $choices = '--workspace --repo -R --repository --profile --help' -split ' '
+    if ($previous.Extent.Text -eq '--output') {
+      $choices = if ($action -eq 'list') { 'table','json' } else { 'text','json' }
+    } else {
+      $choices += switch ($action) {
+        'list' { '--all','--q','--sort','--fields','--output' }
+        { $_ -in 'get','view' } { '--fields','--output' }
+        'create' { '--target','--output'; if ($group -eq 'tag') { '--message' } }
+        'delete' { '--output' }
+        default { 'list','get','view','create','delete' }
+      }
+    }
+  } elseif ($tokens.Count -ge 3 -and $tokens[1] -eq 'search' -and $tokens[2] -eq 'code') {
     $choices = switch ($previous.Extent.Text) {
       '--output' { 'table','json' }
       default    { '--workspace --filters --all -L --limit --output --profile --help' -split ' ' }
@@ -532,7 +636,7 @@ pub fn powershell_completion_script() -> &'static str {
   } elseif ($tokens.Count -ge 2 -and $subcmds.ContainsKey($tokens[1])) {
     $choices = $subcmds[$tokens[1]]
   } else {
-    $choices = @('auth','api','repo','search','snippet','pr','pipeline','commit','completion','version','skill','help')
+    $choices = @('auth','api','repo','branch','tag','search','snippet','pr','pipeline','commit','completion','version','skill','help')
   }
   $choices |
     Where-Object { $_ -like "$wordToComplete*" } |
@@ -577,6 +681,19 @@ pub fn render_repo_table(values: &[Value]) -> String {
         })
         .collect::<Vec<_>>();
     format!("{}\n", render_table(&["SLUG", "FULL_NAME"], &rows))
+}
+
+pub fn ref_table(values: &[Value]) -> String {
+    let rows = values
+        .iter()
+        .map(|value| {
+            vec![
+                value["name"].as_str().unwrap_or("-").to_string(),
+                value["target"]["hash"].as_str().unwrap_or("-").to_string(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    format!("{}\n", render_table(&["NAME", "TARGET"], &rows))
 }
 
 pub fn search_code_table(files: &[Value]) -> String {
