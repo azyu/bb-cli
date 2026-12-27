@@ -86,6 +86,7 @@ bb pr comment 123 --content "답글 내용" --parent 456
 bb pr comment-update 123 --comment-id 456 --content "수정된 댓글"
 bb pr comment-resolve 123 --comment-id 456
 bb pr create --title "My PR" --source feature --destination main
+bb pr create -R acme/widgets --source-repo dev/widgets --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
 bb pipeline list
 bb pipeline list --status FAILED --trigger-type MANUAL --limit 5
@@ -159,6 +160,7 @@ bb completion zsh
 
 > [!NOTE]
 > - `bb pr list`는 기본적으로 열린 PR만 표시합니다. 여러 상태를 함께 조회하려면 `bb pr list --state MERGED --state SUPERSEDED`처럼 `--state`를 반복하세요. 모든 페이지를 조회하려면 `--all`을 추가하세요.
+> - 포크에서 PR을 만들 때는 `-R`로 대상 저장소를 지정하세요. 포크는 `--source-repo`로 지정합니다. 초안으로 만들려면 `--draft`를 추가하세요. 리뷰어마다 `--reviewer <UUID>`를 한 번씩 쓰세요. 이 옵션을 생략하면 기본 리뷰어를 유지합니다.
 > - `bb pr merge --help`에서 `--strategy`에 쓸 수 있는 값을 확인하세요. 이 옵션을 생략하면 Bitbucket의 기본 병합 전략을 사용합니다.
 > - `bb pr`에서 기존 PR ID는 위치 인자(`<id>`)나 `--id`로 넘길 수 있습니다. `bb pr comments 123`과 `bb pr comments --id 123`은 같게 동작합니다. `bb pipeline run`에서는 `--pr`을 쓰세요.
 > - `bb pr comments`, `comment-update`, `comment-resolve`, `comment-reopen`에서 특정 댓글을 고를 때는 `--comment-id`를 쓰세요. `--id`는 항상 PR ID입니다.

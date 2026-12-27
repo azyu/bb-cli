@@ -220,22 +220,14 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Unsupported output -> non-zero exit
 
 ### `bb pr create`
-- Purpose: Create a pull request for a repository.
-- Required flags:
-  - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
-  - `--title`
-  - `--source`
-  - `--destination`
-- Optional flags:
-  - `--description` (alias: `--body`)
-  - `--close-branch` (delete source branch after merge)
-  - `--output` (`text` default, `json`)
-- Output:
-  - `text`: created PR summary and URL when provided by API
-  - `json`: created pull request object
-- Failure behavior:
-  - Missing required flags -> non-zero exit
-  - Unsupported output -> non-zero exit
+
+- Supply `--title`, `--source <branch>` and `--destination <branch>`. Both branch names are required, including for forks.
+- Select the destination repository with `-R <workspace>/<repo>` or `--workspace` and `--repo`. Missing values come from the local Bitbucket origin.
+- For a fork, pass `--source-repo <workspace>/<repo>` to identify the repository that contains the source branch. Otherwise both branches belong to the destination repository. Use ASCII letters, digits, `-` or `_` in the workspace ID. The repository slug also allows `.` and has a 62-character limit. Neither `.` nor `..` is a valid slug.
+- Add `--draft` to create a draft. Repeat `--reviewer <UUID>` once per Bitbucket user. Use hyphenated UUIDs with or without braces. Omit `--reviewer` to keep Bitbucket's default reviewers. You can combine all three options.
+- `--description` (alias `--body`) sets the PR description. `--close-branch` requests deletion of the source branch after merge.
+- `--output text` (default) prints the created PR summary and URL when available. `--output json` prints the API response as received. Bitbucket can omit the reviewer list from this response.
+- A missing or blank required value, malformed source repository, invalid reviewer UUID or unsupported output exits 1 before any request. Repeating `--source-repo` or combining `-R` with `--workspace` or `--repo` exits 2. Server rejection exits 1 with an API error.
 
 ### `bb pr merge`
 - Purpose: Merge a pull request.

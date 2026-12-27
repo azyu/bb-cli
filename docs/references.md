@@ -128,7 +128,9 @@ Operational UX:
 - `DELETE /snippets/{workspace}/{encoded_id}`
 - [`GET /repositories/{workspace}/{repo_slug}/pullrequests`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-get)
   - Bitbucket returns open PRs by default. Repeat `state` to match any of `OPEN`, `MERGED`, `DECLINED` and `SUPERSEDED`, for example `?state=MERGED&state=SUPERSEDED`.
-- `POST /repositories/{workspace}/{repo_slug}/pullrequests`
+- [`POST /repositories/{workspace}/{repo_slug}/pullrequests`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-post)
+  - The URL selects the destination repository. A fork supplies `source.repository.full_name` (`workspace/repo_slug`) alongside `source.branch.name`. Use the [repository slug](https://support.atlassian.com/bitbucket-cloud/kb/what-is-a-repository-slug/) from the URL. The CLI requires `destination.branch.name` even though the API can infer the main branch.
+  - A draft sets `draft` to `true`. Each `reviewers` entry identifies a user by `uuid`, for example `{"uuid":"{504c3b62-8120-4f0c-a7bc-87800b9d6f70}"}`. HTTP 201 returns the created PR. The schema documents the reviewer list only on the PR's `self` URL.
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
 - `PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
 - [`POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/merge`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-merge-post)

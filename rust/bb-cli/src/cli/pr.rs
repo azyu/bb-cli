@@ -11,7 +11,11 @@ use clap::{Args, Subcommand};
 pub(super) enum PrCommands {
     /// List pull requests
     List(PrListArgs),
-    /// Create a pull request
+    /// Create a pull request or draft from a branch or fork
+    #[command(
+        override_usage = "bb pr create --title <TITLE> --source <BRANCH> --destination <BRANCH> [OPTIONS]",
+        after_help = "Use -R for the destination repository. Omit --reviewer to keep the default reviewers.\n\n  bb pr create -R acme/widgets --title \"Add widgets\" --source-repo dev/widgets --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70"
+    )]
     Create(PrCreateArgs),
     /// Merge a pull request
     #[command(
@@ -106,20 +110,37 @@ pub(super) struct PrListArgs {
 
 #[derive(Debug, Args)]
 pub(super) struct PrCreateArgs {
+    /// Destination workspace
     #[arg(long)]
     pub(super) workspace: Option<String>,
+    /// Destination repository slug
     #[arg(long)]
     pub(super) repo: Option<String>,
+    /// Pull request title
     #[arg(long)]
     pub(super) title: Option<String>,
-    #[arg(long)]
+    /// Source branch
+    #[arg(long, value_name = "BRANCH")]
     pub(super) source: Option<String>,
-    #[arg(long)]
+    /// Source repository for a fork. Defaults to the destination repository
+    #[arg(long, value_name = "WORKSPACE/REPO")]
+    pub(super) source_repo: Option<String>,
+    /// Destination branch
+    #[arg(long, value_name = "BRANCH")]
     pub(super) destination: Option<String>,
+    /// Create a draft pull request
+    #[arg(long)]
+    pub(super) draft: bool,
+    /// Bitbucket user UUID with or without braces. Repeat --reviewer for each user
+    #[arg(long = "reviewer", value_name = "UUID")]
+    pub(super) reviewers: Vec<String>,
+    /// Pull request description
     #[arg(long, visible_alias = "body")]
     pub(super) description: Option<String>,
+    /// Delete the source branch after merge
     #[arg(long)]
     pub(super) close_branch: bool,
+    /// Output format (text or json)
     #[arg(long, default_value = "text")]
     pub(super) output: String,
 }
@@ -507,7 +528,10 @@ pub(super) fn map_request(command: Option<PrCommands>, profile: Option<String>) 
             repo: args.repo,
             title: args.title,
             source: args.source,
+            source_repo: args.source_repo,
             destination: args.destination,
+            draft: args.draft,
+            reviewers: args.reviewers,
             description: args.description,
             close_branch: args.close_branch,
             profile,
