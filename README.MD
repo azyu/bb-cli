@@ -134,6 +134,17 @@ bb pipeline run --branch main --custom build --variables variables.json
 
 Use a JSON array such as `[{"key":"REGION","value":"west"}]` for custom pipeline variables. Use `--variables -` to read from stdin. Set `"secured":true` for secrets. With variables, the CLI limits output to the pipeline UUID, build number and state.
 
+#### Search workspace code
+
+`bb search code` searches the repositories you can read in a workspace. Omit `--workspace` inside a Bitbucket clone to use the workspace from its Git origin. The search can return files from other repositories in that workspace.
+
+```bash
+bb search code "http client" --workspace acme --limit 10
+bb search code logr --workspace acme --filters '{"attribute":"language","eq":"go"}' --all --output json
+```
+
+The default is the first page (up to 50 files). Use `--limit N` for at most N files across pages or `--all` for every page. See `bb search code --help` for supported filters.
+
 #### Workspace snippets
 
 `list` shows the first page by default. Add `--all` to fetch every page. Use `get` (alias `view`) to find file names, then `file` to save the original bytes, even for JSON and binary files.
@@ -169,6 +180,7 @@ bb completion zsh
 |-------|-------------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
+| `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
 | `bb pr` | `list`, `get`, `create`, `update`, `merge`, `merge-status`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
 | `bb pr task` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
@@ -209,7 +221,7 @@ Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entr
 
 `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
-For `--all`, `pr list --limit`, `pipeline list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Pagination requires a `values` array on each page. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
+For GET requests with `--all`, `pr list --limit`, `pipeline list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json
@@ -278,6 +290,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | Command | Required scopes |
 |---------|-----------------|
 | `bb repo list` | `read:repository` |
+| `bb search code` | `read:workspace:bitbucket`, `read:repository:bitbucket` |
 | `bb snippet list/get/file` | `read:snippet` |
 | `bb snippet create/update` | `read:snippet`, `write:snippet` |
 | `bb snippet delete` | `delete:snippet` |

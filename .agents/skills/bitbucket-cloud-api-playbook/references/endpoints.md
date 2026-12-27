@@ -2,6 +2,7 @@
 
 - Workspaces: `GET /user/workspaces`
 - Repositories list: `GET /repositories/{workspace}`
+- Search code with `POST /workspaces/{workspace}/codesearch`. Preserve `query` and its filter order across pages. Send `request_id` and `pagination.next_cursor` for the next page.
 - List or create workspace snippets with `GET|POST /snippets/{workspace}`
 - Get, update or delete a snippet with `GET|PUT|DELETE /snippets/{workspace}/{encoded_id}`
 - Read a snippet file with `GET /snippets/{workspace}/{encoded_id}/files/{path}`

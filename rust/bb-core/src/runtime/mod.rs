@@ -5,7 +5,7 @@ use crate::render::{self, ErrorEnvelope, ErrorPayload};
 use crate::version;
 use crate::{
     AuthRequest, CommitRequest, CompletionShell, PipelineRequest, PrRequest, RepoRequest, Request,
-    SnippetAction,
+    SearchRequest, SnippetAction,
 };
 
 mod api;
@@ -14,6 +14,7 @@ mod commit;
 mod pipeline;
 mod pr;
 mod repo;
+mod search;
 mod snippet;
 mod support;
 
@@ -83,6 +84,7 @@ fn dispatch<R: BufRead, O: Write, E: Write>(
         Request::Auth(auth) => auth::handle_auth(auth, stdin, stdout)?,
         Request::Api(api) => api::handle_api(api, stdin, stdout)?,
         Request::Repo(repo) => repo::handle_repo(repo, stdout)?,
+        Request::Search(search) => search::handle_search(search, stdout)?,
         Request::Snippet(snippet) => snippet::handle_snippet(snippet, stdout)?,
         Request::Pr(pr) => pr::handle_pr(pr, stdout, stderr, stdout_is_tty, stderr_is_tty)?,
         Request::Pipeline(pipeline) => pipeline::handle_pipeline(pipeline, stdin, stdout)?,
@@ -117,6 +119,7 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Api(_) => true,
         Request::Auth(AuthRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Repo(RepoRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Search(SearchRequest::Code(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Snippet(req) => match &req.action {
             SnippetAction::List { output, .. }
             | SnippetAction::Get { output, .. }

@@ -134,6 +134,17 @@ bb pipeline run --branch main --custom build --variables variables.json
 
 사용자 지정 파이프라인의 변수는 `[{"key":"REGION","value":"west"}]` 같은 JSON 배열로 넘기세요. stdin에서 읽으려면 `--variables -`를 쓰세요. 비밀 값에는 `"secured":true`를 지정하세요. 변수를 넘기면 CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다.
 
+#### 워크스페이스 코드 검색
+
+`bb search code`는 워크스페이스에서 읽기 권한이 있는 저장소를 검색합니다. Bitbucket 저장소에서 `--workspace`를 생략하면 Git 원격 저장소 `origin`의 워크스페이스를 사용합니다. 같은 워크스페이스의 다른 저장소도 검색 대상에 포함됩니다.
+
+```bash
+bb search code "http client" --workspace acme --limit 10
+bb search code logr --workspace acme --filters '{"attribute":"language","eq":"go"}' --all --output json
+```
+
+기본으로 첫 페이지의 파일을 최대 50개까지 표시합니다. 여러 페이지에서 최대 N개를 찾으려면 `--limit N`을 쓰세요. 모든 페이지를 조회하려면 `--all`을 쓰세요. 지원하는 필터는 `bb search code --help`에서 확인하세요.
+
 #### 워크스페이스 스니펫
 
 `list`는 기본으로 첫 페이지만 보여 줍니다. 모든 페이지를 가져오려면 `--all`을 추가하세요. `get`(별칭 `view`)으로 파일 이름을 확인한 뒤 `file`로 저장하세요. JSON과 바이너리 파일도 원본 바이트 그대로 저장됩니다.
@@ -169,6 +180,7 @@ bb completion zsh
 |------|-----------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
+| `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
 | `bb pr` | `list`, `get`, `create`, `update`, `merge`, `merge-status`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
 | `bb pr task` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
@@ -209,7 +221,7 @@ bb completion zsh
 
 `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
-`--all`, `pr list --limit`, `pipeline list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. 각 페이지에는 `values` 배열이 필요합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
+GET 요청에 `--all`, `pr list --limit`, `pipeline list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json
@@ -278,6 +290,7 @@ bb auth status --profile work
 | 명령 | 필요 권한 |
 |------|-----------|
 | `bb repo list` | `read:repository` |
+| `bb search code` | `read:workspace:bitbucket`, `read:repository:bitbucket` |
 | `bb snippet list/get/file` | `read:snippet` |
 | `bb snippet create/update` | `read:snippet`, `write:snippet` |
 | `bb snippet delete` | `delete:snippet` |

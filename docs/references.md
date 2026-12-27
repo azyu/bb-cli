@@ -68,6 +68,7 @@ Core API groups for CLI MVP:
 Recommended top-level commands:
 - `bb auth`
 - `bb repo`
+- `bb search`
 - `bb snippet`
 - `bb pr`
 - `bb pipeline`
@@ -122,6 +123,10 @@ Operational UX:
 ## 5) Suggested MVP Endpoint Mapping
 - `GET /user/workspaces`
 - `GET /repositories/{workspace}`
+- [`POST /workspaces/{workspace}/codesearch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/#api-workspaces-workspace-codesearch-post) replaces the [retired code search endpoints](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3539). API tokens require `read:workspace:bitbucket` and `read:repository:bitbucket`.
+  - The operation description defines the request and response. Send `query.search_term` with optional `query.filters`. The server defaults to 50 files per page. `config.max_results` accepts 1–100.
+  - The live API returns HTTP 200 with no matches when code search cannot access the workspace. The undocumented `metadata.empty_result_cause.reason` is then `REQUESTED_WORKSPACES_NOT_ACCESSIBLE` (checked 2026-12-27).
+  - Read `matched_files`. Repeat the POST while `pagination.has_more` is true and more files are needed. Preserve the query, including filter array order. Send the last `id` as `request_id` and reuse `pagination.next_cursor`. `metadata.total_count` is approximate.
 - `GET /snippets/{workspace}`
 - `GET /snippets/{workspace}/{encoded_id}`
 - `GET /snippets/{workspace}/{encoded_id}/files/{path}`
@@ -234,6 +239,7 @@ Rust migration decisions:
   - `bb auth login|status|list|switch|logout`
   - `bb api`
   - `bb repo list`
+  - `bb search code`
   - `bb snippet list|get|file|create|update|delete`
   - `bb pr list|create|merge|merge-status|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-delete|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|mergeability|activity`
   - `bb pr task list|get|create|update|delete`

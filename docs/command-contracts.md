@@ -19,7 +19,7 @@ This document is the contract baseline for `bb` command behavior.
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
 - Existing-PR commands under `bb pr` accept the pull request ID as positional `<id>` or `--id`; passing both in one invocation is an error
 - Selected read commands support `--json-fields <comma-separated-fields>` as a client-side JSON projection helper; it only works with `--output json`
-- For `--all`, `pr list --limit`, `pipeline list --limit`, or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
+- For GET requests with `--all`, `pr list --limit`, `pipeline list --limit`, or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
 - Absolute endpoints, pagination links and redirects must use the configured API scheme, host and effective port. The CLI only follows redirects that result in a read.
 - Output policy:
   - Human output for operator use (`table` or concise text)
@@ -136,6 +136,22 @@ This document is the contract baseline for `bb` command behavior.
 - Failure behavior:
   - Missing workspace -> non-zero exit
   - Unsupported output -> non-zero exit
+
+## `bb search`
+
+### `bb search code <TERM>`
+
+- Search accessible repositories in the workspace. Pass `--workspace <ID>` or use the workspace from the local Bitbucket origin. The command rejects `-R` and `--repo`. A repository filter can narrow the search.
+- Supply a nonblank search term of at most 1024 characters. Quote terms with spaces. The CLI preserves whitespace. For a term that starts with a hyphen, use the option terminator, as in `bb search code --workspace acme -- --verbose`.
+- `--filters <JSON>` accepts one [Bitbucket code search filter](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/#api-workspaces-workspace-codesearch-post). Use a string `attribute` and one nonblank string value for `eq` or `wildcard`. For example, `--filters '{"attribute":"path","wildcard":"src/*.rs"}'` matches paths under `src/`.
+  - `eq` accepts `repository`, `path`, `language`, `extension` (without a leading dot) and `project`. `wildcard` accepts only `repository` and `path`.
+  - Use nonempty `and` or `or` arrays and single-filter `not` objects up to 3 levels deep. The CLI keeps the order of each array.
+  - Bitbucket searches the default branch and includes forks. Use `{"attribute":"branches","eq":"true"}` for all indexed branches. Use `forks` with `eq` set to `"true"` for forks only or `"false"` to exclude forks. Each of these filters must stand alone.
+- The default is the first page (up to 50 files). Pass `--all` to follow every cursor or `-L, --limit <N>` for at most N files across pages. The CLI stops as soon as it reaches the limit.
+- `--output table` (default) shows `PATH`, `LINES`, `REF` and `URL`. Each chunk contributes its matched line numbers or its inclusive line range when the markers are empty. `REF` shows the branch or tag when available, then falls back to the commit hash. An empty result prints `No matching files.`
+- `--output json` returns the original file objects in order, including `matched_chunks`. An empty search result is `[]`. A file can have `language: null` or no branch information.
+- The command exits 1 when Bitbucket reports that code search cannot access the workspace. Repository commands can still work in that workspace.
+- Blank or overlong terms, invalid filters, missing or unsafe workspace IDs and unsupported output formats exit 1 before HTTP. A missing term, a nonpositive limit or `--all` with `--limit` exits 2. HTTP failures and malformed pages exit 1 without partial results. If another page is needed, a missing request ID or a missing or repeated cursor also exits 1.
 
 ## `bb snippet`
 

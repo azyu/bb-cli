@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Use the local bb CLI for Bitbucket Cloud repositories, snippets, pull requests, pipelines, commit reports/statuses and raw REST endpoints."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, code search, snippets, pull requests, pipelines, commit reports/statuses and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -36,7 +36,7 @@ bb version
 - `bb api` request bodies are JSON-only (`--input <file>` or `--input -`). Responses follow the server's content type: JSON responses print as pretty-printed JSON, anything else (pipeline step logs, diffs, binaries) prints the raw body verbatim — redirect large or binary output to a file. Pagination still requires JSON pages. Prefer the wrapped commands (`bb pipeline log`, `bb pr diff`) when you need their selector flags.
 - `bb api` has no `--output` flag. Passing one is a clap argument error on stderr; if you redirect stderr away you will see an empty result and misread it as empty data. Do not suppress stderr when probing flags.
 - Use `bb api --paginate` only with GET and no input. Keep absolute endpoints on the configured API origin.
-- With `--all`, `--limit`, or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
+- For GET requests with `--all`, `--limit` or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
 - On HTTP 429, wait for the indicated delay if present. Check whether a write took effect before retrying.
 - `bb pipeline get`, `steps`, `step` subcommands, `log` and `stop` (alias `cancel`) take one pipeline selector. Pass a build number or `{pipeline-uuid}` positionally, or use `--build <number>` or `--uuid <UUID>`. Braces are optional for UUID flags.
 - `bb pipeline list` returns the first API page (typically 10 pipelines), newest first (`sort=-created_on`). Override the order with `--sort`. Use `--limit N` for up to N matches or `--all` for every page.
@@ -69,6 +69,13 @@ bb version
 ### repo
 
 - `list` - List repositories in a workspace.
+
+### search
+
+- `code <TERM>` searches accessible repositories across a workspace. Pass `--workspace` or use the workspace from the local Bitbucket origin. The current repository does not limit the search.
+- Quote the search term and the optional `--filters` JSON object. Use `eq` for `repository`, `path`, `language`, `extension` or `project`. Only `repository` and `path` accept `wildcard`. Nest `and`, `or` and `not` up to 3 levels. Use `branches` (`"true"`) or `forks` (`"true"` or `"false"`) as the only filter with `eq`.
+- The default is the first page (up to 50 files). Use `--limit N` for at most N files or `--all` for every page. The command handles POST cursors. `bb api --paginate` only supports GET.
+- `--output json` returns an array of matched files with their original chunks. Empty `matched_line_numbers` can still indicate a match. Check `line_range` for context. API tokens need `read:repository:bitbucket` and `read:workspace:bitbucket`.
 
 ### snippet
 
@@ -151,6 +158,7 @@ bb pipeline --help
 
 # Exact flags and positional arguments
 bb api --help
+bb search code --help
 bb snippet create --help
 bb snippet update --help
 bb snippet delete --help
@@ -179,6 +187,7 @@ printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --with-token --username you@exa
 
 # Read operations
 bb repo list --workspace acme --output json
+bb search code logr --workspace acme --filters '{"attribute":"language","eq":"go"}' --limit 10 --output json
 bb snippet list --workspace acme --role owner --output json
 bb snippet get B4 --workspace acme --output json --json-fields id,files
 bb snippet file B4 src/data.json --workspace acme > data.json

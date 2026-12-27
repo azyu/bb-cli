@@ -65,7 +65,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit operations (reports, statuses)\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO only with pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit operations (reports, statuses)\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO only with pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
         version::display_version()
     )
 }
@@ -76,6 +76,10 @@ pub fn auth_usage() -> &'static str {
 
 pub fn repo_usage() -> &'static str {
     "Repository operations\n\nUsage:\n  bb repo <command>\n\nCommands:\n  list   List repositories in a workspace\n"
+}
+
+pub fn search_usage() -> &'static str {
+    "Search a Bitbucket workspace\n\nUsage:\n  bb search <command>\n\nCommands:\n  code <TERM>   Find matching files across repositories\n"
 }
 
 pub fn snippet_usage() -> &'static str {
@@ -169,6 +173,8 @@ pub fn bash_completion_script() -> &'static str {
           esac
         fi
         ;;
+      search:code:--output:*) choices="table json";;
+      search:code:*:-*) choices="--workspace --filters --all -L --limit --output --profile --help";;
       pr:merge-status:--output:*) choices="text json";;
       pr:merge-status:*:--*) choices="--task-id --id --output --workspace --repo --repository --profile --help";;
       pr:merge-queue:*:*)
@@ -224,13 +230,14 @@ pub fn bash_completion_script() -> &'static str {
   case "${prev}" in
     auth)       COMPREPLY=($(compgen -W "login status list switch logout" -- "${cur}")); return;;
     repo)       COMPREPLY=($(compgen -W "list" -- "${cur}")); return;;
+    search)     COMPREPLY=($(compgen -W "code" -- "$cur")); return;;
     snippet)    COMPREPLY=($(compgen -W "list get view file create update edit delete" -- "${cur}")); return;;
     pr)         COMPREPLY=($(compgen -W "list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity" -- "${cur}")); return;;
     pipeline)   COMPREPLY=($(compgen -W "list get steps step log run stop cancel" -- "${cur}")); return;;
     commit)     COMPREPLY=($(compgen -W "report status" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
-  local cmds="auth api repo snippet pr pipeline commit completion version skill help"
+  local cmds="auth api repo search snippet pr pipeline commit completion version skill help"
   COMPREPLY=($(compgen -W "${cmds}" -- "${cur}"))
 }
 complete -F _bb_complete bb"#
@@ -254,6 +261,15 @@ _bb() {
       esac
     fi
     compadd -- $subcmds
+    return
+  fi
+  local search=${words[(i)search]}
+  if (( CURRENT > search+1 )) && [[ $words[search+1] == code ]]; then
+    if [[ $words[CURRENT-1] == --output ]]; then
+      compadd -- table json
+    else
+      compadd -- --workspace --filters --all -L --limit --output --profile --help
+    fi
     return
   fi
   local pr=${words[(i)pr]}
@@ -300,7 +316,7 @@ _bb() {
     list:*:--*) compadd -- --state; return;;
     merge:*:--*) compadd -- --strategy; return;;
   esac
-  commands=(auth api repo snippet pr pipeline commit completion version skill help)
+  commands=(auth api repo search snippet pr pipeline commit completion version skill help)
   if [[ $words[2] == pipeline && $words[3] == list && CURRENT -gt 3 ]]; then
     shift 2 words
     (( CURRENT -= 2 ))
@@ -330,6 +346,7 @@ _bb() {
   case $words[1] in
     auth)       subcmds=(login status list switch logout);;
     repo)       subcmds=(list);;
+    search)     subcmds=(code);;
     snippet)    subcmds=(list get view file create update edit delete);;
     pr)         subcmds=(list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity);;
     pipeline)   subcmds=(list get steps step log run stop cancel);;
@@ -348,9 +365,13 @@ compdef _bb bb"#
 }
 
 pub fn fish_completion_script() -> &'static str {
-    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo snippet pr pipeline commit completion version skill help"
+    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo search snippet pr pipeline commit completion version skill help"
 complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list switch logout"
 complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
+complete -c bb -f -n '__fish_seen_subcommand_from search; and not __fish_seen_subcommand_from code' -a "code"
+complete -c bb -n '__fish_seen_subcommand_from search; and __fish_seen_subcommand_from code' -x -l workspace -l filters -s L -l limit -l profile
+complete -c bb -n '__fish_seen_subcommand_from search; and __fish_seen_subcommand_from code' -x -l output -a "table json"
+complete -c bb -f -n '__fish_seen_subcommand_from search; and __fish_seen_subcommand_from code' -l all -l help
 complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view file create update edit delete"
 complete -c bb -f -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from task comment comment-delete merge-status merge-queue' -a "list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity"
 complete -c bb -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from task; and __fish_seen_subcommand_from create' -x -l title -l source -l source-repo -l destination -l reviewer -l description -l body -l output -l workspace -l repo -l repository -l profile
@@ -409,6 +430,7 @@ pub fn powershell_completion_script() -> &'static str {
   $subcmds = @{
     'auth'       = @('login','status','list','switch','logout')
     'repo'       = @('list')
+    'search'     = @('code')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','merge-status','merge-queue','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
     'pipeline'   = @('list','get','steps','step','log','run','stop','cancel')
@@ -423,7 +445,12 @@ pub fn powershell_completion_script() -> &'static str {
   $prIndex = [array]::IndexOf($tokens, 'pr')
   $prCommand = if ($prIndex -gt 0) { $tokens[$prIndex + 1] }
   $previous = if ($wordToComplete) { $commandAst.CommandElements[-2] } else { $commandAst.CommandElements[-1] }
-  if ($tokens.Count -ge 3 -and $tokens[1] -eq 'pipeline' -and $tokens[2] -eq 'list') {
+  if ($tokens.Count -ge 3 -and $tokens[1] -eq 'search' -and $tokens[2] -eq 'code') {
+    $choices = switch ($previous.Extent.Text) {
+      '--output' { 'table','json' }
+      default    { '--workspace --filters --all -L --limit --output --profile --help' -split ' ' }
+    }
+  } elseif ($tokens.Count -ge 3 -and $tokens[1] -eq 'pipeline' -and $tokens[2] -eq 'list') {
     $choices = switch ($previous.Extent.Text) {
       '--status'       { 'PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN' -split ' ' }
       '--trigger-type' { 'PUSH MANUAL SCHEDULED PARENT_STEP' -split ' ' }
@@ -505,7 +532,7 @@ pub fn powershell_completion_script() -> &'static str {
   } elseif ($tokens.Count -ge 2 -and $subcmds.ContainsKey($tokens[1])) {
     $choices = $subcmds[$tokens[1]]
   } else {
-    $choices = @('auth','api','repo','snippet','pr','pipeline','commit','completion','version','skill','help')
+    $choices = @('auth','api','repo','search','snippet','pr','pipeline','commit','completion','version','skill','help')
   }
   $choices |
     Where-Object { $_ -like "$wordToComplete*" } |
@@ -550,6 +577,58 @@ pub fn render_repo_table(values: &[Value]) -> String {
         })
         .collect::<Vec<_>>();
     format!("{}\n", render_table(&["SLUG", "FULL_NAME"], &rows))
+}
+
+pub fn search_code_table(files: &[Value]) -> String {
+    if files.is_empty() {
+        return "No matching files.\n".into();
+    }
+    let rows = files
+        .iter()
+        .map(|file| {
+            let mut lines = Vec::new();
+            for chunk in file["matched_chunks"].as_array().into_iter().flatten() {
+                let before = lines.len();
+                lines.extend(
+                    chunk["matched_line_numbers"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_u64)
+                        .map(|line| line.to_string()),
+                );
+                // Bitbucket can return a matching chunk without any whole-word markers.
+                if lines.len() == before
+                    && let Some(start) = chunk["line_range"]["start"].as_u64()
+                    && let Some(end) = chunk["line_range"]["end"].as_u64()
+                {
+                    lines.push(format!("{start}-{end}"));
+                }
+            }
+            vec![
+                file["path"]
+                    .as_str()
+                    .unwrap_or("-")
+                    .replace(char::is_control, " "),
+                if lines.is_empty() {
+                    "-".into()
+                } else {
+                    lines.join(",")
+                },
+                first_string_field(file, &[&["branch_or_tag_name"], &["version"]])
+                    .unwrap_or("-")
+                    .replace(char::is_control, " "),
+                file["url"]
+                    .as_str()
+                    .unwrap_or("-")
+                    .replace(char::is_control, " "),
+            ]
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "{}\n",
+        render_table(&["PATH", "LINES", "REF", "URL"], &rows)
+    )
 }
 
 fn snippet_id(value: &Value) -> String {

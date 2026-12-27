@@ -9,7 +9,7 @@ description: Implement and review Bitbucket Cloud REST integration for this repo
 
 - Target Bitbucket Cloud only unless user explicitly requests Data Center support.
 - Read `docs/references.md` before changing API integration behavior.
-- Follow server-provided pagination via `next`; do not construct page URLs manually.
+- Follow the server’s `next` link for GET pagination. For `bb search code`, repeat the POST with the previous `id` as `request_id` and the previous `pagination.next_cursor`.
 - Keep implementation minimal and command-scoped.
 
 ## Workflow
@@ -24,7 +24,7 @@ description: Implement and review Bitbucket Cloud REST integration for this repo
 ## Verification Checklist
 
 - Endpoint path matches Bitbucket Cloud REST docs.
-- Pagination follows `next` links.
+- Pagination follows `next` links for GET or the code search cursor for POST.
 - Human and JSON output both remain usable.
 - Error output does not leak tokens or secret material.
 
