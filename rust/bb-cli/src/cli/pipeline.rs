@@ -5,6 +5,8 @@ use bb_core::{
 };
 use clap::{Args, Subcommand};
 
+mod runner;
+
 #[derive(Debug, Subcommand)]
 pub(super) enum PipelineCommands {
     /// List pipelines with optional server-side filters
@@ -18,6 +20,17 @@ pub(super) enum PipelineCommands {
         #[command(subcommand)]
         command: Option<StepCommands>,
     },
+    /// Manage repository or workspace runners without installing or starting them
+    #[command(after_help = "\
+Choose a target explicitly. Use -R WORKSPACE/REPO or both --workspace and --repo
+for a repository. Use --workspace alone for the workspace. Git inference is disabled.
+The CLI discards registration credentials, including one-time secrets.
+
+Examples
+  bb pipeline runner list -R acme/widgets --all
+  bb pipeline runner list --workspace acme --output json
+  bb pipeline runner get b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets")]
+    Runner(runner::RunnerArgs),
     /// Read a step or container log, optionally by byte range
     #[command(after_help = "\
 Offsets start at zero and include both ends. Use --range=-4096 for the last 4096 bytes.
@@ -375,6 +388,7 @@ pub(super) fn map_request(command: Option<PipelineCommands>, profile: Option<Str
         Some(PipelineCommands::Step {
             command: Some(command),
         }) => PipelineRequest::Step(step_request(command, profile)),
+        Some(PipelineCommands::Runner(args)) => runner::map_request(args, profile),
         Some(PipelineCommands::Log {
             args,
             log_uuid,

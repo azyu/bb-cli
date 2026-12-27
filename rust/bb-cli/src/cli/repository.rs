@@ -128,7 +128,9 @@ pub(super) fn apply_repository_target(
             }
         },
         Request::Pipeline(request) => match request {
-            PipelineRequest::Help | PipelineRequest::StepHelp => unsupported_repository_target(),
+            PipelineRequest::Help | PipelineRequest::StepHelp | PipelineRequest::RunnerHelp => {
+                unsupported_repository_target()
+            }
             PipelineRequest::List(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
@@ -139,6 +141,9 @@ pub(super) fn apply_repository_target(
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
             PipelineRequest::Step(request) => {
+                set_repository_target(&mut request.workspace, &mut request.repo, target)
+            }
+            PipelineRequest::Runner(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
             PipelineRequest::Log(request) => {

@@ -103,7 +103,7 @@ fn dispatch<R: BufRead, O: Write, E: Write>(
         Request::Search(search) => search::handle_search(search, stdout)?,
         Request::Snippet(snippet) => snippet::handle_snippet(snippet, stdout)?,
         Request::Pr(pr) => pr::handle_pr(pr, stdout, stderr, stdout_is_tty, stderr_is_tty)?,
-        Request::Pipeline(pipeline) => pipeline::handle_pipeline(pipeline, stdin, stdout)?,
+        Request::Pipeline(pipeline) => pipeline::handle_pipeline(pipeline, stdin, stdout, stderr)?,
         Request::DeploymentHelp(resource) => {
             write!(stdout, "{}", render::deployment_usage(*resource))?
         }
@@ -199,6 +199,9 @@ fn wants_json_errors(request: &Request) -> bool {
             req.output.trim().eq_ignore_ascii_case("json")
         }
         Request::Pipeline(PipelineRequest::Step(req)) => {
+            req.output.trim().eq_ignore_ascii_case("json")
+        }
+        Request::Pipeline(PipelineRequest::Runner(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")
         }
         Request::Pipeline(PipelineRequest::Log(req)) => {
