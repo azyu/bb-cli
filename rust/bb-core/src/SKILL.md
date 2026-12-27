@@ -33,7 +33,7 @@ bb version
 - For write operations, do not guess IDs, branch names, or target repos. Resolve them first.
 - `bb pr create` uses `--destination`; `--body` is an accepted alias for `--description`, but `--base` and `--dest` are not accepted.
 - Use `bb api` when the wrapped command surface does not cover the operation you need.
-- `bb api` request bodies are JSON-only (`--input <file>` or `--input -`). Responses follow the server's content type: JSON responses print as pretty-printed JSON, anything else (pipeline step logs, diffs, binaries) prints the raw body verbatim — redirect large or binary output to a file. Pagination still requires JSON pages. Prefer the wrapped commands (`bb pipeline log`, `bb pr diff`) when you need their selector flags.
+- Use `bb api --input <file>` or `--input -` for JSON. Use `--file` for multipart uploads to repository source or Downloads. Responses follow the server's content type. JSON prints as pretty-printed JSON. Other responses preserve the original bytes. Redirect large or binary output to a file. Pagination requires JSON pages. Prefer `bb pipeline log` and `bb pr diff` when you need their selector flags.
 - `bb api` has no `--output` flag. Passing one is a clap argument error on stderr; if you redirect stderr away you will see an empty result and misread it as empty data. Do not suppress stderr when probing flags.
 - Use `bb api --paginate` only with GET and no input. Keep absolute endpoints on the configured API origin.
 - For GET requests with `--all`, `--limit` or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
@@ -162,7 +162,9 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 
 ### api
 
-- Raw Bitbucket Cloud REST calls with JSON request bodies and content-type-aware response output.
+- For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omitting `--branch` targets the main branch. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
+- For repository Downloads, use `--method POST` on `repositories/<workspace>/<repo>/downloads`. Repeat `--file LOCAL`. Each basename replaces any existing download with that name. Pipeline artifacts are separate step outputs.
+- Both uploads require `write:repository:bitbucket`. Use an endpoint without a query string. Omit `--input` and `--paginate`. An empty HTTP 201 prints nothing. Check the exit code and verify the repository before retrying a failed write.
 
 ### completion
 
@@ -303,6 +305,8 @@ bb commit approve -R acme/widgets --commit 110daa97 --output json
 # Escape hatch
 bb api repositories/acme/widgets/pullrequests --paginate
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
+bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 printf '{"content":{"raw":"Reply text"}}' | bb api --method POST --input - repositories/acme/widgets/pullrequests/123/comments
 ```
 

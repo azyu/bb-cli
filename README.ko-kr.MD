@@ -225,6 +225,20 @@ bb search code logr --workspace acme --filters '{"attribute":"language","eq":"go
 
 기본으로 첫 페이지의 파일을 최대 50개까지 표시합니다. 여러 페이지에서 최대 N개를 찾으려면 `--limit N`을 쓰세요. 모든 페이지를 조회하려면 `--all`을 쓰세요. 지원하는 필터는 `bb search code --help`에서 확인하세요.
 
+#### 파일 커밋과 저장소 Downloads 업로드
+
+`bb api`에 `--method POST`를 지정하세요. 로컬 파일마다 `--file`을 하나씩 쓰세요. 두 작업 모두 `write:repository:bitbucket` 권한이 필요합니다.
+
+```bash
+bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
+```
+
+- `/src`는 `원격경로=로컬경로`로 지정한 파일을 한 번에 커밋합니다. 원격 경로의 기준은 저장소 루트입니다. `--branch`를 생략하면 기본 브랜치에 커밋합니다. 같은 경로에 심볼릭 링크나 실행 파일이 있어도 일반 파일로 덮어씁니다.
+- `/downloads`는 로컬 파일 이름으로 저장소의 Downloads에 파일을 올립니다. 이름이 같으면 기존 파일을 덮어씁니다. 파이프라인 아티팩트는 파이프라인 단계별로 따로 관리합니다.
+
+디스크에 있는 일반 파일만 지정하세요. 업로드할 때는 `--input`과 `--paginate`를 생략하세요. HTTP 201 응답에 본문이 없으면 아무것도 출력하지 않습니다. 종료 코드를 확인하세요. 쓰기 요청이 실패하면 다시 보내기 전에 저장소에서 처리 결과를 확인하세요.
+
 #### 워크스페이스 스니펫
 
 `list`는 기본으로 첫 페이지만 보여 줍니다. 모든 페이지를 가져오려면 `--all`을 추가하세요. `get`(별칭 `view`)으로 파일 이름을 확인한 뒤 `file`로 저장하세요. JSON과 바이너리 파일도 원본 바이트 그대로 저장됩니다.

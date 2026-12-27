@@ -1508,6 +1508,9 @@ fn run_api(server: &MockServer, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
+#[path = "cli_smoke/api_upload.rs"]
+mod api_upload;
+
 #[test]
 fn pagination_rejects_non_get_before_network() {
     let server = MockServer::start();

@@ -299,6 +299,46 @@ impl Client {
         raw_out: &mut W,
     ) -> Result<ApiResponse, CliError> {
         let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
+        Self::api_response(response, raw_out)
+    }
+
+    pub(crate) fn repository_upload_url(
+        &self,
+        endpoint: &str,
+        query: &[(String, String)],
+    ) -> Result<Url, CliError> {
+        // Validate the original path before URL parsing can resolve dot segments or backslashes.
+        let path = endpoint
+            .strip_prefix(self.base_url.as_str())
+            .or_else(|| endpoint.strip_prefix('/'))
+            .unwrap_or(endpoint);
+        let segments: Vec<_> = path.split('/').collect();
+        if !matches!(segments.as_slice(), ["repositories", workspace, repo, "src" | "downloads"]
+            if crate::context::valid_workspace_id(workspace) && crate::context::valid_repo_slug(repo))
+        {
+            return Err(CliError::InvalidInput(
+                "--file requires repositories/<workspace>/<repo>/src or /downloads under the configured API base URL. Omit queries and fragments".into(),
+            ));
+        }
+        self.request_url(path, query)
+    }
+
+    pub(crate) fn post_repository_upload(
+        &self,
+        url: Url,
+        form: Form,
+        raw_out: &mut impl Write,
+    ) -> Result<ApiResponse, CliError> {
+        let response = self.send_url_with_redirects(
+            Method::POST,
+            url,
+            Some(RequestBody::Multipart(form)),
+            false,
+        )?;
+        Self::api_response(expect_status(response, StatusCode::CREATED)?, raw_out)
+    }
+
+    fn api_response(response: Response, raw_out: &mut impl Write) -> Result<ApiResponse, CliError> {
         let is_json = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)

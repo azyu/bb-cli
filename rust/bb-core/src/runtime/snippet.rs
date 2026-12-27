@@ -11,7 +11,8 @@ use crate::{ListOutput, SnippetAction, SnippetRequest, WriteOutput, context, ren
 
 use super::support::{
     client_from_profile, collect_query, is_relative_file_path, parse_json_fields,
-    parse_list_output, parse_write_output, print_json_list, print_json_object,
+    parse_list_output, parse_write_output, print_json_list, print_json_object, upload_name,
+    upload_part,
 };
 
 const SNIPPET_JSON_FIELDS: &[&str] = &[
@@ -190,25 +191,14 @@ fn snippet_form(
     }
     let mut names = HashSet::new();
     for path in files {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| CliError::InvalidInput("--file requires a UTF-8 file name".into()))?;
+        let name = upload_name(path)?;
         validate_file_path(name)?;
         if !names.insert(name) {
             return Err(CliError::InvalidInput(format!(
                 "duplicate snippet file name: {name}"
             )));
         }
-        if !path.is_file() {
-            return Err(CliError::InvalidInput(format!(
-                "--file must reference a regular file: {}",
-                path.display()
-            )));
-        }
-        form = form.file("file", path).map_err(|error| {
-            CliError::Io(format!("cannot open --file {}: {error}", path.display()))
-        })?;
+        form = form.part("file", upload_part(path)?);
     }
     for name in remove_files {
         validate_file_path(name)?;

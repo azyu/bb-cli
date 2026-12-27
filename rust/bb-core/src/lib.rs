@@ -85,6 +85,9 @@ pub struct AuthListRequest {
 pub struct ApiRequest {
     pub method: String,
     pub input: Option<String>,
+    pub files: Vec<String>,
+    pub branch: Option<String>,
+    pub message: Option<String>,
     pub paginate: bool,
     pub profile: Option<String>,
     pub q: Option<String>,

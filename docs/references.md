@@ -103,7 +103,7 @@ Required client capabilities:
 - Follow server-provided `next` link, not manual page URL construction
 - Keep authenticated requests on the configured API origin, including redirects and pagination
 - Check the original response for PR comment creation and deletion and for all PR task writes. A redirected GET cannot confirm a write.
-- Use the same client for JSON requests and multipart snippet uploads
+- Use the same client for JSON requests and multipart uploads to snippets, repository source and Downloads
 - Require `next` in partial responses for multi-page reads and validate each page's `values` array
 - Common query parameters support (`q`, `sort`, `fields`)
 - Structured error handling for API failures and rate/permission issues
@@ -134,6 +134,9 @@ Operational UX:
   - DELETE returns HTTP 204. Deletion leaves forks intact.
 - [Repository forks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-forks-post) use `/repositories/{workspace}/{repo_slug}/forks` on the parent. GET returns HTTP 200 with a paginated list. POST accepts `workspace.slug`, a distinct `name` and optional settings. HTTP 201 returns the fork and can include `Location`.
   - [Atlassian restricts new forks to the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/) from July 1, 2026. Cloud detaches cross-workspace forks. Existing PRs remain viewable and mergeable, but a detached fork cannot open a new PR against its former parent. The CLI explicitly requests a private fork by default because Cloud otherwise inherits the parent’s visibility.
+- [`POST /repositories/{workspace}/{repo_slug}/src`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-source/#api-repositories-workspace-repo-slug-src-post) creates one commit. Each multipart file uses the repository path as its field name. A `filename` parameter distinguishes files from text metadata such as `branch` and `message`. A text `files` field can delete a path. The CLI sends regular files only and omits `x-attributes`.
+- [`POST /repositories/{workspace}/{repo_slug}/downloads`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-downloads/#api-repositories-workspace-repo-slug-downloads-post) takes one or more multipart file parts named `files`. Uploading the same name replaces the repository download. [Pipeline artifacts](https://support.atlassian.com/bitbucket-cloud/docs/use-bitbucket-artifacts-in-step/) are outputs of pipeline steps.
+  - Both upload operations require `write:repository:bitbucket` for API tokens or `repository:write` for OAuth. Both document HTTP 201 without a response schema. The operation descriptions specify the multipart fields.
 - [Branches and tags](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/) use separate collections at `/repositories/{workspace}/{repo_slug}/refs/branches` and `/repositories/{workspace}/{repo_slug}/refs/tags`.
   - GET returns HTTP 200. Both lists accept `q` and `sort`. Append one encoded [Git ref name](https://git-scm.com/docs/git-check-ref-format) for a single GET or DELETE.
   - POST sends `name` and `target.hash` as JSON. The [branch example](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/#api-repositories-workspace-repo-slug-refs-branches-post) uses a named revision. Prefer a full commit hash to avoid an ambiguous prefix. [Tag creation](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/#api-repositories-workspace-repo-slug-refs-tags-post) accepts an optional `message`. HTTP 201 returns the created ref.

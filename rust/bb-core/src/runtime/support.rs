@@ -1,5 +1,7 @@
 use std::io::Write;
+use std::path::Path;
 
+use reqwest::blocking::multipart::Part;
 use serde_json::Value;
 
 use crate::client::Client;
@@ -175,6 +177,23 @@ pub(super) fn is_relative_file_path(path: &str) -> bool {
     !path.contains('\\')
         && !path.chars().any(char::is_control)
         && !path.split('/').any(|part| matches!(part, "" | "." | ".."))
+}
+
+pub(super) fn upload_name(path: &Path) -> Result<&str, CliError> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| CliError::InvalidInput("--file requires a UTF-8 file name".into()))
+}
+
+pub(super) fn upload_part(path: &Path) -> Result<Part, CliError> {
+    if !path.is_file() {
+        return Err(CliError::InvalidInput(format!(
+            "--file must reference a regular file: {}",
+            path.display()
+        )));
+    }
+    Part::file(path)
+        .map_err(|error| CliError::Io(format!("cannot open --file {}: {error}", path.display())))
 }
 
 pub(super) fn set_optional_string(target: &mut Value, key: &str, value: Option<&str>) {
