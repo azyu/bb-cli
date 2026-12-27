@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, branches, tags, workspace snippets, pull requests, pipelines, commit history, comparisons, reports, statuses, and raw API calls
+- `gh`-style command groups for repositories, branches, tags, workspace snippets, pull requests, pipelines, commit history, comparisons, reviews, reports, statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -135,6 +135,22 @@ bb commit patch 3a8b42..9ff173 > changes.patch
 
 Bitbucket Cloud takes `SOURCE..DESTINATION`, the reverse of `git diff` order. Here `3a8b42` contains the changes. For `diff` and `diffstat`, `--topic true` compares the source with the merge base. `--topic false` compares it directly with the destination. A single revision compares against its first parent. `patch` returns the source commits as a patch series for a pair. Redirect `diff` and `patch` to save the original bytes.
 
+#### Review a commit
+
+Use `--commit` with a hexadecimal hash to review a commit without opening a PR. The first page starts with the oldest comments. Use `--all` to find the ID of a comment you want to read, edit or reply to.
+
+```bash
+bb commit comment list --commit 110daa97 --all
+bb commit comment get --commit 110daa97 --comment-id 7
+bb commit comment create --commit 110daa97 --parent 7 --content "Added a test"
+bb commit comment update --commit 110daa97 --comment-id 8 --input ./review.md
+bb commit approve --commit 110daa97
+```
+
+For a new thread, omit `--parent`. Use `--input -` to read plain UTF-8 text from stdin, including trailing newlines. Both creation and updates can succeed with HTTP 201 and an empty body. In that case, `--output json` includes `ok: true` and a nullable `location`. Check the commit before retrying a write.
+
+`bb commit comment delete` deletes the selected `--comment-id` without prompting. `bb commit unapprove` withdraws your approval of the commit. PR approvals are separate.
+
 #### Inspect or resume a pipeline step
 
 Find the step UUID with `steps`. Use `test-cases --all` to find the UUID of a failed test case.
@@ -217,7 +233,8 @@ bb completion zsh
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
-| `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
+| `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `approve`, `unapprove`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
+| `bb commit comment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb api` | Direct Bitbucket Cloud API requests |
 | `bb completion` | `bash`, `zsh`, `fish`, `powershell` |
 | `bb version` | Build metadata |
@@ -249,7 +266,7 @@ After a pending merge, pass the last path segment of `status_url` to `bb pr merg
 
 Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
-`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
@@ -345,6 +362,9 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | `bb commit status list/get/create/update` | `read:repository` |
+| [`bb commit comment list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
+| `bb commit approve` | `read:repository:bitbucket`, `write:repository:bitbucket` |
+| `bb commit unapprove` | `write:repository:bitbucket` |
 | `bb api` | Varies by endpoint |
 | `bb completion`, `bb version`, `bb skill` | None |
 

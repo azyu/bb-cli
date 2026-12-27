@@ -28,7 +28,7 @@ bb version
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
 - `bb pr comment` only creates a new comment. To edit an existing one use `bb pr comment-update <PR_ID> --comment-id <id> --content ...`.
-- Comment creation, updates, deletion and all PR task operations require the API token scope `read:pullrequest:bitbucket`.
+- PR comment creation, updates, deletion and all PR task operations require the API token scope `read:pullrequest:bitbucket`.
 - Resolve a comment thread with `bb pr comment-resolve <PR_ID> --comment-id <id>` and reopen it with `bb pr comment-reopen`. Only top-level comments can be resolved (a reply ID returns 403), and resolving an already-resolved thread returns 409.
 - For write operations, do not guess IDs, branch names, or target repos. Resolve them first.
 - `bb pr create` uses `--destination`; `--body` is an accepted alias for `--description`, but `--base` and `--dest` are not accepted.
@@ -54,7 +54,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -144,6 +144,10 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 - `diff` and `diffstat` accept `--topic true` for the merge base or `--topic false` to compare directly with the destination. Only `diff` documents a default of `true`.
 - `list` and `diffstat` fetch one page by default. Use `--all` or `--limit N`. Both commands and `get` support `--output json`, `--fields` and `--json-fields`.
 - Redirect `diff` and `patch` to files. Both write the original bytes and reject `--output`. A patch series contains source-side commits.
+- `comment list`, `comment get` (alias `view`), `comment create`, `comment update` (alias `edit`), `comment delete`. Use `--commit <hex>`. Get the positive `--comment-id` for lookup, update or deletion from `comment list --all`. The default list shows only the first page, oldest first. Deletion needs no confirmation. A deleted parent can remain visible with `deleted: true`.
+- For creation and updates, use `--content` (alias `--body`) or `--input <file>` for plain UTF-8 text. Use `--input -` to preserve stdin, including trailing newlines. Add `--parent <id>` only when creating a reply. Both writes can return HTTP 201 with an empty body. JSON then includes `ok: true` and a nullable `location`. Do not repeat the write to get an ID.
+- `approve` and `unapprove` affect only your approval of `--commit <hex>`. PR approvals are separate. Commit review writes reject redirects. Check the commit before retrying an unconfirmed write.
+- API tokens need `read:repository:bitbucket` for commit comments, `read:repository:bitbucket` and `write:repository:bitbucket` for approval, and `write:repository:bitbucket` to withdraw approval.
 - `report list`, `report get`, `report put`, `report delete` - Code Insights reports on a commit.
 - `status list`, `status get` (alias: `view`), `status create`, `status update` (alias: `edit`) - Build statuses on a commit.
 
@@ -195,6 +199,11 @@ bb pipeline run --help
 bb pipeline stop --help
 bb commit report put --help
 bb commit status create --help
+bb commit comment create --help
+bb commit comment update --help
+bb commit comment delete --help
+bb commit approve --help
+bb commit unapprove --help
 ```
 
 ## Common Calls
@@ -236,6 +245,8 @@ bb commit patch 3a8b42..9ff173 -R acme/widgets > changes.patch
 bb commit report list --workspace acme --repo widgets --commit 110daa97 --output json
 bb commit status list --workspace acme --repo widgets --commit 110daa97 --output json
 bb commit status get --workspace acme --repo widgets --commit 110daa97 --key ci-build --output json
+bb commit comment list -R acme/widgets --commit 110daa97 --all --output json
+bb commit comment get -R acme/widgets --commit 110daa97 --comment-id 7 --output json
 
 # Write operations
 bb branch create feature/one -R acme/widgets --target main
@@ -258,6 +269,9 @@ bb pipeline step start 14588 --step "{step-uuid}" -R acme/widgets --output json
 bb commit report put --workspace acme --repo widgets --commit 110daa97 --id mysystem-001 --input ./report.json
 bb commit status create --workspace acme --repo widgets --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 bb commit status update --workspace acme --repo widgets --commit 110daa97 --key ci-build --state FAILED --url https://ci.example.com/builds/123
+bb commit comment create -R acme/widgets --commit 110daa97 --parent 7 --content "Added a test"
+bb commit comment update -R acme/widgets --commit 110daa97 --comment-id 8 --input ./review.md
+bb commit approve -R acme/widgets --commit 110daa97 --output json
 
 # Escape hatch
 bb api repositories/acme/widgets/pullrequests --paginate

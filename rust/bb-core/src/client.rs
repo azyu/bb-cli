@@ -337,6 +337,41 @@ impl Client {
         Ok(())
     }
 
+    pub(crate) fn write_commit_comment(
+        &self,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> Result<(Option<Value>, Option<String>), CliError> {
+        let response = self.send_url_with_redirects(
+            method,
+            self.request_url(path, &[])?,
+            Some(RequestBody::Json(body)),
+            false,
+        )?;
+        // Cloud documents a 201 with Location and no response schema for both POST and PUT.
+        let response = expect_status(response, StatusCode::CREATED)?;
+        let location = response_location(&response).filter(|location| {
+            !location.contains(&self.token)
+                && response.url().join(location).is_ok_and(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                })
+        });
+        let invalid = || CliError::Api {
+            status: 201,
+            body: "could not read the comment. Check the commit before retrying".into(),
+        };
+        let bytes = response.bytes().map_err(|_| invalid())?;
+        let comment = if bytes.is_empty() {
+            None
+        } else {
+            Some(serde_json::from_slice(&bytes).map_err(|_| invalid())?)
+        };
+        Ok((comment, location))
+    }
+
     pub(crate) fn run_pipeline(&self, path: &str, body: Value) -> Result<Value, CliError> {
         let payload = if body.get("variables").is_some() {
             RequestBody::SensitiveJson(body)

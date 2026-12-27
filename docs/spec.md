@@ -99,7 +99,7 @@
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
 - Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, comment or task deletion, commit report deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
 - PR comments use either a reply parent or a file location. A location needs a repository-relative path and at most one positive line number on the old or new side of the diff. Delete comments directly. The `/resolve` endpoint changes thread status.
-- Keep PR, task and comment IDs separate. Comment and task creation require HTTP 201 with a positive ID. Link tasks to comments only on creation. Task updates send only the requested content or state and require HTTP 200 with the matching ID.
+- Keep PR, task and comment IDs separate. PR comment and task creation require HTTP 201 with a positive ID. Link tasks to comments only on creation. Task updates send only the requested content or state and require HTTP 200 with the matching ID.
 - Require the original response to confirm PR comment creation or deletion and PR task creation, update or deletion. Reject redirects for these writes without sending another request. Task reads can follow same-origin redirects.
 - Validate PR state filters and merge strategies before sending a request. Send the lowercase `merge_strategy` only for an explicit `--strategy` so Bitbucket can apply its default.
 - `bb pr create` always posts to the destination repository with both branch names. Validate the source repository and reviewer UUIDs before sending the request. Include `source.repository.full_name`, `draft: true` and `reviewers` independently only when requested. Send one brace-wrapped `uuid` per reviewer in input order. Omit the array to preserve Bitbucket's default reviewers.
@@ -113,6 +113,12 @@
 - Start a step with one bodyless POST. Only a direct HTTP 202 confirms acceptance. Return the pipeline and step UUIDs, HTTP status and optional `Location` without following redirects, polling or retrying. Bitbucket checks whether the step can start.
 - `bb pipeline run` submits one JSON POST after local validation. Branches and tags use `pipeline_ref_target` with an optional commit. A revision without a ref uses `pipeline_commit_target` with a custom selector. A PR uses `pipeline_pullrequest_target` with explicit source and destination branches and hashes. Preserve nonblank selector patterns verbatim.
 - Read custom pipeline variables only from a JSON file or stdin. Never put values in a URL or diagnostic. For variable-bearing requests, omit server error details and limit success output to the pipeline UUID, build number and state name. Only HTTP 201 with a pipeline UUID confirms creation.
+
+## Commit Reviews
+- Address a commit by an explicit hexadecimal SHA-1 or prefix. Validate repository segments and positive comment and reply IDs before HTTP. Commit reviews use the commit endpoints independently of PR reviews.
+- Require HTTP 200 for each comment page and detail. Follow `next` only with `--all`. Preserve deleted parents and partial responses. Reject conflicting comment IDs and commit hashes. Match abbreviated hashes as case-insensitive prefixes.
+- Preserve nonblank UTF-8 comment text verbatim in `content.raw`. Only creation accepts `parent.id`. POST requires HTTP 201 and accepts an empty body. PUT requires HTTP 200 with the comment. Report `Location` when available without fetching it.
+- Send no body for approval, approval removal or comment deletion. Require HTTP 200 with `approved: true` for approval and HTTP 204 for both deletes. Never follow a redirect or retry a commit review write.
 
 ## Repository Branches and Tags
 - Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.

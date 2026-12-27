@@ -10,7 +10,7 @@
 
 ## 특징
 
-- 저장소, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 이력·비교·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
+- 저장소, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
 - 로컬 Bitbucket 저장소의 `remote.origin.url`에서 워크스페이스와 저장소 자동 추론
 - 터미널에서 읽기 편한 텍스트·테이블 출력과 자동화·에이전트용 JSON 출력 지원
 - bash, zsh, fish, PowerShell 자동완성 스크립트 생성
@@ -135,6 +135,22 @@ bb commit patch 3a8b42..9ff173 > changes.patch
 
 Bitbucket Cloud는 `SOURCE..DESTINATION` 순서로 비교합니다. `git diff`와 순서가 반대입니다. 위 예시에서는 `3a8b42`의 변경 사항을 확인합니다. `diff`와 `diffstat`에서 `--topic true`를 쓰면 소스 커밋과 공통 조상을 비교합니다. `--topic false`를 쓰면 소스 커밋과 대상 커밋을 직접 비교합니다. 리비전을 1개만 지정하면 첫 번째 부모 커밋과 비교합니다. `patch`에 리비전 2개를 지정하면 소스 쪽 커밋별로 패치를 출력합니다. `diff`와 `patch`의 원본 바이트를 저장하려면 출력을 파일로 리디렉션하세요.
 
+#### 커밋 리뷰
+
+PR 없이 커밋을 검토하려면 `--commit`에 16진수 커밋 해시를 지정하세요. 첫 페이지에는 오래된 댓글부터 표시됩니다. 댓글을 조회하거나 수정할 때는 `--all`로 전체 목록에서 댓글 ID를 찾으세요. 답글을 쓸 때도 원래 댓글의 ID가 필요합니다.
+
+```bash
+bb commit comment list --commit 110daa97 --all
+bb commit comment get --commit 110daa97 --comment-id 7
+bb commit comment create --commit 110daa97 --parent 7 --content "테스트를 추가했습니다."
+bb commit comment update --commit 110daa97 --comment-id 8 --input ./review.md
+bb commit approve --commit 110daa97
+```
+
+새 댓글을 쓰려면 `--parent`를 생략하세요. `--input -`는 stdin에서 UTF-8 텍스트를 읽습니다. 마지막 줄바꿈도 그대로 전송합니다. 댓글 작성과 수정에 성공하면 HTTP 201 응답의 본문이 비어 있을 수 있습니다. 이때 `--output json`은 `ok: true`와 `location`을 표시합니다. 링크가 없으면 `location`은 `null`입니다. 쓰기 요청을 다시 보내기 전에 커밋을 확인하세요.
+
+`bb commit comment delete`는 `--comment-id`로 지정한 댓글을 확인 없이 삭제합니다. `bb commit unapprove`는 본인의 커밋 승인을 취소합니다. PR 승인에는 영향을 주지 않습니다.
+
 #### 파이프라인 단계 조회와 재개
 
 `steps`로 단계 UUID를 확인하세요. 실패한 테스트 케이스의 UUID는 `test-cases --all`로 찾을 수 있습니다.
@@ -217,7 +233,8 @@ bb completion zsh
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
-| `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
+| `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `approve`, `unapprove`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
+| `bb commit comment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb api` | Bitbucket Cloud raw API 엔드포인트 직접 호출 |
 | `bb completion` | `bash`, `zsh`, `fish`, `powershell` |
 | `bb version` | 빌드 정보 출력 |
@@ -249,7 +266,7 @@ bb completion zsh
 
 `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
-`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 GET 요청에 `--all`, `--limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
@@ -345,6 +362,9 @@ bb auth status --profile work
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | `bb commit status list/get/create/update` | `read:repository` |
+| [`bb commit comment list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
+| `bb commit approve` | `read:repository:bitbucket`, `write:repository:bitbucket` |
+| `bb commit unapprove` | `write:repository:bitbucket` |
 | `bb api` | 호출하는 엔드포인트에 따라 다름 |
 | `bb completion`, `bb version`, `bb skill` | 필요 없음 |
 

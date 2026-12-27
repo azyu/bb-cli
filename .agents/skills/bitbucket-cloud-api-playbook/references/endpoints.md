@@ -50,6 +50,9 @@
 - Pipeline stop: `POST /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/stopPipeline`
 - Read history with `GET /repositories/{workspace}/{repo_slug}/commits` or `.../commits/{revision}`. Read one SHA with `GET .../commit/{commit}`.
 - Compare one revision or `SOURCE..DESTINATION` with `GET .../diff/{spec}`, `.../diffstat/{spec}` or `.../patch/{spec}`. Encode the whole spec as one segment. Follow `next` for history and diffstat. Preserve the raw bytes of diffs and patches.
+- List or create commit comments with `GET|POST /repositories/{workspace}/{repo_slug}/commit/{commit}/comments`. Only POST accepts `parent.id`.
+- Get, update or delete one comment with `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/comments/{comment_id}`. POST and PUT send `content.raw`. POST can return HTTP 201 with only `Location`. PUT returns HTTP 200 with the comment. DELETE requires HTTP 204.
+- Send a bodyless `POST|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/approve`. Require HTTP 200 with the approved participant for POST and HTTP 204 for DELETE. Never follow redirects for commit review writes.
 - Commit reports list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
 - Commit report get/put/delete: `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`
 - Commit statuses list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses`

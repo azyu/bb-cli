@@ -776,9 +776,50 @@ pub struct CommitStatusRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct CommitReviewRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub commit: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: CommitReviewAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum CommitReviewAction {
+    List {
+        all: bool,
+        q: Option<String>,
+        sort: Option<String>,
+        fields: Option<String>,
+    },
+    Get {
+        comment_id: Option<String>,
+        fields: Option<String>,
+    },
+    Create {
+        content: Option<String>,
+        input: Option<PathBuf>,
+        parent: Option<String>,
+    },
+    Update {
+        comment_id: Option<String>,
+        content: Option<String>,
+        input: Option<PathBuf>,
+    },
+    Delete {
+        comment_id: Option<String>,
+    },
+    Approve,
+    Unapprove,
+}
+
+#[derive(Debug, Clone)]
 pub enum CommitRequest {
     Help,
     Read(CommitReadRequest),
+    CommentHelp,
+    Review(CommitReviewRequest),
     ReportHelp,
     Report(CommitReportRequest),
     StatusHelp,

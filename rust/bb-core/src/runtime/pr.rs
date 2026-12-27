@@ -18,7 +18,8 @@ use crate::{
 use super::support::{
     DIFFSTAT_JSON_FIELDS, STATUS_JSON_FIELDS, client_from_profile, collect_query,
     is_relative_file_path, optional_trimmed, parse_json_fields, parse_list_output,
-    parse_write_output, print_json_list, print_json_object, required_string, set_optional_string,
+    parse_write_output, print_json_list, print_json_object, required_string, review_id,
+    set_optional_string,
 };
 
 mod merge;
@@ -1249,15 +1250,6 @@ fn write_pr_no_content_action<O: Write>(
             }),
         ),
     }
-}
-
-fn review_id(name: &str, value: Option<&str>) -> Result<u64, CliError> {
-    let value = required_string(&format!("{name} is required"), value)?;
-    value
-        .parse::<u64>()
-        .ok()
-        .filter(|id| *id > 0 && value.bytes().all(|b| b.is_ascii_digit()))
-        .ok_or_else(|| CliError::InvalidInput(format!("{name} must be a positive integer")))
 }
 
 fn created_review_id(value: &Value, resource: &str) -> Result<u64, CliError> {

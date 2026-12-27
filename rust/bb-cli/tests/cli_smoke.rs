@@ -5022,6 +5022,9 @@ fn pr_get_invalid_json_field_emits_json_error() {
 #[path = "cli_smoke/commit_history.rs"]
 mod commit_history;
 
+#[path = "cli_smoke/commit_review.rs"]
+mod commit_review;
+
 const REPORT_PATH: &str =
     "/2.0/repositories/acme/widgets/commit/110daa97/reports/pr-risk-tier-trial";
 

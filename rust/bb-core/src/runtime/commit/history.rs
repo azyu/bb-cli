@@ -8,6 +8,7 @@ use super::super::support::{
     DIFFSTAT_JSON_FIELDS, client_from_profile, collect_query, optional_trimmed, parse_json_fields,
     parse_list_output, parse_write_output, print_json_list, print_json_object,
 };
+use super::{matches_sha, valid_sha};
 use crate::{
     CliError, CommitReadAction, CommitReadRequest, ListOutput, WriteOutput, context, render,
 };
@@ -25,10 +26,6 @@ const COMMIT_JSON_FIELDS: &[&str] = &[
     "summary",
     "type",
 ];
-
-fn valid_sha(sha: &str) -> bool {
-    (1..=40).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
-}
 
 fn comparison(spec: &str) -> Result<&str, CliError> {
     let valid = match spec.split_once("..") {
@@ -98,11 +95,9 @@ pub(super) fn handle_read(
                 StatusCode::OK,
             )?;
             if !is_item(&value, "commit", !query.is_empty())
-                || value["hash"].as_str().is_some_and(|hash| {
-                    !hash
-                        .get(..sha.len())
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(sha))
-                })
+                || value["hash"]
+                    .as_str()
+                    .is_some_and(|hash| !matches_sha(hash, sha))
             {
                 return Err(CliError::Internal("expected the requested commit".into()));
             }

@@ -19,6 +19,7 @@ use super::support::{
 };
 
 mod history;
+mod review;
 
 pub(super) fn handle_commit<R: Read, O: Write>(
     request: &CommitRequest,
@@ -28,6 +29,10 @@ pub(super) fn handle_commit<R: Read, O: Write>(
     match request {
         CommitRequest::Help => write!(stdout, "{}", render::commit_usage()).map_err(CliError::from),
         CommitRequest::Read(request) => history::handle_read(request, stdout),
+        CommitRequest::CommentHelp => {
+            write!(stdout, "{}", render::commit_comment_usage()).map_err(CliError::from)
+        }
+        CommitRequest::Review(request) => review::handle_review(request, stdin, stdout),
         CommitRequest::ReportHelp => {
             write!(stdout, "{}", render::commit_report_usage()).map_err(CliError::from)
         }
@@ -353,6 +358,15 @@ fn write_report<O: Write>(
         writeln!(stdout, "Link: {link}")?;
     }
     Ok(())
+}
+
+fn valid_sha(sha: &str) -> bool {
+    (1..=40).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn matches_sha(hash: &str, sha: &str) -> bool {
+    hash.get(..sha.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(sha))
 }
 
 /// The commit is interpolated into the URL path, so only a hex hash is accepted.

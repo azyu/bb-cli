@@ -1,6 +1,7 @@
 use bb_core::{
     CommitPageOptions, CommitReadAction, CommitReadRequest, CommitReportAction,
-    CommitReportRequest, CommitRequest, CommitStatusAction, CommitStatusRequest, Request,
+    CommitReportRequest, CommitRequest, CommitReviewAction, CommitReviewRequest,
+    CommitStatusAction, CommitStatusRequest, Request,
 };
 use clap::{Args, Subcommand};
 
@@ -53,6 +54,15 @@ pub(super) enum CommitCommands {
     /// Write raw patch bytes or a series of source-side patches to stdout
     #[command(after_help = "Example\n  bb commit patch 3a8b42..9ff173")]
     Patch(Comparison),
+    /// Manage comments on a specific commit
+    Comment {
+        #[command(subcommand)]
+        command: Option<CommentCommands>,
+    },
+    /// Approve a commit as the authenticated user
+    Approve(ReviewArgs),
+    /// Withdraw your approval of a commit
+    Unapprove(ReviewArgs),
     /// Manage Code Insights reports on a commit
     Report {
         #[command(subcommand)]
@@ -120,6 +130,85 @@ pub(super) struct DiffArgs {
     topic: Option<bool>,
 }
 
+#[derive(Debug, Args)]
+pub(super) struct ReviewArgs {
+    #[command(flatten)]
+    target: CommitTarget,
+    #[arg(long, default_value = "text", value_name = "text|json")]
+    output: String,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct CommentTarget {
+    #[command(flatten)]
+    review: ReviewArgs,
+    /// Positive ID from commit comment list (required)
+    #[arg(long)]
+    comment_id: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct CommentBody {
+    /// Comment text with original whitespace
+    #[arg(long, visible_alias = "body", conflicts_with = "input")]
+    content: Option<String>,
+    /// Read plain UTF-8 text from a file or "-" for stdin
+    #[arg(long, value_name = "FILE")]
+    input: Option<std::path::PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+pub(super) enum CommentCommands {
+    /// List commit comments, oldest first by default
+    List {
+        #[command(flatten)]
+        target: CommitTarget,
+        /// Follow every page instead of returning only the first
+        #[arg(long)]
+        all: bool,
+        /// Bitbucket filter expression
+        #[arg(long)]
+        q: Option<String>,
+        /// Bitbucket sort expression (use --sort=-created_on for newest first)
+        #[arg(long)]
+        sort: Option<String>,
+        /// API response fields (include next with --all)
+        #[arg(long)]
+        fields: Option<String>,
+        #[arg(long, default_value = "table", value_name = "table|json")]
+        output: String,
+    },
+    /// Show one commit comment
+    #[command(visible_alias = "view")]
+    Get {
+        #[command(flatten)]
+        item: CommentTarget,
+        /// API response fields
+        #[arg(long)]
+        fields: Option<String>,
+    },
+    /// Post a comment or reply using --content or --input
+    Create {
+        #[command(flatten)]
+        review: ReviewArgs,
+        #[command(flatten)]
+        body: CommentBody,
+        /// Reply to this positive comment ID
+        #[arg(long, value_name = "COMMENT_ID")]
+        parent: Option<String>,
+    },
+    /// Replace the comment text using --content or --input
+    #[command(visible_alias = "edit")]
+    Update {
+        #[command(flatten)]
+        item: CommentTarget,
+        #[command(flatten)]
+        body: CommentBody,
+    },
+    /// Delete a commit comment without prompting
+    Delete(CommentTarget),
+}
+
 #[derive(Debug, Subcommand)]
 pub(super) enum ReportCommands {
     /// List reports on a commit
@@ -152,7 +241,7 @@ pub(super) struct CommitTarget {
     pub(super) workspace: Option<String>,
     #[arg(long)]
     pub(super) repo: Option<String>,
-    /// Commit hash the resource belongs to
+    /// Hexadecimal commit hash (required)
     #[arg(long, value_name = "SHA")]
     pub(super) commit: Option<String>,
 }
@@ -347,6 +436,11 @@ pub(super) fn map_request(command: Option<CommitCommands>, profile: Option<Strin
         CommitCommands::Patch(Comparison { target, spec }) => {
             (target, CommitReadAction::Patch { spec })
         }
+        CommitCommands::Comment { command } => return map_comment_request(command, profile),
+        CommitCommands::Approve(args) => return args.request(CommitReviewAction::Approve, profile),
+        CommitCommands::Unapprove(args) => {
+            return args.request(CommitReviewAction::Unapprove, profile);
+        }
         CommitCommands::Report { command } => return map_report_request(command, profile),
         CommitCommands::Status { command } => return map_status_request(command, profile),
     };
@@ -356,6 +450,77 @@ pub(super) fn map_request(command: Option<CommitCommands>, profile: Option<Strin
         profile,
         action,
     }))
+}
+
+impl ReviewArgs {
+    fn request(self, action: CommitReviewAction, profile: Option<String>) -> Request {
+        Request::Commit(CommitRequest::Review(CommitReviewRequest {
+            workspace: self.target.workspace,
+            repo: self.target.repo,
+            commit: self.target.commit,
+            profile,
+            output: self.output,
+            action,
+        }))
+    }
+}
+
+fn map_comment_request(command: Option<CommentCommands>, profile: Option<String>) -> Request {
+    let Some(command) = command else {
+        return Request::Commit(CommitRequest::CommentHelp);
+    };
+    let (review, action) = match command {
+        CommentCommands::List {
+            target,
+            all,
+            q,
+            sort,
+            fields,
+            output,
+        } => (
+            ReviewArgs { target, output },
+            CommitReviewAction::List {
+                all,
+                q,
+                sort,
+                fields,
+            },
+        ),
+        CommentCommands::Get { item, fields } => (
+            item.review,
+            CommitReviewAction::Get {
+                comment_id: item.comment_id,
+                fields,
+            },
+        ),
+        CommentCommands::Create {
+            review,
+            body,
+            parent,
+        } => (
+            review,
+            CommitReviewAction::Create {
+                content: body.content,
+                input: body.input,
+                parent,
+            },
+        ),
+        CommentCommands::Update { item, body } => (
+            item.review,
+            CommitReviewAction::Update {
+                comment_id: item.comment_id,
+                content: body.content,
+                input: body.input,
+            },
+        ),
+        CommentCommands::Delete(item) => (
+            item.review,
+            CommitReviewAction::Delete {
+                comment_id: item.comment_id,
+            },
+        ),
+    };
+    review.request(action, profile)
 }
 
 fn map_report_request(command: Option<ReportCommands>, profile: Option<String>) -> Request {
