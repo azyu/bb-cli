@@ -57,7 +57,7 @@
 - Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
-- Show the repository selector only for `branch`, `tag`, `pr`, `pipeline` and `commit`. Keep both flag positions valid.
+- Show the repository selector for `repo` operations on a single repository and for `branch`, `tag`, `pr`, `pipeline` and `commit`. Keep both flag positions valid. Hide and reject it for `repo list`.
 
 ## Output and Errors
 - Success data goes to stdout. Exit 0 covers successful commands, including accepted merges and help. Runtime errors exit 1. CLI parse errors exit 2 before dispatch.
@@ -122,6 +122,13 @@
 - Scope annotations to an existing report on an explicit commit SHA-1 or prefix. Validate the report and annotation IDs as separate URL segments. Follow `next` for `list --all`. Require HTTP 200 for each page or detail. Allow identity fields to be omitted in partial responses.
 - Read one JSON object for PUT or an array of 1–100 objects for POST. Validate every finding before sending a request. Require unique `external_id` values within a batch. Leave the report-wide limit to Bitbucket.
 - Require a direct HTTP 200 with a saved annotation for PUT or one returned object per submitted finding for POST. Preserve response order and additional fields in JSON. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
+
+## Repositories and Forks
+- Require a workspace ID and repository slug for a single repository. Require both values explicitly for `repo create` and `repo delete`. Before deletion, require `--confirm` to match the full target exactly. Never infer either component from Git for those commands.
+- Require HTTP 200 on repository lookup and each fork page. Follow `next` for `repo fork list --all`. Do not filter returned forks by workspace. Partial reads may omit identity fields.
+- Create a Git repository with POST and require HTTP 200. Fork with POST on the parent’s `/forks` path and require HTTP 201. Send the parent workspace in `workspace.slug` and a different `name`. Both operations default to `is_private: true`.
+- Cloud PUT can create a repository. Confirm the target with a direct GET before PUT. Send `If-Match: *` and only the requested fields. Require HTTP 200 for an update. Report HTTP 201 as unexpected creation. Never attempt rollback.
+- Verify the returned repository identity. A rename or fork can return a new `Location`. Report a safe link without fetching it. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
 
 ## Repository Branches and Tags
 - Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.

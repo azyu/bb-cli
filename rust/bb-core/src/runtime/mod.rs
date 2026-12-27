@@ -121,7 +121,10 @@ fn wants_json_errors(request: &Request) -> bool {
     match request {
         Request::Api(_) => true,
         Request::Auth(AuthRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
-        Request::Repo(RepoRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Repo(RepoRequest::List(req) | RepoRequest::ForkList { list: req, .. }) => {
+            req.output.trim().eq_ignore_ascii_case("json")
+        }
+        Request::Repo(RepoRequest::Target(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Ref(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Search(SearchRequest::Code(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Snippet(req) => match &req.action {

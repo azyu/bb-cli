@@ -9,7 +9,7 @@ This document is the contract baseline for `bb` command behavior.
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
 - Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
-- Only `branch`, `tag`, `pr`, `pipeline` and `commit` operations accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
+- Single-repository `repo` operations and `branch`, `tag`, `pr`, `pipeline` and `commit` accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
 - Profile selector: every command accepts global `--profile <name>`, before or after the subcommand (`bb --profile work pr list` and `bb pr list --profile work` are equivalent). It overrides the active profile for that invocation only. Two commands read it as their subject rather than as an override: `bb auth login` writes to it (falling back to `default`), and `bb auth switch` makes it active (required, missing value is a clap parse error)
 - Root help behavior: `bb` and top-level `bb --help` print the same top-level help with a short quick-start block for auth and common PR flows (`pr create`, `pr comments`) plus a note about `--output json`
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
@@ -132,6 +132,29 @@ This document is the contract baseline for `bb` command behavior.
 - Failure behavior:
   - Missing workspace -> non-zero exit
   - Unsupported output -> non-zero exit
+
+### Single-repository commands
+
+Select the repository with `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Supply the complete target explicitly for `repo create` and `repo delete`. For `get`, `update` and both `fork` commands, missing components come from the local Bitbucket origin. `repo list` still takes only the workspace.
+
+Use ASCII letters, digits, `-` or `_` in workspace IDs. Use a [Cloud slug](https://support.atlassian.com/bitbucket-cloud/kb/what-is-a-repository-slug/) for the repository and `--name`. A slug also allows `.` and has a 62-character limit. Exclude `.` and `..`. A leading, trailing or repeated hyphen is valid only in a slug made entirely of hyphens.
+
+| Command after `bb repo` | Behavior |
+|---|---|
+| `get` (alias `view`) | Read the selected repository. Use `--fields` for a partial response. |
+| `create` | Create a Git repository at the explicit target. If you omit `--project-key`, Bitbucket selects the oldest project in the workspace. |
+| `update` (alias `edit`) | Supply at least one change. Use `--name SLUG` to rename the repository and change its URL. Pass `--description ""` to clear the description. Omitted settings stay unchanged. |
+| `delete --confirm WORKSPACE/REPO` | Repeat the exact explicit target, for example `bb repo delete -R acme/obsolete --confirm acme/obsolete`. Deletion is irreversible and runs without a prompt. Forks remain intact. |
+| `fork create --name SLUG` | Select the parent with the repository flags. Choose a different name in the same workspace, for example `bb repo fork create -R acme/widgets --name widgets-fork`. [Cloud limits new forks to the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/) as of July 1, 2026. |
+| `fork list` | List every fork Bitbucket returns for the selected parent. The CLI does not filter results by workspace. The first page is the default. Use `--all` to follow `next`. The query flags and output formats match `repo list`. |
+
+- `create`, `update` and `fork create` take `--description`, `--project-key` and either `--public` or `--private`. New repositories and forks default to private. The parent’s policy can prevent a public fork.
+- `get`, `list` and `fork list` accept `--output json --json-fields` with `description`, `full_name`, `is_private`, `links`, `mainbranch`, `name`, `project`, `scm`, `slug`, `updated_on` or `uuid`.
+- Single-object commands default to `--output text`. Details include the full name, visibility, description, project, main branch and web URL when available. JSON preserves the API object. For a rename or fork, the CLI adds `location` when the response has a safe `Location` header. It never fetches that URL. The CLI omits links with credentials, the configured token, a query or a fragment.
+- Only HTTP 204 confirms deletion. Text names the deleted repository. JSON for the example above is `{"workspace":"acme","repo":"obsolete","action":"deleted","ok":true}`.
+- A missing `--confirm` or fork `--name`, conflicting flags or `-R` with `repo list` exits 2. An invalid name, missing explicit target, mismatched confirmation, empty update or unsupported output exits 1 before HTTP.
+- Lookup and fork pages require HTTP 200. Creation requires HTTP 200 for a repository or HTTP 201 for a fork. An update first checks the exact target with GET. The CLI skips PUT if the lookup fails, redirects or identifies a different repository. PUT sends `If-Match: *`. Only HTTP 200 confirms an update. If PUT returns HTTP 201, the CLI reports that Bitbucket created a repository and exits 1.
+- API failures, conflicting identities and unexpected statuses exit 1. HTTP 202 means the server accepted the request without confirming completion. Check the repository before retrying. The CLI never follows write redirects, polls or retries.
 
 ## `bb branch` and `bb tag`
 
@@ -256,7 +279,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 
 - Supply `--title`, `--source <branch>` and `--destination <branch>`. Both branch names are required, including for forks.
 - Select the destination repository with `-R <workspace>/<repo>` or `--workspace` and `--repo`. Missing values come from the local Bitbucket origin.
-- For a fork, pass `--source-repo <workspace>/<repo>` to identify the repository that contains the source branch. Otherwise both branches belong to the destination repository. Use ASCII letters, digits, `-` or `_` in the workspace ID. The repository slug also allows `.` and has a 62-character limit. Neither `.` nor `..` is a valid slug.
+- For a fork, pass `--source-repo <workspace>/<repo>` to identify the repository that contains the source branch. Otherwise both branches belong to the destination repository. Bitbucket checks the relationship between repositories. A detached fork cannot open a new PR against its former parent. Use ASCII letters, digits, `-` or `_` in the workspace ID. The repository slug also allows `.` and has a 62-character limit. Neither `.` nor `..` is a valid slug.
 - Add `--draft` to create a draft. Repeat `--reviewer <UUID>` once per Bitbucket user. Use hyphenated UUIDs with or without braces. Omit `--reviewer` to keep Bitbucket's default reviewers. You can combine all three options.
 - `--description` (alias `--body`) sets the PR description. `--close-branch` requests deletion of the source branch after merge.
 - `--output text` (default) prints the created PR summary and URL when available. `--output json` prints the API response as received. Bitbucket can omit the reviewer list from this response.

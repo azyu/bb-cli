@@ -2,6 +2,8 @@
 
 - Workspaces: `GET /user/workspaces`
 - Repositories list: `GET /repositories/{workspace}`
+- `GET|POST|PUT|DELETE /repositories/{workspace}/{repo_slug}` returns HTTP 200 for lookups, creation and updates. Check the target with GET before PUT. A PUT 201 means creation. Report a rename’s `Location` without fetching it. Only DELETE 204 confirms deletion.
+- `GET|POST /repositories/{workspace}/{repo_slug}/forks` uses the parent path. GET returns HTTP 200 with paginated forks. POST sends a distinct `name` and the parent’s `workspace.slug`. Require HTTP 201 with the fork. New repositories and forks default to private in the CLI.
 - List or create branches with `GET|POST /repositories/{workspace}/{repo_slug}/refs/branches`. Use `/refs/tags` for tags. POST takes `name` and `target.hash` plus an optional tag `message`. Require HTTP 201.
 - Append the entire short ref name as one encoded segment for `GET` or `DELETE`. Require HTTP 200 for reads and HTTP 204 for deletion. Never follow write redirects.
 - Search code with `POST /workspaces/{workspace}/codesearch`. Preserve `query` and its filter order across pages. Send `request_id` and `pagination.next_cursor` for the next page.

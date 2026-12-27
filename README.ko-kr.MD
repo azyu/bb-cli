@@ -76,7 +76,7 @@ bb auth status
 ### 3. 자주 쓰는 명령 실행
 
 로컬 Bitbucket 저장소 안에서 실행하면 `bb`가 `remote.origin.url`을 읽어 `--workspace`와 `--repo`를 자동으로 추론합니다.
-`pr`, `pipeline`, `commit` 명령에서 저장소를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
+`repo`, `branch`, `tag`, `pr`, `pipeline`, `commit` 명령에서 저장소 1개를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
 
 ```bash
 bb pr list
@@ -90,7 +90,7 @@ bb pr task create 123 --comment-id 456 --content "빈 입력 테스트 추가"
 bb pr task list 123 --all
 bb pr task update 123 --task-id 789 --state RESOLVED
 bb pr create --title "My PR" --source feature --destination main
-bb pr create -R acme/widgets --source-repo dev/widgets --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70
+bb pr create -R acme/widgets --source-repo acme/widgets-fork --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
 bb pipeline list
 bb pipeline list --status FAILED --trigger-type MANUAL --limit 5
@@ -103,6 +103,23 @@ bb commit report delete --commit 110daa97 --id mysystem-001
 bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
+
+#### 저장소와 포크
+
+새 저장소와 포크는 기본으로 비공개입니다. 누구나 읽을 수 있도록 공개하려면 `--public`을 추가하세요. `repo create`에서는 워크스페이스와 저장소를 모두 지정하세요. `repo update`는 먼저 저장소가 있는지 확인합니다. 지정한 항목만 변경합니다.
+
+```bash
+bb repo list --workspace acme
+bb repo create -R acme/widgets --project-key APP
+bb repo get -R acme/widgets --output json
+bb repo update -R acme/widgets --description "Widget library"
+bb repo fork create -R acme/widgets --name widgets-fork
+bb repo fork list -R acme/widgets --all
+```
+
+2026년 7월 1일부터 [새 포크는 원본과 같은 워크스페이스에만 만들 수 있습니다](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/). `-R`로 원본을 지정하세요. `--name`에는 원본과 다른 슬러그를 입력하세요.
+
+주의: `bb repo delete`로 삭제한 저장소는 복구할 수 없습니다. Git에서 삭제 대상을 추론하지 않습니다. `-R acme/obsolete`처럼 대상을 직접 지정하세요. `--confirm acme/obsolete`에 같은 값을 입력하면 추가 확인 없이 삭제합니다.
 
 #### 브랜치와 태그
 
@@ -235,7 +252,8 @@ bb completion zsh
 | 그룹 | 서브커맨드 |
 |------|-----------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
-| `bb repo` | `list` |
+| `bb repo` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
+| `bb repo fork` | `list`, `create` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
@@ -278,7 +296,7 @@ bb completion zsh
 
 `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
-`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`repo delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 GET 요청에 `--all`, `--limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
@@ -348,7 +366,11 @@ bb auth status --profile work
 
 | 명령 | 필요 권한 |
 |------|-----------|
-| `bb repo list` | `read:repository` |
+| `bb repo list/get`, `bb repo fork list` | `read:repository:bitbucket` |
+| `bb repo create` | `admin:repository:bitbucket` |
+| `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |
+| `bb repo delete` | `delete:repository:bitbucket` |
+| `bb repo fork create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |

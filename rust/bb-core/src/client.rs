@@ -31,6 +31,7 @@ pub(crate) enum MergeResponse {
 
 enum RequestBody {
     Json(Value),
+    RepositoryUpdate(Value),
     SensitiveJson(Value),
     Multipart(Form),
 }
@@ -347,6 +348,64 @@ impl Client {
         decode_json(expect_status(response, StatusCode::OK)?)
     }
 
+    pub(crate) fn repository_for_update(&self, path: &str) -> Result<Value, CliError> {
+        // A redirected lookup cannot establish that the original PUT target still exists.
+        let response =
+            self.send_url_with_redirects(Method::GET, self.request_url(path, &[])?, None, false)?;
+        decode_json(expect_status(response, StatusCode::OK)?)
+    }
+
+    pub(crate) fn write_repository(
+        &self,
+        method: Method,
+        path: &str,
+        body: Value,
+        expected: StatusCode,
+    ) -> Result<(Value, Option<String>), CliError> {
+        let update = method == Method::PUT;
+        let payload = if update {
+            RequestBody::RepositoryUpdate(body)
+        } else {
+            RequestBody::Json(body)
+        };
+        let response = self.send_url_with_redirects(
+            method,
+            self.request_url(path, &[])?,
+            Some(payload),
+            false,
+        )?;
+        let location = self
+            .safe_location(&response)
+            .filter(|url| !url.contains(['?', '#']));
+        if update && response.status() == StatusCode::CREATED {
+            let mut body = String::from(
+                "Bitbucket created a repository instead of updating it. Check the repository before retrying",
+            );
+            if let Some(location) = location {
+                body.push_str(&format!(". Location: {location}"));
+            }
+            return Err(CliError::Api { status: 201, body });
+        }
+        let value = expect_status(response, expected)?
+            .json()
+            .map_err(|_| CliError::Api {
+                status: expected.as_u16(),
+                body: "could not read the repository. Check the repository before retrying".into(),
+            })?;
+        Ok((value, location))
+    }
+
+    fn safe_location(&self, response: &Response) -> Option<String> {
+        response_location(response).filter(|location| {
+            !location.contains(&self.token)
+                && response.url().join(location).is_ok_and(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                })
+        })
+    }
+
     pub(crate) fn write_commit_comment(
         &self,
         method: Method,
@@ -361,14 +420,7 @@ impl Client {
         )?;
         // Cloud documents a 201 with Location and no response schema for both POST and PUT.
         let response = expect_status(response, StatusCode::CREATED)?;
-        let location = response_location(&response).filter(|location| {
-            !location.contains(&self.token)
-                && response.url().join(location).is_ok_and(|url| {
-                    matches!(url.scheme(), "http" | "https")
-                        && url.username().is_empty()
-                        && url.password().is_none()
-                })
-        });
+        let location = self.safe_location(&response);
         let invalid = || CliError::Api {
             status: 201,
             body: "could not read the comment. Check the commit before retrying".into(),
@@ -547,6 +599,9 @@ impl Client {
             request = match body.take() {
                 Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
                     request.json(&payload)
+                }
+                Some(RequestBody::RepositoryUpdate(payload)) => {
+                    request.header(header::IF_MATCH, "*").json(&payload)
                 }
                 Some(RequestBody::Multipart(form)) => request.multipart(form),
                 None => request,

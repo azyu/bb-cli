@@ -105,6 +105,42 @@ pub struct RepoListRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct RepoTargetRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: RepoAction,
+}
+
+#[derive(Debug, Clone)]
+pub struct RepoSettings {
+    pub description: Option<String>,
+    pub project_key: Option<String>,
+    pub is_private: Option<bool>,
+}
+
+#[derive(Debug, Clone)]
+pub enum RepoAction {
+    Get {
+        fields: Option<String>,
+        json_fields: Option<String>,
+    },
+    Create(RepoSettings),
+    Update {
+        name: Option<String>,
+        settings: RepoSettings,
+    },
+    Delete {
+        confirm: String,
+    },
+    Fork {
+        name: String,
+        settings: RepoSettings,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct RefRequest {
     pub kind: RefKind,
     pub workspace: Option<String>,
@@ -568,6 +604,12 @@ pub enum AuthRequest {
 pub enum RepoRequest {
     Help,
     List(RepoListRequest),
+    Target(RepoTargetRequest),
+    ForkHelp,
+    ForkList {
+        list: RepoListRequest,
+        repo: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone)]

@@ -1,4 +1,4 @@
-use bb_core::{CommitRequest, PipelineRequest, PrRequest, Request};
+use bb_core::{CommitRequest, PipelineRequest, PrRequest, RepoRequest, Request};
 
 #[derive(Debug, Clone)]
 pub(super) struct RepositoryTarget {
@@ -29,6 +29,12 @@ pub(super) fn apply_repository_target(
     target: RepositoryTarget,
 ) -> Result<(), clap::Error> {
     match request {
+        Request::Repo(RepoRequest::Target(request)) => {
+            set_repository_target(&mut request.workspace, &mut request.repo, target)
+        }
+        Request::Repo(RepoRequest::ForkList { list, repo }) => {
+            set_repository_target(&mut list.workspace, repo, target)
+        }
         Request::Ref(request) => {
             set_repository_target(&mut request.workspace, &mut request.repo, target)
         }
