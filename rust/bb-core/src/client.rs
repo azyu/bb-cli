@@ -83,7 +83,13 @@ impl Client {
 
     pub(crate) fn verify_user(&self) -> Result<(), CliError> {
         // Only the original /user response can confirm access. Never echo server details.
-        let network_error = |_| {
+        let network_error = |error: reqwest::Error| {
+            if error.is_builder() {
+                return CliError::Config(
+                    "the saved token contains characters that cannot be sent. Run bb auth login again."
+                        .into(),
+                );
+            }
             CliError::Io(
                 "GET /user failed: network error. Check the API URL and connection.".into(),
             )
@@ -98,7 +104,7 @@ impl Client {
             let mut error = response_error(response, &self.token, false);
             if let CliError::Api { body, .. } = &mut error {
                 body.push_str(match status {
-                    StatusCode::UNAUTHORIZED => ". GET /user: authentication rejected. Check the saved credentials.",
+                    StatusCode::UNAUTHORIZED => ". GET /user: authentication rejected. Check the saved credentials. This endpoint does not accept repository, project or workspace access tokens, even if they work on their own resource.",
                     StatusCode::FORBIDDEN => ". GET /user: check the token type and scope (read:user:bitbucket for API tokens, account for OAuth). Resource tokens may lack access.",
                     _ => ". GET /user requires a direct 200 OK.",
                 });
@@ -107,7 +113,7 @@ impl Client {
         }
         let invalid = || CliError::Api {
             status: 200,
-            body: "GET /user: expected a JSON user or account object".into(),
+            body: "GET /user: expected a JSON account object".into(),
         };
         if let Some(mime) = response.headers().get(header::CONTENT_TYPE)
             && !mime.to_str().is_ok_and(is_json_content_type)
@@ -116,7 +122,10 @@ impl Client {
         }
         let bytes = response.bytes().map_err(network_error)?;
         let user: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        if !matches!(user["type"].as_str(), Some("user" | "account")) || user.get("error").is_some()
+        if !matches!(
+            user["type"].as_str(),
+            Some("user" | "account" | "app_user" | "team")
+        ) || user.get("error").is_some()
         {
             return Err(invalid());
         }

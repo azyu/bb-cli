@@ -65,7 +65,7 @@ bb auth status --verify  # Ask Bitbucket for the current user
 
 `--verify` sends one [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get) to the profile's API. Success confirms access to the current user only. Repository permissions are a separate check.
 
-HTTP 401 means Bitbucket rejected authentication. For HTTP 403, check the token type and scope. API tokens need `read:user:bitbucket`. OAuth requires `account`. A repository, project or workspace access token can still work on its own resource even if Bitbucket denies the user lookup.
+HTTP 401 means Bitbucket rejected authentication. Bitbucket gives the same answer to a repository, project or workspace access token, because [`GET /user` does not support them](https://jira.atlassian.com/browse/BCLOUD-23528). Such a token can still work on its own resource. For HTTP 403, check the token type and scope. API tokens need `read:user:bitbucket`. OAuth requires `account`.
 
 > [!TIP]
 > To use multiple accounts, save each under a profile name. You can switch the active profile or override it for a single command:

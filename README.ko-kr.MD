@@ -65,7 +65,7 @@ bb auth status --verify  # Bitbucket에서 현재 사용자 조회
 
 `--verify`를 지정하면 프로필에 설정된 API로 [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get)를 1회 요청합니다. 성공하면 현재 사용자 조회 권한을 확인할 수 있습니다. 저장소 권한은 별도로 확인해야 합니다.
 
-HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. HTTP 403이면 토큰 유형과 권한을 확인하세요. API 토큰에는 `read:user:bitbucket` 권한이 필요합니다. OAuth에는 `account` 권한이 필요합니다. 저장소, 프로젝트, 워크스페이스 액세스 토큰은 현재 사용자 조회가 거부돼도 해당 리소스에 계속 사용할 수 있습니다.
+HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. 저장소, 프로젝트, 워크스페이스 액세스 토큰을 사용해도 같은 응답을 받습니다. [`GET /user`가 이 토큰들을 지원하지 않기 때문입니다](https://jira.atlassian.com/browse/BCLOUD-23528). 이 토큰들은 해당 리소스에 계속 사용할 수 있습니다. HTTP 403이면 토큰 유형과 권한을 확인하세요. API 토큰에는 `read:user:bitbucket` 권한이 필요합니다. OAuth에는 `account` 권한이 필요합니다.
 
 > [!TIP]
 > 계정이 여러 개라면 프로필 이름을 붙여 저장해 두세요. 기본 프로필을 바꾸거나 특정 명령에만 다른 프로필을 적용할 수 있습니다.

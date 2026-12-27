@@ -51,7 +51,7 @@
   - `auth switch` requires `--profile <NAME>`. Show it in the usage line.
 - Environment-variable precedence is limited to config-path resolution and `auth login` input resolution; general command execution does not have a global env-over-config override layer. In particular there is no environment variable that selects a stored profile.
 - `auth status` stays offline unless the caller passes `--verify`. Resolve the selected credential once. A missing profile, blank token or Keychain failure must stop verification before HTTP.
-- Verification sends one authenticated `GET /user` under the selected API base URL. Never follow redirects or retry. Require HTTP 200 with a JSON object whose `type` is `user` or `account` and which has no `error` field. Neither email nor UUID is required.
+- Verification sends one authenticated `GET /user` under the selected API base URL. Never follow redirects or retry. Require HTTP 200 with a JSON object whose `type` is `user`, `app_user`, `team` or `account` and which has no `error` field. Neither email nor UUID is required.
 - Report only the result of this identity check. Keep response data, credentials and request URLs out of verification diagnostics. Distinguish HTTP 401, HTTP 403 and network failures. Denial of user access does not establish token expiry.
 - Omit configuration values from decoding errors. Report the line and column instead. Redact status fields that contain the selected token and URLs with embedded credentials, queries or fragments.
 

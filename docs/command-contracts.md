@@ -53,10 +53,10 @@ This document is the contract baseline for `bb` command behavior.
 ### `bb auth status [--verify]`
 - Use the active profile unless `--profile <name>` selects another for this invocation. Both modes produce text only and leave the config unchanged.
 - By default, show the local profile name, base URL, token storage, auth mode and token configuration state. Hide unsafe URLs. A blank file token reports `Token: not configured`. No HTTP request runs.
-- `--verify` sends one bodyless `GET /user` to the selected profile's API base URL with its saved Basic or Bearer credentials. A direct HTTP 200 with a JSON `user` or `account` object confirms only current-user access. Print the profile name and result without printing the account data.
+- `--verify` sends one bodyless `GET /user` to the selected profile's API base URL with its saved Basic or Bearer credentials. A direct HTTP 200 with a JSON account object (`user`, `app_user`, `team` or `account`) confirms only current-user access. Print the profile name and result without printing the account data.
 - Runtime failures exit 1 with a diagnostic on stderr and no stdout.
   - A missing profile or inaccessible Keychain entry fails locally. Verification also fails locally for a blank token.
-  - HTTP 401 means authentication was rejected. HTTP 403 can indicate insufficient scope or an unsupported token type. Repository, project and workspace tokens may still work on their own resources.
+  - HTTP 401 means authentication was rejected or the token type is not supported here. Repository, project and workspace access tokens are not supported by `GET /user` but can still work on their own resources. HTTP 403 can indicate insufficient scope or an unsupported token type.
   - Report network failures separately. Reject redirects, other HTTP statuses, malformed responses and error objects. Omit server messages and request URLs.
 
 ### `bb auth list`

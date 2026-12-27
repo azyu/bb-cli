@@ -63,7 +63,7 @@ bb version
 - `login` - Save a profile and set it active. New profiles default to plaintext config storage. On macOS, use `--keychain --with-token` to opt in or migrate the named profile. Keychain remains selected until logout. Never retry a failed Keychain login without the flag to bypass the failure.
 - Personal API tokens support Basic with the Atlassian account email or Bearer with the token alone. For Bearer, omit `--username` and unset `BITBUCKET_USERNAME` before login. Use Bearer for repository, project and workspace access tokens.
 - `status` checks the selected profile offline. `Token: configured` only indicates local availability. Use `bb auth status --verify` to send one `GET /user` to that profile's API. Success confirms current-user access only. This command uses text output. Check the exit code and stderr.
-- HTTP 401 means authentication was rejected. For HTTP 403, check the token type and scope (`read:user:bitbucket` for API tokens, `account` for OAuth). A resource token can still work on its own resource. Do not infer expiry from a denied user lookup.
+- HTTP 401 means authentication was rejected. A valid repository, project or workspace access token also fails here, because `GET /user` does not support it. Test such a token on its own resource. For HTTP 403, check the token type and scope (`read:user:bitbucket` for API tokens, `account` for OAuth). Do not infer expiry from a denied user lookup.
 - `list` - List saved profiles and mark the active one.
 - `switch --profile <name>` - Set the active profile without re-entering credentials.
 - `logout` - Remove the selected profile and its Keychain entry, if any.

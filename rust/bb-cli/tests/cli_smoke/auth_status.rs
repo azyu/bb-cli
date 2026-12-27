@@ -129,6 +129,20 @@ fn missing_credentials_fail_before_http() {
 }
 
 #[test]
+fn a_token_that_cannot_be_sent_is_not_a_network_error() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let mut saved = config(&server.base_url());
+    saved["profiles"]["bot"]["token"] = json!("bot-marker\n");
+    let error = failure(run(&saved, VERIFY));
+    assert!(error.contains("saved token"), "{error}");
+    assert!(!error.contains("network"), "{error}");
+    any.assert_hits(0);
+}
+
+#[test]
 fn requires_a_direct_200_with_a_current_user_or_account() {
     for (status, body) in [
         (200, ""),
@@ -164,6 +178,20 @@ fn requires_a_direct_200_with_a_current_user_or_account() {
 }
 
 #[test]
+fn accepts_every_documented_account_type() {
+    for kind in ["user", "app_user", "team"] {
+        let server = MockServer::start();
+        let user = server.mock(|when, then| {
+            when.method(GET).path("/user");
+            then.json_body(json!({"type":kind,"display_name":"private-marker"}));
+        });
+        let output = run(&config(&server.base_url()), VERIFY);
+        assert!(output.status.success(), "{kind}: {output:?}");
+        user.assert();
+    }
+}
+
+#[test]
 fn distinguishes_rejected_authentication_from_scope_and_other_failures() {
     for (status, reason) in [
         (401, "authentication rejected"),
@@ -186,6 +214,9 @@ fn distinguishes_rejected_authentication_from_scope_and_other_failures() {
         );
         assert!(error.contains(reason), "{error}");
         assert!(!error.contains("expired"));
+        if status == 401 {
+            assert!(error.contains("repository, project or workspace access tokens"));
+        }
         if status == 403 {
             assert!(error.contains("token type"));
         }
