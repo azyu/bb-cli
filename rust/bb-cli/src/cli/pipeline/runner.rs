@@ -36,15 +36,16 @@ enum RunnerCommand {
     Get(Item),
     /// Create a runner record. The CLI discards one-time registration credentials
     #[command(after_help = "\
-Use the Bitbucket setup flow if you need installation credentials.
+This runner cannot be installed later, because Bitbucket shows its credentials only once.
+To install a runner, use the Bitbucket setup flow. That flow creates a separate runner.
 
 Example
   bb pipeline runner create -R acme/widgets --name Builder --label self.hosted --label linux --label ci.fast")]
     Create {
-        /// Nonblank runner name
+        /// Nonblank runner name of at most 50 characters
         #[arg(long)]
         name: String,
-        /// Repeat per label. Use lowercase letters, digits and dots, up to 10 custom labels
+        /// Repeat per label. Use one platform label and up to 10 custom labels of lowercase letters, digits and dots
         #[arg(long = "label", value_name = "LABEL")]
         labels: Vec<String>,
         #[arg(long, value_name = "text|json", default_value = "text")]
@@ -58,7 +59,7 @@ Example
         /// New nonblank name. Omit to keep the current name
         #[arg(long)]
         name: Option<String>,
-        /// Replace custom labels (repeatable). Omit to keep all labels. System labels stay
+        /// Replace custom labels (repeatable). Omit to keep all labels. System labels stay. A platform label replaces the current one
         #[arg(long = "label", value_name = "LABEL")]
         labels: Vec<String>,
     },

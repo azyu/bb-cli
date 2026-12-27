@@ -12,11 +12,15 @@ use super::super::support::{
 use crate::client::Client;
 use crate::{CliError, ListOutput, RunnerAction, RunnerRequest, WriteOutput, render};
 
-fn system_label(label: &str) -> bool {
+fn platform_label(label: &str) -> bool {
     matches!(
         label,
-        "self.hosted" | "linux" | "linux.arm64" | "linux.shell" | "windows" | "macos"
+        "linux" | "linux.arm64" | "linux.shell" | "windows" | "macos"
     )
+}
+
+fn system_label(label: &str) -> bool {
+    label == "self.hosted" || platform_label(label)
 }
 
 fn valid_labels(labels: &[String]) -> bool {
@@ -41,6 +45,17 @@ fn validate_changes(name: Option<&str>, labels: &[String]) -> Result<(), CliErro
     if name.is_some_and(|name| !valid_name(name)) {
         return Err(CliError::InvalidInput(
             "--name must be nonblank and contain no URLs or control characters".into(),
+        ));
+    }
+    if name.is_some_and(|name| name.encode_utf16().count() > 50) {
+        return Err(CliError::InvalidInput(
+            "--name must have at most 50 characters. An emoji can count as two".into(),
+        ));
+    }
+    if labels.iter().filter(|s| platform_label(s)).count() > 1 {
+        return Err(CliError::InvalidInput(
+            "a runner has one platform label: linux, linux.arm64, linux.shell, windows or macos"
+                .into(),
         ));
     }
     if !valid_labels(labels) {
@@ -166,7 +181,11 @@ impl Runner {
     }
 }
 
-pub(super) fn handle(request: &RunnerRequest, stdout: &mut impl Write) -> Result<(), CliError> {
+pub(super) fn handle(
+    request: &RunnerRequest,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> Result<(), CliError> {
     let workspace = request.workspace.as_deref().ok_or_else(|| {
         CliError::InvalidInput(
             "select a repository with -R WORKSPACE/REPO or specify --workspace".into(),
@@ -224,23 +243,43 @@ pub(super) fn handle(request: &RunnerRequest, stdout: &mut impl Write) -> Result
             Method::POST
         };
         let body = json!({"name":name, "labels":labels});
-        let value = client.request_object(method, &path, &[], Some(body), StatusCode::OK)?;
         let unconfirmed = || CliError::Api {
             status: 200,
             body: "unexpected runner response. Check the runner before retrying".into(),
         };
-        let runner = parse(&value).map_err(|_| unconfirmed())?;
-        if runner.echoes(prior)
-            || name != runner.name
-            || labels.iter().any(|s| !runner.labels.contains(s))
-            || runner
-                .labels
-                .iter()
-                .any(|s| !labels.contains(s) && (selected.is_some() || !system_label(s)))
-        {
+        let checked = |value: &Value| parse(value).ok().filter(|runner| !runner.echoes(prior));
+        let matches = |runner: &Runner| {
+            name == runner.name
+                && labels.iter().all(|s| runner.labels.contains(s))
+                && runner
+                    .labels
+                    .iter()
+                    .all(|s| labels.contains(s) || (selected.is_none() && system_label(s)))
+        };
+        let value = client
+            .request_object(method, &path, &[], Some(body), StatusCode::OK)
+            .map_err(|error| match error {
+                // Bitbucket has already accepted the write when only its body is unusable.
+                CliError::Internal(_) => unconfirmed(),
+                other => other,
+            })?;
+        let runner = checked(&value).ok_or_else(unconfirmed)?;
+        if matches(&runner) {
+            return Ok(runner);
+        }
+        if selected.is_none() {
             return Err(unconfirmed());
         }
-        Ok(runner)
+        // Bitbucket can answer a successful PUT with the runner as it was before the update.
+        let answered = private_values([&value], token);
+        read()
+            .ok()
+            .and_then(|value| checked(&value))
+            .filter(|runner| matches(runner) && !runner.echoes(&answered))
+            .ok_or_else(|| CliError::Api {
+                status: 200,
+                body: "Bitbucket accepted the update, but another read did not show it. Check the runner before retrying".into(),
+            })
     };
     let (title, runner) = match &request.action {
         RunnerAction::List { all } => {
@@ -272,9 +311,10 @@ pub(super) fn handle(request: &RunnerRequest, stdout: &mut impl Write) -> Result
                 current.name.clone_from(name);
             }
             if !labels.is_empty() {
-                current
-                    .labels
-                    .retain(|s| system_label(s) && !labels.contains(s));
+                let new_platform = labels.iter().any(|s| platform_label(s));
+                current.labels.retain(|s| {
+                    system_label(s) && !labels.contains(s) && !(new_platform && platform_label(s))
+                });
                 current.labels.extend_from_slice(labels);
             }
             if current.echoes(&private) {
@@ -298,6 +338,13 @@ pub(super) fn handle(request: &RunnerRequest, stdout: &mut impl Write) -> Result
             return writeln!(stdout, "Deleted runner {confirm}").map_err(CliError::from);
         }
     };
+    if matches!(request.action, RunnerAction::Create { .. }) {
+        // A closed stderr must not hide the runner that now exists.
+        let _ = writeln!(
+            stderr,
+            "This runner cannot be installed, because the CLI discards its one-time credentials. To install a runner, add one in Bitbucket and delete this one."
+        );
+    }
     if json_output {
         return render::print_json(stdout, &runner);
     }

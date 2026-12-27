@@ -59,10 +59,11 @@ const PIPELINE_STEPS_JSON_FIELDS: &[&str] = &[
     "uuid",
 ];
 
-pub(super) fn handle_pipeline<R: Read, O: Write>(
+pub(super) fn handle_pipeline<R: Read, O: Write, E: Write>(
     request: &PipelineRequest,
     stdin: &mut R,
     stdout: &mut O,
+    stderr: &mut E,
 ) -> Result<(), CliError> {
     match request {
         PipelineRequest::Help => {
@@ -78,7 +79,7 @@ pub(super) fn handle_pipeline<R: Read, O: Write>(
         PipelineRequest::RunnerHelp => {
             write!(stdout, "{}", render::pipeline_runner_usage()).map_err(CliError::from)
         }
-        PipelineRequest::Runner(request) => runner::handle(request, stdout),
+        PipelineRequest::Runner(request) => runner::handle(request, stdout, stderr),
         PipelineRequest::Log(request) => handle_pipeline_log(request, stdout),
         PipelineRequest::Run(request) => handle_pipeline_run(request, stdin, stdout),
         PipelineRequest::Stop(request) => handle_pipeline_stop(request, stdout),

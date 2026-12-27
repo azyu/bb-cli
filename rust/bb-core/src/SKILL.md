@@ -191,7 +191,7 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 
 Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` or both `--workspace` and `--repo` for a repository. Use `--workspace` alone for the workspace. Find the runner UUID with `runner list --all`. JSON includes only `uuid`, `name`, `labels` and `state.status` for reads and saves.
 
-`runner create` requires `--name` and discards one-time registration credentials. Use Bitbucket's setup flow if you need to install a runner. Repeat `--label` for each distinct label using lowercase letters, digits and dots. The limit is 10 custom labels plus system defaults. On update, supplying labels replaces custom labels. Omit `--label` to keep all labels. Omit `--name` to keep the name. For deletion, repeat the exact target and UUID in `--confirm WORKSPACE/REPO/UUID` or `--confirm WORKSPACE/UUID`. Check the runner before retrying any failed write.
+`runner create` requires `--name` and discards one-time registration credentials, so that runner can never be installed. Do not use it to install a runner. Bitbucket's setup flow creates a separate runner for that. Repeat `--label` for each distinct label using lowercase letters, digits and dots. The limits are 10 custom labels, one platform label and a name of 50 characters. On update, supplying labels replaces custom labels. A new platform label replaces the current one. Omit `--label` to keep all labels. Omit `--name` to keep the name. For deletion, repeat the exact target and UUID in `--confirm WORKSPACE/REPO/UUID` or `--confirm WORKSPACE/UUID`. Check the runner before retrying any failed write.
 
 ### deployment
 
