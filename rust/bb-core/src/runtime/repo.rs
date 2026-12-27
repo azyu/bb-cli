@@ -111,7 +111,7 @@ fn repo_target(workspace: Option<&str>, repo: Option<&str>) -> Result<(String, S
     Ok((workspace, repo))
 }
 
-fn validate_slug(flag: &str, slug: &str) -> Result<(), CliError> {
+pub(super) fn validate_slug(flag: &str, slug: &str) -> Result<(), CliError> {
     if !context::valid_repo_slug(slug)
         || (!slug.bytes().all(|b| b == b'-')
             && (slug.starts_with('-') || slug.ends_with('-') || slug.contains("--")))
@@ -123,7 +123,7 @@ fn validate_slug(flag: &str, slug: &str) -> Result<(), CliError> {
     Ok(())
 }
 
-fn is_repository(value: &Value, expected: Option<&str>, partial: bool) -> bool {
+pub(super) fn is_repository(value: &Value, expected: Option<&str>, partial: bool) -> bool {
     if !value.is_object()
         || value.get("error").is_some()
         || value.get("type").is_some_and(|kind| kind != "repository")

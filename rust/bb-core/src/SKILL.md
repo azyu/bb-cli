@@ -55,7 +55,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `repo delete`, `project delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `repo delete`, `project delete`, `repo permission remove`, `project permission remove`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -77,6 +77,7 @@ bb version
 - `delete` is irreversible. Get explicit approval first. Supply the full target and repeat it with `--confirm WORKSPACE/REPO`. The CLI never infers a deletion target or prompts for confirmation. It reads the target first and deletes it by UUID, so the token needs `read:repository:bitbucket` and `delete:repository:bitbucket`.
 - `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent.
 - HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` appears as `location` in JSON. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
+- `permission list|get|set|remove` requires an explicit `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Use `read:repository:bitbucket` for reads and `admin:repository:bitbucket` plus the permission scope below for changes.
 
 ### project
 
@@ -85,6 +86,15 @@ bb version
 - `update KEY` (alias `edit`) checks the key before PUT. Supply only the settings to change. Use `--name`, `--description`, `--public` or `--private`. A PUT 201 means Bitbucket created a project. Inspect the project before retrying.
 - `delete KEY` requires `--workspace ID --confirm ID/KEY`. Only empty projects can be deleted. Deletion is irreversible and runs without prompting.
 - Reads require `read:project:bitbucket`. Writes require `admin:project:bitbucket`. The update lookup also requires read access.
+- `permission list|get|set|remove` requires explicit `--workspace WORKSPACE --key KEY`. Permission changes also require the corresponding permission scope below.
+
+#### Direct grants on repositories and projects
+
+- Use an administrator's personal API token. Resource access tokens cannot read or change permissions. For HTTP 403, check administrator access and scopes.
+- `permission list` requires `--users` or `--groups`. Pass `--all` for every page. Use `permission get` with one `--user` (Atlassian account ID or brace-wrapped UUID) or `--group` (slug). In a workspace with user management at admin.atlassian.com, the slug is the group UUID without braces. A result of `none` means no direct grant. Inherited access can remain.
+- Copy the exact `account_id` or brace-wrapped `uuid` from a user record. Never substitute a username, nickname or display name. For an account ID without a colon, `set` and `remove` first check the grant with `read:repository:bitbucket` or `read:project:bitbucket`. If Bitbucket omits the account ID or returns a different ID, stop and obtain the intended user's brace-wrapped UUID.
+- Use the same selector for `permission set --permission read|write|admin`. Only projects accept `create-repo`. Add `write:permission:bitbucket` to the resource admin scope.
+- Get approval before `permission remove`. Add `delete:permission:bitbucket` to the resource admin scope. Repeat the full target with `--confirm`, e.g. `repo/acme/widgets/group/devs` or `project/acme/APP/user/USER_ID`. Only HTTP 204 confirms removal of the direct grant.
 
 ### branch
 
@@ -209,6 +219,10 @@ bb repo create --help
 bb repo update --help
 bb repo delete --help
 bb repo fork create --help
+bb repo permission set --help
+bb repo permission remove --help
+bb project permission set --help
+bb project permission remove --help
 bb project create --help
 bb project update --help
 bb project delete --help
@@ -254,6 +268,8 @@ bb repo get -R acme/widgets --output json
 bb repo fork list -R acme/widgets --all --output json
 bb project list --workspace acme --all --output json
 bb project get APP --workspace acme --output json
+bb repo permission list -R acme/widgets --users --all --output json
+bb project permission get --workspace acme --key APP --group devs --output json
 bb branch list -R acme/widgets --all --output json
 bb branch get feature/one -R acme/widgets --output json
 bb tag list -R acme/widgets --sort name --output json
@@ -295,6 +311,8 @@ bb project update APP --workspace acme --description "Mobile apps" --output json
 bb repo create -R acme/widgets --project-key APP --output json
 bb repo update -R acme/widgets --description "Widget library" --output json
 bb repo fork create -R acme/widgets --name widgets-fork --output json
+bb repo permission set -R acme/widgets --group devs --permission write --output json
+bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs --output json
 bb branch create feature/one -R acme/widgets --target main
 bb tag create v1.0 -R acme/widgets --target 1234abcd --message "Release 1.0"
 bb snippet create --workspace acme --title "Notes" --file notes.txt --output json

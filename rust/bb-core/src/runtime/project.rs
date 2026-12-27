@@ -4,8 +4,8 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::support::{
-    bare_uuid, client_from_profile, collect_query, parse_json_fields, parse_list_output,
-    parse_write_output, print_json_list, print_json_object,
+    client_from_profile, collect_query, parse_json_fields, parse_list_output, parse_write_output,
+    print_json_list, print_json_object, validate_workspace,
 };
 use crate::{CliError, ListOutput, ProjectAction, ProjectRequest, WriteOutput, context, render};
 
@@ -24,7 +24,7 @@ const PROJECT_FIELDS: &[&str] = &[
     "uuid",
 ];
 
-fn validate_key(key: &str) -> Result<(), CliError> {
+pub(super) fn validate_key(key: &str) -> Result<(), CliError> {
     if matches!(key, "" | "." | "..")
         || !key
             .bytes()
@@ -37,7 +37,7 @@ fn validate_key(key: &str) -> Result<(), CliError> {
     Ok(())
 }
 
-fn is_project(value: &Value, workspace: &str, key: Option<&str>, partial: bool) -> bool {
+pub(super) fn is_project(value: &Value, workspace: &str, key: Option<&str>, partial: bool) -> bool {
     let workspace_field = if workspace.starts_with('{') {
         "uuid"
     } else {
@@ -104,12 +104,7 @@ pub(super) fn handle_project(
         }
         None => context::resolve_repo_target(None, None, false)?.0,
     };
-    let workspace_uuid = workspace.starts_with('{') && bare_uuid(&workspace).is_some();
-    if !context::valid_workspace_id(&workspace) && !workspace_uuid {
-        return Err(CliError::InvalidInput(
-            "expected a workspace ID or brace-wrapped UUID".into(),
-        ));
-    }
+    validate_workspace(&workspace)?;
     let collection = format!("/workspaces/{workspace}/projects");
     let client = || client_from_profile(request.profile.as_deref());
     let select = |key: &str| -> Result<_, CliError> {

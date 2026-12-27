@@ -165,6 +165,19 @@ pub(super) fn bare_uuid(value: &str) -> Option<&str> {
     .then_some(uuid)
 }
 
+pub(super) fn braced_uuid(value: &str) -> bool {
+    value.starts_with('{') && bare_uuid(value).is_some()
+}
+
+pub(super) fn validate_workspace(workspace: &str) -> Result<(), CliError> {
+    if !crate::context::valid_workspace_id(workspace) && !braced_uuid(workspace) {
+        return Err(CliError::InvalidInput(
+            "expected a workspace ID or brace-wrapped UUID".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn review_id(name: &str, value: Option<&str>) -> Result<u64, CliError> {
     let value = required_string(&format!("{name} is required"), value)?;
     value

@@ -808,10 +808,16 @@ fn help_contract_examples_parse_with_the_real_parser() {
         parse_from(["bb", "repo", "fork", "create", "--help"])
             .unwrap_err()
             .to_string(),
+        parse_from(["bb", "repo", "permission", "--help"])
+            .unwrap_err()
+            .to_string(),
         parse_from(["bb", "project", "--help"])
             .unwrap_err()
             .to_string(),
         parse_from(["bb", "project", "delete", "--help"])
+            .unwrap_err()
+            .to_string(),
+        parse_from(["bb", "project", "permission", "--help"])
             .unwrap_err()
             .to_string(),
         parse_from(["bb", "branch", "--help"])

@@ -1,9 +1,11 @@
 use bb_core::{ProjectAction, ProjectRequest, Request};
 use clap::{Args, Subcommand};
 
+use super::permission::{self, PermissionCommand};
+
 #[derive(Debug, Args)]
 pub(super) struct ProjectArgs {
-    /// Workspace ID or brace-wrapped UUID (defaults to the Bitbucket origin except for delete)
+    /// Workspace ID or brace-wrapped UUID (required for delete and permission)
     #[arg(long, global = true)]
     workspace: Option<String>,
     #[command(subcommand)]
@@ -12,6 +14,14 @@ pub(super) struct ProjectArgs {
 
 #[derive(Debug, Subcommand)]
 enum ProjectCommand {
+    /// Inspect or change direct user and group grants on an explicit project
+    #[command(
+        after_help = "Supply --workspace and --key. Use an Atlassian account ID or brace-wrapped user UUID for --user. For account IDs without a colon, set and remove first check the grant with read:project:bitbucket. Inherited access can remain after removal.\n\nExamples\n  bb project permission list --workspace acme --key APP --groups --all\n  bb project permission set --workspace acme --key APP --group devs --permission create-repo\n  bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs"
+    )]
+    Permission {
+        #[command(subcommand)]
+        command: Option<PermissionCommand<permission::Project>>,
+    },
     /// List workspace projects (first page by default)
     List {
         /// Follow all pages. Include next when using --fields
@@ -98,6 +108,14 @@ struct Settings {
 pub(super) fn map_request(args: ProjectArgs, profile: Option<String>) -> Request {
     let (action, output) = match args.command {
         None => return Request::ProjectHelp,
+        Some(ProjectCommand::Permission { command }) => {
+            return permission::map_request(command, profile, |target| {
+                (
+                    args.workspace,
+                    bb_core::PermissionScope::Project(target.key),
+                )
+            });
+        }
         Some(ProjectCommand::List {
             all,
             fields,
