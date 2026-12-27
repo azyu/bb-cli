@@ -179,7 +179,7 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 - Use `list` and `get UUID` (alias `view`) for deployment history. Use `environment list` and `environment get UUID` for environments. Use the UUID from the corresponding list, with or without braces. Both lists return one page unless you pass `--all`. Include `next` with `--fields` and `--all`.
 - `environment create --name NAME --type TEST` creates an environment. The other types are `STAGING` and `PRODUCTION`. HTTP 201 returns the environment.
 - `environment update UUID --input FILE` (alias `edit`) submits the complete JSON object to `/changes`. Use `--input -` for stdin. Cloud publishes no ordering fields. HTTP 202 with `state: "ACCEPTED"` confirms only submission. Use `environment get` to check the result.
-- `environment delete UUID` requires an explicit repository plus `--confirm WORKSPACE/REPO/UUID`. Repeat the exact UUID, including any braces. The CLI sends DELETE without prompting. Only HTTP 204 confirms deletion.
+- `environment delete UUID` requires an explicit repository plus `--confirm WORKSPACE/REPO/UUID`. Repeat the exact UUID, including any braces. The CLI reads the environment first and exits 1 without a DELETE if it does not exist. It never prompts. Deletion needs both the read scope and the admin scope.
 - Use `read:pipeline:bitbucket` for API token reads or `pipeline` for access token reads. Writes require `admin:pipeline:bitbucket` for API tokens or `repository:admin` for access tokens. On HTTP 403 or 410 check permissions before another write. See [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517).
 
 ### commit

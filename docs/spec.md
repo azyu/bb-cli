@@ -125,7 +125,7 @@
 - Accept a hyphenated UUID with optional braces. Use one brace-wrapped UUID as the encoded path segment. Reject duplicate repository or profile selectors across command levels.
 - Create an environment with `name` and `environment_type.name`. Require a direct HTTP 201 with a valid environment UUID and the requested name. Check the environment type if returned. Report a safe `Location` without fetching it.
 - Submit the caller’s JSON document once to `POST /environments/{environment_uuid}/changes`. Preserve array order. Never infer an ordering field or build a replacement resource. Only HTTP 202 confirms acceptance. Do not poll for completion.
-- Require an explicit repository and an exact `--confirm WORKSPACE/REPO/UUID` for a bodyless DELETE. Only HTTP 204 confirms deletion.
+- Require an explicit repository and an exact `--confirm WORKSPACE/REPO/UUID` for a bodyless environment DELETE. Send one GET for the environment first without following redirects. Require HTTP 200 with the selected UUID. On failure, stop before the DELETE. After that GET, only HTTP 204 confirms deletion.
 - Never follow a write redirect or retry a write. On HTTP 403 or 410 from an environment write, explain the administration scopes in [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517). Keep read permission guidance separate.
 
 ## Commit Reviews

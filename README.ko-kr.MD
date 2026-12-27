@@ -290,7 +290,7 @@ bb deployment environment update e5244b8e-4f92-4cf4-a184-ff2a8189a021 --input ch
 
 `--type`에는 `TEST`, `STAGING`, `PRODUCTION` 중 1개를 지정하세요. 환경을 변경하려면 요청에 쓸 JSON 객체 전체를 파일로 전달하세요. stdin에서 읽으려면 `--input -`를 쓰세요. HTTP 202는 Bitbucket이 요청을 접수했다는 뜻입니다. `bb deployment environment get`으로 반영 여부를 확인하세요.
 
-환경을 삭제하려면 저장소를 직접 지정하세요. `--confirm WORKSPACE/REPO/UUID`에 같은 대상을 다시 입력하세요. CLI는 추가 확인 없이 DELETE 요청을 보냅니다.
+환경을 삭제하려면 저장소를 직접 지정하세요. `--confirm WORKSPACE/REPO/UUID`에 같은 대상을 다시 입력하세요. CLI는 먼저 해당 환경을 조회합니다. 환경이 없으면 종료 코드 1로 끝납니다. 환경이 있으면 추가 확인 없이 DELETE 요청을 보냅니다.
 
 [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517)에 따르면 관리자 권한이 부족한 쓰기 요청은 UTC 기준 2027년 1월 17~28일에 간헐적으로 HTTP 410을 받습니다. 1월 29일부터는 Bitbucket이 해당 요청을 항상 거부합니다. 다시 요청하기 전에 토큰 권한을 확인하세요.
 
@@ -513,7 +513,7 @@ bb auth status --profile work
 | `bb pipeline step start` | `write:pipeline:bitbucket`. 빌드 번호를 쓰면 `read:pipeline:bitbucket`도 필요합니다. |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
 | `bb deployment list/get`, `bb deployment environment list/get` | API 토큰은 `read:pipeline:bitbucket`, 액세스 토큰은 `pipeline` |
-| `bb deployment environment create/update/delete` | API 토큰은 `admin:pipeline:bitbucket`, 액세스 토큰은 `repository:admin` |
+| `bb deployment environment create/update/delete` | API 토큰은 `admin:pipeline:bitbucket`, 액세스 토큰은 `repository:admin`. `delete`에는 위 조회 권한도 필요 |
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | [`bb commit report annotation list/get/put/bulk/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/) | `read:repository:bitbucket` |

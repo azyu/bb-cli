@@ -166,7 +166,8 @@ Commands:
   delete UUID                     Require an explicit repository and --confirm WORKSPACE/REPO/UUID
 
 Reads need read:pipeline:bitbucket or pipeline. Writes need admin:pipeline:bitbucket
-for API tokens or repository:admin for access tokens. Check scopes on HTTP 403 or 410.
+for API tokens or repository:admin for access tokens. Deletion needs the read scope as well.
+Check scopes on HTTP 403 or 410.
 ",
     }
 }

@@ -290,7 +290,7 @@ bb deployment environment update e5244b8e-4f92-4cf4-a184-ff2a8189a021 --input ch
 
 Use `TEST`, `STAGING` or `PRODUCTION` for `--type`. For an update, supply the complete JSON change document in a file or use `--input -` for stdin. HTTP 202 means Bitbucket accepted the request. Check the result with `bb deployment environment get`.
 
-To delete an environment, specify the repository and repeat the exact target with `--confirm WORKSPACE/REPO/UUID`. The CLI sends DELETE without another prompt.
+To delete an environment, specify the repository and repeat the exact target with `--confirm WORKSPACE/REPO/UUID`. The CLI reads the environment first and exits 1 if it does not exist. It then sends DELETE without another prompt.
 
 [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517) announces intermittent HTTP 410 responses for writes without admin scope on January 17–28, 2027 UTC. Bitbucket rejects those writes continuously from January 29. Check the token scope before trying again.
 
@@ -513,7 +513,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb pipeline step start` | `write:pipeline:bitbucket` plus `read:pipeline:bitbucket` for a build number |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
 | `bb deployment list/get`, `bb deployment environment list/get` | `read:pipeline:bitbucket` for API tokens or `pipeline` for access tokens |
-| `bb deployment environment create/update/delete` | `admin:pipeline:bitbucket` for API tokens or `repository:admin` for access tokens |
+| `bb deployment environment create/update/delete` | `admin:pipeline:bitbucket` for API tokens or `repository:admin` for access tokens. `delete` also needs the read scope above |
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | [`bb commit report annotation list/get/put/bulk/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/) | `read:repository:bitbucket` |
