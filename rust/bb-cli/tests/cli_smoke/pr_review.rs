@@ -56,6 +56,51 @@ fn comment_accepts_global_file_and_each_side_of_the_diff() {
 }
 
 #[test]
+fn pagination_uses_different_first_page_sizes_for_activity_and_comments() {
+    for (command, size) in [("activity", "50"), ("comments", "100")] {
+        let server = MockServer::start();
+        let path = format!("/2.0/repositories/acme/widgets/pullrequests/42/{command}");
+        let default = server.mock(|when, then| {
+            when.method(GET).path(&path).matches(|r| query_is(r, &[]));
+            then.json_body(json!({"values":[], "next":"?cursor=more"}));
+        });
+        let first = server.mock(|when, then| {
+            when.method(GET)
+                .path(&path)
+                .query_param("pagelen", size)
+                .query_param("sort", "-created_on");
+            then.json_body(json!({"values":[{"id":2}], "next":"?cursor=more"}));
+        });
+        let next = server.mock(|when, then| {
+            when.method(GET)
+                .path(&path)
+                .matches(|r| query_is(r, &[("cursor", "more")]));
+            then.json_body(json!({"values":[{"id":1}]}));
+        });
+        let single = success(&server, &[command, "42", "--output", "json"]);
+        assert_eq!(serde_json::from_str::<Value>(&single).unwrap(), json!([]));
+        let all = success(
+            &server,
+            &[
+                command,
+                "42",
+                "--all",
+                "--sort=-created_on",
+                "--output",
+                "json",
+            ],
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&all).unwrap(),
+            json!([{"id":2},{"id":1}])
+        );
+        default.assert();
+        first.assert();
+        next.assert();
+    }
+}
+
+#[test]
 fn task_list_defaults_to_one_page_and_follows_opaque_next_with_all() {
     let server = MockServer::start();
     let task =

@@ -94,7 +94,8 @@
 - Interactive `bb pr list --all` writes page progress to stderr only when stderr is a TTY; piped and captured executions remain quiet.
 - Each GET list page must be a JSON object with a `values` array. Follow opaque `next` links without reapplying the initial query.
 - Multi-page requests with `fields` require an explicit `next` selector and no exclusions. Reject incompatible projections before sending the request.
-- Bounded GET list requests use Bitbucket's `pagelen` range (`10..=100`), follow opaque `next` links as needed, and stop fetching as soon as the requested item limit is reached.
+- For paginated GET requests, choose the first page size from the resolved path under the configured API base. Use 50 for `/repositories/{workspace}/{repo_slug}/pullrequests` and `/repositories/{workspace}/{repo_slug}/pullrequests/{id}/activity` with a numeric PR ID. Use 100 elsewhere, including PR comments.
+- With `--limit N`, clamp the initial `pagelen` to the range from 10 to the route's maximum. Stop at N results across pages. Preserve an explicit `pagelen` in the endpoint and leave single-page requests unchanged.
 - Support relative API paths and absolute URLs. Check scheme, host and effective port against the configured origin before authenticating each request, including pagination and redirects. Never replay writes.
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.

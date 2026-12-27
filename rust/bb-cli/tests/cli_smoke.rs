@@ -1079,7 +1079,7 @@ fn pr_list_repeats_states_in_order_only_on_the_first_page() {
                         ("q", "draft=false"),
                         ("sort", "-updated_on"),
                         ("fields", "values.id,next"),
-                        ("pagelen", "100"),
+                        ("pagelen", "50"),
                     ],
                 )
             });
@@ -1200,7 +1200,7 @@ fn pr_list_all_is_quiet_when_stderr_is_not_a_terminal() {
     let pull_requests = server.mock(|when, then| {
         when.method(GET)
             .path("/2.0/repositories/acme/widgets/pullrequests")
-            .matches(|request| query_is(request, &[("pagelen", "100")]));
+            .matches(|request| query_is(request, &[("pagelen", "50")]));
         then.json_body(json!({
             "values": [{"id":1,"title":"one"}],
             "size":1
@@ -1574,24 +1574,111 @@ fn pagination_requires_values_array() {
 }
 
 #[test]
+fn api_pagination_matches_pr_routes_under_the_configured_base_path() {
+    let server = MockServer::start();
+    let temp = tempdir().unwrap();
+    let config = temp.path().join("config.json");
+    let base = server.url("/proxy/2.0");
+    write_config(&config, &base);
+
+    for suffix in ["", "/42/activity"] {
+        let route = format!("repositories/acme/widgets/pullrequests{suffix}");
+        let first = server.mock(|when, then| {
+            when.method(GET)
+                .path(format!("/proxy/2.0/{route}"))
+                .matches(|r| query_is(r, &[("fields", "values.id,next"), ("pagelen", "50")]));
+            then.json_body(json!({"values":[{"id":1}]}));
+        });
+        for path in [format!("/{route}"), format!("{base}/{route}"), route] {
+            let endpoint = format!("{path}?fields=values.id,next");
+            let output = bb_command()
+                .args(["api", &endpoint, "--paginate"])
+                .env("BB_CONFIG_PATH", &config)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{endpoint}: {output:?}");
+        }
+        first.assert_hits(3);
+    }
+}
+
+#[test]
+fn api_pagination_preserves_an_explicit_pr_page_size_and_reports_rejection() {
+    let server = MockServer::start();
+    let route = "repositories/acme/widgets/pullrequests";
+    let explicit = server.mock(|when, then| {
+        when.method(GET)
+            .path(format!("/2.0/{route}"))
+            .matches(|r| query_is(r, &[("pagelen", "100")]));
+        then.status(400)
+            .json_body(json!({"error":{"message":"Invalid pagelen"}}));
+    });
+    let output = run_api(&server, &[&format!("{route}?pagelen=100"), "--paginate"]);
+    assert_eq!(output.status.code(), Some(1));
+    let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "api_error");
+    assert_eq!(
+        body["error"]["message"],
+        "api request failed: status 400: Bad Request: Invalid pagelen"
+    );
+    explicit.assert();
+}
+
+#[test]
+fn api_pagination_uses_the_standard_page_size_for_similar_paths() {
+    let server = MockServer::start();
+    for path in [
+        "/outside/repositories/acme/widgets/pullrequests",
+        "/2.0/repositories/acme/widgets/commit/abcdef/pullrequests",
+        "/2.0/repositories/acme//pullrequests",
+        "/2.0/repositories/acme/widgets/pullrequests/activity",
+        "/2.0/repositories/acme/widgets/pullrequests/other/activity",
+        "/2.0/repositories/acme/widgets/pullrequests/42/activity/extra",
+    ] {
+        let page = server.mock(|when, then| {
+            when.method(GET)
+                .path(path)
+                .matches(|r| query_is(r, &[("pagelen", "100")]));
+            then.json_body(json!({"values":[]}));
+        });
+        let output = run_api(&server, &[&server.url(path), "--paginate"]);
+        assert!(output.status.success(), "{path}: {output:?}");
+        page.assert();
+    }
+}
+
+#[test]
 fn pagination_partial_fields_preserve_opaque_next() {
     let server = MockServer::start();
     let first = server.mock(|when, then| {
-        when.path("/2.0/repositories/acme/widgets/pullrequests")
-            .query_param("fields", "values.id,next")
-            .query_param("pagelen", "100");
+        when.method(GET)
+            .path("/2.0/repositories/acme/widgets/pullrequests")
+            .matches(|req| query_is(req, &[("fields", "values.id,next"), ("pagelen", "50")]));
         then.json_body(json!({
-            "values": (1..=100).map(|id| json!({"id":id})).collect::<Vec<_>>(),
+            "values": (1..=50).map(|id| json!({"id":id})).collect::<Vec<_>>(),
             "next": format!("{}/opaque?cursor=a%2Bb%3D", server.base_url())
         }));
     });
     let second = server.mock(|when, then| {
-        when.path("/opaque").query_param("cursor", "a+b=");
-        then.json_body(json!({"values":[{"id":101}]}));
+        when.method(GET)
+            .path("/opaque")
+            .matches(|req| query_is(req, &[("cursor", "a+b=")]));
+        then.json_body(json!({
+            "values": (51..=100).map(|id| json!({"id":id})).collect::<Vec<_>>(),
+            "next": "?cursor=last&pagelen=10"
+        }));
+    });
+    let third = server.mock(|when, then| {
+        when.method(GET)
+            .path("/opaque")
+            .matches(|req| query_is(req, &[("cursor", "last"), ("pagelen", "10")]));
+        then.json_body(json!({"values":[{"id":101},{"id":102}]}));
     });
     let (_temp, config) = report_config(&server);
     for (flags, count) in [
-        (&["--all"][..], 101),
+        (&["--limit", "51"][..], 51),
+        (&["--all"], 102),
+        (&["--limit", "50"], 50),
         (&["--limit", "100"], 100),
         (&["--limit", "101"], 101),
     ] {
@@ -1610,13 +1697,16 @@ fn pagination_partial_fields_preserve_opaque_next() {
             .env("BB_CONFIG_PATH", &config)
             .output()
             .unwrap();
-        assert!(output.status.success());
+        assert!(output.status.success(), "{flags:?}: {output:?}");
         let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(rows.len(), count);
-        assert_eq!(rows.last(), Some(&json!({"id":count})));
+        assert_eq!(
+            rows,
+            (1..=count).map(|id| json!({"id":id})).collect::<Vec<_>>()
+        );
     }
-    first.assert_hits(3);
-    second.assert_hits(2);
+    first.assert_hits(5);
+    second.assert_hits(4);
+    third.assert_hits(2);
 }
 
 #[test]

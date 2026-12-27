@@ -1318,10 +1318,9 @@ mod tests {
             when.method(GET).path("/page2");
             then.json_body(json!({"values":[{"id":2}],"size":2}));
         });
+        let path = "/repositories/acme/widgets/pullrequests";
         let page1 = server.mock(|when, then| {
-            when.method(GET)
-                .path("/pullrequests")
-                .query_param("pagelen", "100");
+            when.method(GET).path(path).query_param("pagelen", "50");
             then.json_body(json!({
                 "values":[{"id":1}],
                 "size":2,
@@ -1337,7 +1336,7 @@ mod tests {
         .unwrap();
         let mut stderr = Vec::new();
 
-        let values = fetch_all_prs(&client, "/pullrequests", &[], &mut stderr, true)
+        let values = fetch_all_prs(&client, path, &[], &mut stderr, true)
             .expect("paginated fetch should succeed");
 
         assert_eq!(values.len(), 2);

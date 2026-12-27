@@ -220,6 +220,21 @@ impl Client {
         self.get_values(path, query, Some(limit), None, |_, _| Ok(()))
     }
 
+    fn is_pr_list_or_activity(&self, url: &Url) -> bool {
+        let Some(path) = url.path().strip_prefix(self.base_url.path()) else {
+            return false;
+        };
+        let segments: Vec<_> = path.split('/').collect();
+        if segments.contains(&"") {
+            return false;
+        }
+        match segments.as_slice() {
+            ["repositories", _, _, "pullrequests"] => true,
+            ["repositories", _, _, "pullrequests", id, "activity"] => id.parse::<u64>().is_ok(),
+            _ => false,
+        }
+    }
+
     fn get_values<F>(
         &self,
         path: &str,
@@ -240,8 +255,14 @@ impl Client {
                 ));
             }
         }
-        let page_len = limit.unwrap_or(100).clamp(10, 100);
         if !url.query_pairs().any(|(key, _)| key == "pagelen") {
+            // Cloud rejects larger pages for PR lists and activity but accepts 100 for comments.
+            let max = if self.is_pr_list_or_activity(&url) {
+                50
+            } else {
+                100
+            };
+            let page_len = limit.unwrap_or(max).clamp(10, max);
             url.query_pairs_mut()
                 .append_pair("pagelen", &page_len.to_string());
         }

@@ -108,6 +108,7 @@ Design note:
 ### 4.3 API Client Behavior
 Required client capabilities:
 - Pagination support (`values`, `next`, `pagelen` model)
+  - The [Cloud pagination guide](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#pagination) gives a global range of 10–100. [Read-only checks on 2026-12-27](https://github.com/azyu/bb-cli/issues/148) found a lower maximum for repository PR lists and [individual PR activity](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-activity-get). Both accepted `pagelen=50`. Both returned HTTP 400 for 51 and 100. PR comments accepted 100.
 - Follow server-provided `next` link, not manual page URL construction
 - Keep authenticated requests on the configured API origin, including redirects and pagination
 - Check the original response for PR comment creation and deletion and for all PR task writes. A redirected GET cannot confirm a write.

@@ -441,6 +441,8 @@ bb completion zsh
 
 GET 요청에 `--all`, `--limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
+`bb pr list --all`과 `bb pr activity <id> --all`은 첫 페이지에 50개를 요청합니다. `bb pr list --limit 51`은 다음 페이지에서 51번째 PR까지 가져올 수 있습니다. 두 엔드포인트에서 `bb api --paginate`는 URL에 페이지 크기를 지정하지 않으면 `pagelen=50`을 사용합니다.
+
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json
 bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next
