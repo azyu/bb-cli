@@ -128,6 +128,8 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Pr(PrRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Create(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Merge(req)) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Pr(PrRequest::MergeStatus(req)) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Pr(PrRequest::MergeQueue(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Get(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Update(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Approve(req)) => req.output.trim().eq_ignore_ascii_case("json"),

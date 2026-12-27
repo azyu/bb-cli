@@ -156,8 +156,9 @@ bb completion zsh
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
-| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
+| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `merge-status`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
 | `bb pr task` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
+| `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Bitbucket Cloud raw API 엔드포인트 직접 호출 |
@@ -187,6 +188,10 @@ bb completion zsh
 
 `bb pr checks`는 커밋 상태를 조회합니다. 병합 검사 결과는 `bb pr mergeability`로 확인하세요. 종료 코드 0은 조회 성공을 뜻합니다. 검사에 실패해도 `blocking`이 `true`일 때만 해당 검사가 병합을 차단합니다. 목록이 비어 있거나 결과를 알 수 없으면 병합 가능 여부를 판단할 수 없습니다.
 
+병합이 대기 중이면 `status_url` 경로의 마지막 부분을 `bb pr merge-status <id> --task-id <task_id>`에 전달하세요. 명령을 실행할 때마다 상태를 1번 조회합니다. Bitbucket은 알 수 없거나 만료된 작업에도 `PENDING`을 반환할 수 있습니다. 병합이 끝나면 `task_status`가 `SUCCESS`로 바뀝니다. `merge_result`에서 병합된 PR을 확인하세요.
+
+`bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
+
 `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 `--all`, `pr list --limit`, `pipeline list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. 각 페이지에는 `values` 배열이 필요합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
@@ -196,6 +201,8 @@ bb pr list -R acme/widgets --all --fields values.id,next --output json
 bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next
 bb pr get 42 -R acme/widgets --output json
 bb pr mergeability 42 -R acme/widgets --output json
+bb pr merge-status 42 --task-id job-123 -R acme/widgets --output json
+bb pr merge-queue list --target-branch main --all -R acme/widgets --output json
 ```
 
 ## 설정과 인증
@@ -261,6 +268,9 @@ bb auth status --profile work
 | `bb snippet delete` | `delete:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
 | [`bb pr mergeability`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get) | `read:pullrequest:bitbucket` |
+| `bb pr merge-status`, `bb pr merge-queue entry list/get` | `read:pullrequest:bitbucket` |
+| [`bb pr merge-queue list/get`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-merge-queues/) | `read:repository:bitbucket` |
+| `bb pr merge-queue entry remove` | `write:pullrequest:bitbucket` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |
 | [`bb pr comment-update`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) | `read:pullrequest:bitbucket` |

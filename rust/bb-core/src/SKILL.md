@@ -82,12 +82,12 @@ bb version
 
 ### pr
 
-- `list`, `get`, `create`, `update`, `merge`
+- `list`, `get`, `create`, `update`, `merge`, `merge-status`, `merge-queue`
 - `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`
 - `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `mergeability`, `activity`
 - `task list`, `task get`, `task create`, `task update`, `task delete`
 
-`bb pr task list <PR_ID>` returns the first page. Add `--all` for every page. Use `--task-id` for `get`, `update` and `delete`. All IDs must be positive integers.
+`bb pr task list <PR_ID>` returns the first page. Add `--all` for every page. Use `--task-id` for `get`, `update` and `delete`. PR and review task IDs must be positive integers.
 
 Create a task with `--content` and optional `--comment-id`. Update only the fields you intend to change. Use `--state RESOLVED` to complete a task or `--state UNRESOLVED` to reopen it. The comment thread has its own resolution status.
 
@@ -100,6 +100,10 @@ Use `bb pr mergeability <PR_ID> --output json` for merge checks. `bb pr checks` 
 `bb pr merge --strategy` accepts `merge_commit`, `squash`, `fast_forward`, `squash_fast_forward`, `rebase_fast_forward` and `rebase_merge`. Omit `--strategy` for Bitbucket's default. Merge queues accept only `merge_commit`, `squash` and `rebase_merge`.
 
 For `pr merge`, HTTP 200 returns the completed PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or returns `state: "PENDING"` and the requested `id`. Check `status_url` if available or look up the PR before continuing. Do not resubmit the merge.
+
+Pass the last path segment of `status_url` to `bb pr merge-status <PR_ID> --task-id <TASK_ID> --output json`. The merge task ID can contain letters. This command checks once. `task_status: "PENDING"` can include `queued_pullrequest` or mean an unknown or expired task. Only `SUCCESS` with the requested merged PR in `merge_result` confirms completion. A failed task exits 1.
+
+Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-uuid <UUID>` to `merge-queue get` and all `merge-queue entry` commands. Use `entry list` for ranks and statuses or `entry get <PR_ID>` for one PR. Both lists take `--all`. Only `entry remove <PR_ID>` requests removal. HTTP 202 means removal is pending. Inspect the queue before retrying.
 
 ### pipeline
 
@@ -176,6 +180,9 @@ bb pr list --workspace acme --repo widgets --state OPEN --output json
 bb pr list -R acme/widgets --state MERGED --state SUPERSEDED --all --output json
 bb pr get 123 --workspace acme --repo widgets --output json
 bb pr mergeability 123 -R acme/widgets --output json
+bb pr merge-status 123 --task-id job-123 -R acme/widgets --output json
+bb pr merge-queue list --target-branch main --all -R acme/widgets --output json
+bb pr merge-queue entry list --queue-uuid d883ebdf-87eb-448d-98db-39119936e494 --all -R acme/widgets --output json
 bb pr comments 123 --workspace acme --repo widgets --output json
 bb pr comments 123 --comment-id 456 --workspace acme --repo widgets --output json
 bb pr task list 123 -R acme/widgets --all --output json

@@ -148,6 +148,48 @@ pub struct PrMergeRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct PrMergeStatusRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub id: Option<String>,
+    pub task_id: String,
+    pub profile: Option<String>,
+    pub output: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PrMergeQueueRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub profile: Option<String>,
+    pub action: MergeQueueAction,
+    pub output: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum MergeQueueAction {
+    List {
+        target_branch: Option<String>,
+        all: bool,
+    },
+    Get {
+        queue_uuid: String,
+    },
+    ListEntries {
+        queue_uuid: String,
+        all: bool,
+    },
+    GetEntry {
+        queue_uuid: String,
+        id: Option<String>,
+    },
+    RemoveEntry {
+        queue_uuid: String,
+        id: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct PrGetRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
@@ -520,6 +562,10 @@ pub enum PrRequest {
     List(PrListRequest),
     Create(PrCreateRequest),
     Merge(PrMergeRequest),
+    MergeStatus(PrMergeStatusRequest),
+    MergeQueueHelp,
+    MergeQueueEntryHelp,
+    MergeQueue(PrMergeQueueRequest),
     Get(PrGetRequest),
     Update(PrUpdateRequest),
     Approve(PrApproveRequest),

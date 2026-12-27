@@ -156,8 +156,9 @@ bb completion zsh
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
-| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
+| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `merge-status`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
 | `bb pr task` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
+| `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Direct Bitbucket Cloud API requests |
@@ -187,6 +188,10 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 
 `bb pr checks` lists commit statuses. Use `bb pr mergeability` to inspect merge checks. Exit 0 means the query succeeded. A failed check blocks the merge only when `blocking` is `true`. An empty list or an unknown result cannot confirm that the PR can merge.
 
+After a pending merge, pass the last path segment of `status_url` to `bb pr merge-status <id> --task-id <task_id>`. Each call checks once. Bitbucket can return `PENDING` even for an unknown or expired task. Look for `task_status: "SUCCESS"` and the merged PR in `merge_result`.
+
+Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
+
 `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For `--all`, `pr list --limit`, `pipeline list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Pagination requires a `values` array on each page. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
@@ -196,6 +201,8 @@ bb pr list -R acme/widgets --all --fields values.id,next --output json
 bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next
 bb pr get 42 -R acme/widgets --output json
 bb pr mergeability 42 -R acme/widgets --output json
+bb pr merge-status 42 --task-id job-123 -R acme/widgets --output json
+bb pr merge-queue list --target-branch main --all -R acme/widgets --output json
 ```
 
 ## Configuration and Auth
@@ -261,6 +268,9 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb snippet delete` | `delete:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
 | [`bb pr mergeability`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get) | `read:pullrequest:bitbucket` |
+| `bb pr merge-status`, `bb pr merge-queue entry list/get` | `read:pullrequest:bitbucket` |
+| [`bb pr merge-queue list/get`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-merge-queues/) | `read:repository:bitbucket` |
+| `bb pr merge-queue entry remove` | `write:pullrequest:bitbucket` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |
 | [`bb pr comment-update`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) | `read:pullrequest:bitbucket` |

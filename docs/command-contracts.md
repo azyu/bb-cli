@@ -255,6 +255,31 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - A blank or unknown `--strategy` value exits 1 before any request.
   - Unsupported output -> non-zero exit
 
+### `bb pr merge-status <id> --task-id <TASK_ID>`
+
+- Check a merge once. Use the last path segment of the status URL from `bb pr merge`. The command sends one GET without following redirects, polling or resubmitting the merge.
+- Supply a positive PR number as `<id>` or `--id`. Use ASCII letters, digits, `-`, `_`, `.`, `~`, `{` or `}` in the task ID. A single dot, two dots and full URLs are invalid.
+- HTTP 200 with `task_status: "PENDING"` exits 0. Bitbucket also returns this status for unknown or expired IDs. The default text output shows the queue UUID, rank and status when `queued_pullrequest` is present.
+- HTTP 200 with `task_status: "SUCCESS"` exits 0 only if `merge_result` identifies the requested PR with `state: "MERGED"`. Text shows the merged PR summary. `--output json` preserves the full task object for both outcomes.
+- Errors, including HTTP 400, 403, 409, an error object or an unconfirmed result, exit 1. A missing `--task-id` or conflicting PR selectors exit 2.
+
+### `bb pr merge-queue`
+
+The CLI can infer the repository from the local Bitbucket origin. To override it, pass either `-R <workspace>/<repo>` or the pair `--workspace` and `--repo`. Use the queue's hyphenated UUID with or without braces for `--queue-uuid`. The CLI sends the UUID with braces, because Bitbucket rejects a bare queue UUID with HTTP 400. Pass a positive PR number as `<id>` or `--id`.
+
+| Command after `bb pr merge-queue` | Default output |
+|---|---|
+| `list [--target-branch <branch>] [--all]` | A table with `UUID`, `STATE` and `NAME`. The optional `target_branch` filter applies to the initial request. |
+| `get --queue-uuid <UUID>` | The queue UUID, state and name as text. |
+| `entry list --queue-uuid <UUID> [--all]` | A table with `RANK`, `PR`, `STATUS` and `TITLE`. Rank starts at 1. |
+| `entry get <id> --queue-uuid <UUID>` | The PR number and title, queue UUID, rank and status as text. |
+| `entry remove <id> --queue-uuid <UUID>` | A pending removal message with the PR number and queue UUID. |
+
+- Both lists default to the first page. Add `--all` to follow the server's `next` links. Empty lists show a message in table mode. `--output json` returns an array, including `[]` for an empty list. Both `get` commands return the API object in JSON mode.
+- Queue lookup checks the returned UUID. Entry lookup rejects a different queue UUID or PR number when the response includes those fields.
+- `entry remove` sends one DELETE without a body. Only HTTP 202 exits 0. JSON returns `{"id":42,"queue_uuid":"d883ebdf-87eb-448d-98db-39119936e494","state":"PENDING"}`. Check the queue to confirm removal. The CLI never follows a redirect or retries the DELETE.
+- Invalid UUIDs, blank filters, missing or invalid PR numbers, unsupported output formats and API failures exit 1. A missing required `--queue-uuid` or conflicting selectors exit 2. Invalid arguments cause no request.
+
 ### `bb pr get`
 - Alias: `bb pr view`
 - Purpose: Get a pull request by ID.

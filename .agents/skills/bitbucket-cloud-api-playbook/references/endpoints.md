@@ -10,6 +10,11 @@
 - Pull request get: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
 - Pull request update: `PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
 - Pull request merge: `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/merge`
+- Check a merge task once with `GET /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/merge/task-status/{task_id}`
+- List merge queues with `GET /repositories/{workspace}/{repo_slug}/merge-queues` and optional `target_branch`
+- Get a merge queue with `GET /repositories/{workspace}/{repo_slug}/merge-queues/{merge_queue_uuid}`
+- List queued PRs with `GET /repositories/{workspace}/{repo_slug}/merge-queues/{merge_queue_uuid}/queue`
+- Read or request asynchronous removal of an entry with `GET|DELETE /repositories/{workspace}/{repo_slug}/merge-queues/{merge_queue_uuid}/queue/{pullrequest_id}`. DELETE returns HTTP 202 on acceptance.
 - Pull request approve: `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/approve`
 - Pull request unapprove: `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/approve`
 - Pull request request changes: `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/request-changes`
