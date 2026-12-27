@@ -47,6 +47,9 @@ pub(super) struct Repository {
 }
 
 #[derive(Debug, Args)]
+#[command(
+    after_help = "For account IDs without a colon, set and remove first verify the user with read:project:bitbucket. Use the brace-wrapped user UUID if verification fails."
+)]
 pub(super) struct Project {
     /// Exact project key from bb project list
     #[arg(long)]
@@ -67,7 +70,7 @@ pub(super) struct Collection {
 #[derive(Debug, Args)]
 #[group(required = true, multiple = false)]
 struct Principal {
-    /// Atlassian account ID or brace-wrapped Bitbucket user UUID
+    /// Case-sensitive Atlassian account ID or brace-wrapped user UUID. Usernames are unsupported.
     #[arg(long, value_name = "ID")]
     user: Option<String>,
     /// Group slug without a workspace prefix

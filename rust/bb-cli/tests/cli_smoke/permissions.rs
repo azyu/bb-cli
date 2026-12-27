@@ -8,6 +8,7 @@ const REPO: &[&str] = &["-R", "acme/widgets"];
 const PROJECT: &[&str] = &["--workspace", "acme", "--key", "APP"];
 const REPO_GROUP: &str = "/2.0/repositories/acme/widgets/permissions-config/groups/devs";
 const PROJECT_GROUP: &str = "/2.0/workspaces/acme/projects/APP/permissions-config/groups/devs";
+const PROJECT_USER: &str = "/2.0/workspaces/acme/projects/APP/permissions-config/users/oldname";
 
 fn run(server: &MockServer, args: &[&str]) -> Output {
     let (temp, config) = report_config(server);
@@ -86,6 +87,7 @@ fn each_scope_and_principal_uses_its_own_collection_and_direct_grant() {
             let mut response = grant.clone();
             response["links"] = json!({"self":{"href":"https://example.org/?token=token-123"}});
             response[kind]["email"] = json!("private@example.org");
+            response[kind]["username"] = json!("legacy.name");
             response[kind]["display_name"] = json!("token-123");
             let list = server.mock(|when, then| {
                 when.method(GET).path(&path).matches(empty_request);
@@ -181,7 +183,7 @@ fn pagination_follows_the_opaque_link_and_renders_only_direct_grants() {
 }
 
 #[test]
-fn users_accept_braced_uuids_and_project_usernames_and_get_can_return_none() {
+fn users_accept_braced_uuids_and_opaque_account_ids_and_get_can_return_none() {
     let server = MockServer::start();
     let uuid = "%7Bd301aafa-d676-4ee0-88be-962be7417567%7D";
     let repo = server.mock(|when, then| {
@@ -193,9 +195,8 @@ fn users_accept_braced_uuids_and_project_usernames_and_get_can_return_none() {
         then.json_body(json!({"user":{"uuid":UUID,"account_id":ACCOUNT},"permission":"none"}));
     });
     let project = server.mock(|when, then| {
-        when.method(GET)
-            .path("/2.0/workspaces/acme/projects/APP/permissions-config/users/old.name");
-        then.json_body(json!({"user":{"username":"old.name"},"permission":"read"}));
+        when.method(GET).path(PROJECT_USER).matches(empty_request);
+        then.json_body(json!({"user":{"account_id":"oldname","uuid":UUID},"permission":"read"}));
     });
     let absent = server.mock(|when, then| {
         when.method(GET).path(PROJECT_GROUP);
@@ -223,12 +224,12 @@ fn users_accept_braced_uuids_and_project_usernames_and_get_can_return_none() {
         json_result(
             &server,
             &[
-                &["project", "permission", "get", "--user", "old.name"][..],
+                &["project", "permission", "get", "--user", "oldname"][..],
                 PROJECT
             ]
             .concat()
         ),
-        json!({"user":{"username":"old.name"},"permission":"read"})
+        json!({"user":{"account_id":"oldname","uuid":UUID},"permission":"read"})
     );
     repo.assert();
     project.assert();
@@ -244,6 +245,301 @@ fn users_accept_braced_uuids_and_project_usernames_and_get_can_return_none() {
         json!({"permission":"none"})
     );
     absent.assert();
+}
+
+fn project_user_args<'a>(action: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+    [
+        &["project", "permission", action, "--user", "oldname"][..],
+        PROJECT,
+        extra,
+    ]
+    .concat()
+}
+
+#[test]
+fn project_get_requires_the_selected_stable_field_unless_none_omits_the_user() {
+    for user in [
+        json!({"account_id":ACCOUNT,"uuid":UUID}),
+        json!({"account_id":"OldName","username":"oldname"}),
+        json!({"uuid":UUID,"username":"oldname"}),
+        json!({"username":"oldname","nickname":"oldname","display_name":"oldname"}),
+    ] {
+        let server = MockServer::start();
+        let get = server.mock(|when, then| {
+            when.method(GET).path(PROJECT_USER);
+            then.json_body(json!({"user":user,"permission":"read"}));
+        });
+        let message = json_failure(&server, &project_user_args("get", &[]));
+        assert!(message.contains("UUID"), "{message}");
+        get.assert();
+    }
+    let server = MockServer::start();
+    let get = server.mock(|when, then| {
+        when.method(GET).path(PROJECT_USER);
+        then.json_body(json!({"permission":"none"}));
+    });
+    assert_eq!(
+        json_result(&server, &project_user_args("get", &[])),
+        json!({"permission":"none"})
+    );
+    get.assert();
+}
+
+#[test]
+fn project_writes_check_the_exact_account_id_before_changing_an_opaque_grant() {
+    for (action, current, args) in [
+        ("set", "none", &["--permission", "create-repo"][..]),
+        (
+            "remove",
+            "read",
+            &["--confirm", "project/acme/APP/user/oldname"],
+        ),
+    ] {
+        let server = MockServer::start();
+        let user = json!({"account_id":"oldname","uuid":UUID});
+        let get = server.mock(|when, then| {
+            when.method(GET).path(PROJECT_USER).matches(empty_request);
+            then.json_body(
+                json!({"type":"project_user_permission","permission":current,
+                "project":{"key":"APP","workspace":{"slug":"acme"}},"user":user}),
+            );
+        });
+        let write = server.mock(|when, then| {
+            if action == "set" {
+                when.method(PUT)
+                    .path(PROJECT_USER)
+                    .matches(|r| query_is(r, &[]))
+                    .json_body(json!({"permission":"create-repo"}));
+                then.json_body(json!({"permission":"create-repo","user":user}));
+            } else {
+                when.method(DELETE)
+                    .path(PROJECT_USER)
+                    .matches(empty_request);
+                then.status(204);
+            }
+        });
+        let extra = server.mock(|_, then| {
+            then.status(500);
+        });
+        let result = json_result(&server, &project_user_args(action, args));
+        if action == "set" {
+            assert_eq!(result, json!({"permission":"create-repo","user":user}));
+        } else {
+            assert_eq!(result["user"], "oldname");
+            assert_eq!(result["ok"], true);
+        }
+        get.assert();
+        write.assert();
+        extra.assert_hits(0);
+    }
+}
+
+#[test]
+fn unverified_project_users_never_trigger_a_write_or_follow_a_redirect() {
+    let matching = json!({"account_id":"oldname","uuid":UUID});
+    for (status, body) in [
+        (403, json!({"error":{"message":"hidden"}})),
+        (404, json!({"error":{"message":"hidden"}})),
+        (302, json!({})),
+        (202, json!({"permission":"read","user":matching})),
+        (200, Value::Null),
+        (200, json!({"permission":"none"})),
+        (200, json!({"permission":"read","user":{"uuid":UUID}})),
+        (
+            200,
+            json!({"permission":"read","user":{"account_id":ACCOUNT,"uuid":UUID}}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":{"account_id":"OldName","username":"oldname"}}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":{"account_id":"oldname","uuid":"bad"}}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":{"account_id":"oldname","type":"group"}}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":{"account_id":"oldname","error":{}}}),
+        ),
+        (200, json!({"permission":"unexpected","user":matching})),
+        (
+            200,
+            json!({"permission":"read","user":matching,"group":{"slug":"oldname"}}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":matching,"project":{"key":"OTHER"}}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":matching,"project":{"workspace":"other"}}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":matching,"project":{"key":"APP","workspace":{"slug":"other"}}}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":matching,"type":"repository_user_permission"}),
+        ),
+        (
+            200,
+            json!({"permission":"read","user":matching,"error":{"message":"hidden"}}),
+        ),
+    ] {
+        let server = MockServer::start();
+        let get = server.mock(|when, then| {
+            when.method(GET).path(PROJECT_USER).matches(empty_request);
+            let then = then
+                .status(status)
+                .header("Location", "/redirect?token=token-123");
+            if body.is_null() {
+                then.body("hidden invalid JSON");
+            } else {
+                then.json_body(body.clone());
+            }
+        });
+        let extra = server.mock(|_, then| {
+            then.status(500);
+        });
+        for (action, args) in [
+            ("set", &["--permission", "read"][..]),
+            ("remove", &["--confirm", "project/acme/APP/user/oldname"]),
+        ] {
+            let message = json_failure(&server, &project_user_args(action, args));
+            assert!(message.contains("UUID"), "{message}");
+            if status != 200 {
+                assert!(message.contains(&status.to_string()), "{message}");
+            }
+            if status == 403 {
+                assert!(
+                    message.contains("read:project:bitbucket")
+                        && !message.contains(":permission:bitbucket")
+                );
+            }
+        }
+        get.assert_hits(2);
+        extra.assert_hits(0);
+    }
+}
+
+#[test]
+fn verified_project_user_still_requires_a_matching_put_response_without_retry() {
+    let server = MockServer::start();
+    let get = server.mock(|when, then| {
+        when.method(GET).path(PROJECT_USER);
+        then.json_body(json!({"permission":"write","user":{"account_id":"oldname"}}));
+    });
+    let put = server.mock(|when, then| {
+        when.method(PUT).path(PROJECT_USER);
+        then.json_body(
+            json!({"permission":"read","user":{"account_id":ACCOUNT,"username":"oldname"}}),
+        );
+    });
+    let extra = server.mock(|_, then| {
+        then.status(500);
+    });
+    let message = json_failure(
+        &server,
+        &project_user_args("set", &["--permission", "read"]),
+    );
+    assert!(message.contains("unconfirmed"), "{message}");
+    get.assert();
+    put.assert();
+    extra.assert_hits(0);
+}
+
+#[test]
+fn repository_get_rejects_missing_mismatched_and_case_folded_account_ids() {
+    for (id, user) in [
+        (
+            ACCOUNT,
+            json!({"account_id":ACCOUNT.to_uppercase(),"uuid":UUID}),
+        ),
+        (ACCOUNT, json!({"uuid":UUID})),
+        (UUID, json!({"account_id":ACCOUNT})),
+        (
+            UUID,
+            json!({"uuid":"{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}","account_id":ACCOUNT}),
+        ),
+    ] {
+        let server = MockServer::start();
+        let get = server.mock(|when, then| {
+            when.method(GET);
+            then.json_body(json!({"permission":"read","user":user}));
+        });
+        json_failure(
+            &server,
+            &[
+                "repo",
+                "permission",
+                "get",
+                "-R",
+                "acme/widgets",
+                "--user",
+                id,
+            ],
+        );
+        get.assert();
+    }
+}
+
+#[test]
+fn unambiguous_user_writes_skip_lookups_and_match_uuid_case_insensitively() {
+    for (scope, target, name, id, path, user) in [
+        (
+            "project",
+            PROJECT,
+            "APP",
+            UUID,
+            "/2.0/workspaces/acme/projects/APP/permissions-config/users/%7Bd301aafa-d676-4ee0-88be-962be7417567%7D",
+            json!({"uuid":UUID.to_ascii_uppercase(),"account_id":ACCOUNT}),
+        ),
+        (
+            "repo",
+            REPO,
+            "widgets",
+            "oldname",
+            "/2.0/repositories/acme/widgets/permissions-config/users/oldname",
+            json!({"account_id":"oldname","uuid":UUID}),
+        ),
+    ] {
+        let server = MockServer::start();
+        let put = server.mock(|when, then| {
+            when.method(PUT)
+                .path(path)
+                .json_body(json!({"permission":"read"}));
+            then.json_body(json!({"permission":"read","user":user}));
+        });
+        let delete = server.mock(|when, then| {
+            when.method(DELETE).path(path).matches(empty_request);
+            then.status(204);
+        });
+        let extra = server.mock(|_, then| {
+            then.status(500);
+        });
+        let confirm = format!("{scope}/acme/{name}/user/{id}");
+        let call = |action: &str, args: &[&str]| {
+            json_result(
+                &server,
+                &[
+                    &[scope, "permission", action, "--user", id][..],
+                    target,
+                    args,
+                ]
+                .concat(),
+            )
+        };
+        assert_eq!(call("set", &["--permission", "read"])["user"], user);
+        assert_eq!(call("remove", &["--confirm", &confirm])["ok"], true);
+        put.assert();
+        delete.assert();
+        extra.assert_hits(0);
+    }
 }
 
 #[test]
@@ -334,6 +630,10 @@ fn target_principal_level_and_confirmation_are_checked_before_http_even_in_a_clo
         "repo permission set -R acme/widgets --group devs --permission none",
         "project permission set --workspace acme --key APP --group devs --permission none",
         "project permission set --workspace acme --key APP --user aa123 --permission owner",
+        "project permission remove --workspace acme --key APP --user oldname --confirm other",
+        "project permission get --workspace acme --key APP --user old.name",
+        "project permission set --workspace acme --key APP --user first_last --permission read",
+        "project permission remove --workspace acme --key APP --user old.name --confirm project/acme/APP/user/old.name",
         "repo permission remove --group devs --confirm repo/acme/widgets/group/devs",
         "project permission remove --key APP --group devs --confirm project/acme/APP/group/devs",
     ] {
@@ -738,6 +1038,10 @@ fn help_and_shell_scripts_expose_only_the_matching_permission_selectors() {
         }
         for args in [&[scope, "permission"][..], &[scope, "permission", "--help"]] {
             let help = success(run(&server, args));
+            assert!(!help.contains("accept a username"), "{help}");
+            if scope == "project" {
+                assert!(help.contains("read:project:bitbucket"), "{help}");
+            }
             for word in ["list", "get", "set", "remove"] {
                 assert!(
                     help.lines()
@@ -757,6 +1061,19 @@ fn help_and_shell_scripts_expose_only_the_matching_permission_selectors() {
             assert_eq!(help.contains("--all"), action == "list", "{help}");
             assert_eq!(help.contains("--permission"), action == "set", "{help}");
             assert_eq!(help.contains("--confirm"), action == "remove", "{help}");
+            if action != "list" {
+                assert!(
+                    help.contains("account ID") && help.contains("user UUID"),
+                    "{help}"
+                );
+            }
+            if matches!(action, "set" | "remove") {
+                assert_eq!(
+                    help.contains("read:project:bitbucket"),
+                    scope == "project",
+                    "{help}"
+                );
+            }
             for selector in if action == "list" {
                 ["--users", "--groups"]
             } else {

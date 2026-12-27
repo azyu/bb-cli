@@ -16,7 +16,7 @@ pub(super) struct ProjectArgs {
 enum ProjectCommand {
     /// Inspect or change direct user and group grants on an explicit project
     #[command(
-        after_help = "Supply --workspace and --key. Projects also accept a username for --user. Prefer stable account IDs. Inherited access can remain after removal.\n\nExamples\n  bb project permission list --workspace acme --key APP --groups --all\n  bb project permission set --workspace acme --key APP --group devs --permission create-repo\n  bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs"
+        after_help = "Supply --workspace and --key. Use an Atlassian account ID or brace-wrapped user UUID for --user. For account IDs without a colon, set and remove first check the grant with read:project:bitbucket. Inherited access can remain after removal.\n\nExamples\n  bb project permission list --workspace acme --key APP --groups --all\n  bb project permission set --workspace acme --key APP --group devs --permission create-repo\n  bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs"
     )]
     Permission {
         #[command(subcommand)]

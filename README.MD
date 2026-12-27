@@ -147,6 +147,8 @@ New projects are private by default. Use `--public` to make a project public. Up
 
 Use an administrator's personal API token. Specify the repository or project explicitly, even in a clone. Choose `--users` or `--groups` for a list. For one grant, pass `--user` with an Atlassian account ID or brace-wrapped UUID, or `--group` with a group slug.
 
+Use the exact account ID. The CLI cannot resolve usernames. If a project account ID has no colon, `set` and `remove` first read the grant to verify the ID. This check requires `read:project:bitbucket`. Use the brace-wrapped user UUID if the check fails.
+
 ```bash
 bb repo permission list -R acme/widgets --users --all --output json
 bb repo permission get -R acme/widgets --group devs
@@ -446,8 +448,8 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket` |
 | `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket` |
 | `bb project permission list/get` | `read:project:bitbucket` |
-| `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket` |
-| `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket` |
+| `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
+| `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |

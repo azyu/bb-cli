@@ -84,7 +84,7 @@ pub fn repo_fork_usage() -> &'static str {
 }
 
 pub(crate) fn permission_usage() -> &'static str {
-    "Direct user and group permissions\n\nUsage:\n  bb repo permission <command> -R WORKSPACE/REPO\n  bb project permission <command> --workspace WORKSPACE --key KEY\n\nCommands:\n  list    --users or --groups [--all]\n  get     --user ID or --group SLUG\n  set     --user ID or --group SLUG, plus --permission LEVEL\n  remove  --user ID or --group SLUG, plus --confirm SCOPE/WORKSPACE/RESOURCE/KIND/ID\n\nUse read, write or admin. Projects also accept create-repo. A direct grant of none or removal can leave inherited access intact.\n"
+    "Direct user and group permissions\n\nUsage:\n  bb repo permission <command> -R WORKSPACE/REPO\n  bb project permission <command> --workspace WORKSPACE --key KEY\n\nCommands:\n  list    --users or --groups [--all]\n  get     --user ID or --group SLUG\n  set     --user ID or --group SLUG, plus --permission LEVEL\n  remove  --user ID or --group SLUG, plus --confirm SCOPE/WORKSPACE/RESOURCE/KIND/ID\n\nUse an Atlassian account ID or brace-wrapped user UUID for --user. Project set and remove verify account IDs without a colon first (read:project:bitbucket).\nUse read, write or admin. Projects also accept create-repo. A direct grant of none or removal can leave inherited access intact.\n"
 }
 
 pub(crate) fn project_usage() -> &'static str {
@@ -1143,7 +1143,7 @@ pub(crate) fn permission_table(kind: &str, values: &[Value]) -> String {
         .iter()
         .map(|value| {
             let principal = &value[kind];
-            let id = ["account_id", "uuid", "username", "slug"]
+            let id = ["account_id", "uuid", "slug"]
                 .iter()
                 .find_map(|field| principal[field].as_str())
                 .unwrap_or("-");

@@ -28,10 +28,6 @@ fn slug(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
-fn username(value: &str) -> bool {
-    value.len() <= 128 && slug(value)
-}
-
 impl PermissionScope {
     fn grantable(&self, permission: &str) -> bool {
         matches!(permission, "read" | "write" | "admin")
@@ -54,15 +50,9 @@ impl PrincipalKind {
         }
     }
 
-    fn validate(self, id: &str, scope: &PermissionScope) -> Result<(), CliError> {
+    fn validate(self, id: &str) -> Result<(), CliError> {
         match self {
-            Self::User
-                if account_id(id)
-                    || braced_uuid(id)
-                    || (matches!(scope, PermissionScope::Project(_)) && username(id)) =>
-            {
-                Ok(())
-            }
+            Self::User if account_id(id) || braced_uuid(id) => Ok(()),
             Self::Group if slug(id) => Ok(()),
             Self::User => Err(CliError::InvalidInput(
                 "use an Atlassian account ID or brace-wrapped user UUID for --user".into(),
@@ -75,6 +65,13 @@ impl PrincipalKind {
 }
 
 impl PermissionRequest {
+    fn ambiguous_project_user(&self, id: &str) -> bool {
+        matches!(self.scope, PermissionScope::Project(_))
+            && self.kind == PrincipalKind::User
+            && !id.contains(':')
+            && !braced_uuid(id)
+    }
+
     fn matches_resource(&self, value: &Value) -> bool {
         let Some(workspace) = self.workspace.as_deref() else {
             return false;
@@ -82,9 +79,10 @@ impl PermissionRequest {
         match &self.scope {
             PermissionScope::Project(key) => {
                 value.get("repository").is_none()
-                    && value
-                        .get("project")
-                        .is_none_or(|item| project::is_project(item, workspace, Some(key), true))
+                    && value.get("project").is_none_or(|item| {
+                        project::is_project(item, workspace, Some(key), true)
+                            && item.get("workspace").is_none_or(Value::is_object)
+                    })
             }
             PermissionScope::Repo(Some(slug)) => {
                 value.get("project").is_none()
@@ -111,16 +109,27 @@ impl PermissionRequest {
     }
 
     fn grant(&self, value: &Value, token: &str) -> Result<Value, CliError> {
-        let invalid = || match self.action {
+        let invalid = || match &self.action {
             PermissionAction::Set { .. } => CliError::Api {
                 status: 200,
                 body: "unconfirmed direct permission. Check the grant before retrying".into(),
             },
+            PermissionAction::Get { id } if self.ambiguous_project_user(id) => unverified_user(200),
             _ => CliError::Internal("expected a direct permission for the selected target".into()),
         };
+        let grant = self.parse_grant(value, token).ok_or_else(invalid)?;
+        if let PermissionAction::Set { permission, .. } = &self.action
+            && grant["permission"] != permission.as_str()
+        {
+            return Err(invalid());
+        }
+        Ok(grant)
+    }
+
+    fn parse_grant(&self, value: &Value, token: &str) -> Option<Value> {
         let kind = self.kind.name();
         let expected_type = format!("{}_{kind}_permission", self.scope.name());
-        let level = value["permission"].as_str().ok_or_else(invalid)?;
+        let level = value["permission"].as_str()?;
         if value.get("error").is_some()
             || !self.matches_resource(value)
             || value.get("type").is_some_and(|t| t != &expected_type)
@@ -129,63 +138,75 @@ impl PermissionRequest {
                 .get(if kind == "user" { "group" } else { "user" })
                 .is_some()
         {
-            return Err(invalid());
+            return None;
         }
-        let selected = match &self.action {
-            PermissionAction::Set { id, permission } => {
-                if level != permission {
-                    return Err(invalid());
-                }
-                Some(id)
-            }
-            PermissionAction::Get { id } => Some(id),
-            _ => None,
-        };
         // Profiles and links can include personal data or signed URLs.
         let mut grant = json!({"permission":level});
         if let Some(t) = value.get("type") {
             grant["type"] = t.clone();
         }
-        if level == "none" && selected.is_some() && value.get(kind).is_none() {
-            return Ok(grant);
+        if level == "none"
+            && matches!(self.action, PermissionAction::Get { .. })
+            && value.get(kind).is_none()
+        {
+            return Some(grant);
         }
-        let fields: &[&str] = match (self.kind, &self.scope) {
-            (PrincipalKind::User, PermissionScope::Project(_)) => {
-                &["account_id", "uuid", "username"]
+        let principal = value.get(kind)?;
+        if self.kind == PrincipalKind::User
+            && (principal.get("error").is_some()
+                || principal
+                    .get("type")
+                    .is_some_and(|ty| ty != "user" && ty != "account"))
+        {
+            return None;
+        }
+        if let PermissionAction::Get { id }
+        | PermissionAction::Set { id, .. }
+        | PermissionAction::Remove { id, .. } = &self.action
+        {
+            let matches = match self.kind {
+                PrincipalKind::User if braced_uuid(id) => {
+                    principal["uuid"].as_str()?.eq_ignore_ascii_case(id)
+                }
+                PrincipalKind::User => principal["account_id"] == id.as_str(),
+                PrincipalKind::Group => principal["slug"] == id.as_str(),
+            };
+            if !matches {
+                return None;
             }
-            (PrincipalKind::User, _) => &["account_id", "uuid"],
-            (PrincipalKind::Group, _) => &["slug"],
+        }
+        let fields: &[&str] = match self.kind {
+            PrincipalKind::User => &["account_id", "uuid"],
+            PrincipalKind::Group => &["slug"],
         };
-        let mut identity = json!({});
-        let mut matched = false;
+        let mut identity = serde_json::Map::new();
         for &field in fields {
-            if let Some(raw) = value[kind].get(field) {
+            if let Some(raw) = principal.get(field) {
                 let valid = match field {
                     "account_id" => account_id,
                     "uuid" => braced_uuid,
-                    "username" => username,
                     _ => slug,
                 };
-                let id = raw
-                    .as_str()
-                    .filter(|id| valid(id) && !id.contains(token))
-                    .ok_or_else(invalid)?;
-                matched |= selected.is_none_or(|expected| {
-                    if field == "uuid" {
-                        id.eq_ignore_ascii_case(expected)
-                    } else {
-                        id == expected
-                    }
-                });
-                identity[field] = raw.clone();
+                raw.as_str().filter(|id| valid(id) && !id.contains(token))?;
+                identity.insert(field.into(), raw.clone());
             }
         }
-        if !matched {
-            return Err(invalid());
+        if identity.is_empty() {
+            return None;
         }
-        grant[kind] = identity;
-        Ok(grant)
+        grant[kind] = Value::Object(identity);
+        Some(grant)
     }
+}
+
+fn unverified_user(status: u16) -> CliError {
+    let mut body = String::from(
+        "could not verify the project account ID. Use the brace-wrapped user UUID for --user",
+    );
+    if status == 403 {
+        body.push_str(". Check project administrator access and read:project:bitbucket");
+    }
+    CliError::Api { status, body }
 }
 
 pub(super) fn handle_permission(
@@ -268,7 +289,7 @@ pub(super) fn handle_permission(
         | PermissionAction::Remove { id, .. } => id,
     };
     let output = parse_write_output(&request.output)?;
-    request.kind.validate(id, &request.scope)?;
+    request.kind.validate(id)?;
     let target = format!("{scope}/{workspace}/{resource}/{kind}/{id}");
     let path = format!("{collection}/{id}");
     let (method, body) = match &request.action {
@@ -300,6 +321,17 @@ pub(super) fn handle_permission(
         ));
     }
     let client = Client::from_profile(&profile)?;
+    // Project paths can also interpret colonless account IDs as legacy usernames.
+    if method != Method::GET && request.ambiguous_project_user(id) {
+        let current = client.get_for_update(&path).map_err(|error| match error {
+            CliError::Api { status, .. } => unverified_user(status),
+            CliError::Internal(_) => unverified_user(200),
+            other => other,
+        })?;
+        request
+            .parse_grant(&current, profile.token.trim())
+            .ok_or_else(|| unverified_user(200))?;
+    }
     if method == Method::DELETE {
         client
             .delete_without_redirects(&path, StatusCode::NO_CONTENT)

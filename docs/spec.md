@@ -150,6 +150,8 @@
 ## Direct Repository and Project Permissions
 - Require an explicit workspace and repository or project key on every permission command. Never infer a target from Git. Reject duplicate selectors across command levels. Select one principal kind and validate each identifier as a single URL segment.
 - Use only `permissions-config/users` and `permissions-config/groups`. List the first page by default. Follow opaque `next` links with `--all`. Omit BBQL. Require HTTP 200 for each page and lookup. A direct permission of `none` says nothing about inherited access.
+- Accept only an Atlassian account ID or brace-wrapped user UUID for `--user`. Match the selected field in the response. Compare `account_id` exactly and `uuid` case-insensitively. Ignore usernames, nicknames and display names. Only a normal `get` of `none` may omit the principal.
+- Before project user PUT or DELETE with an account ID without a colon, validate all input first. Send one GET to the exact grant path without following redirects. Require HTTP 200 with a valid grant and the exact `user.account_id`. Accept `none` with that identity. On failure, stop before mutation and suggest the brace-wrapped user UUID. Skip this GET for every other selector.
 - Send one PUT with just `permission`. Accept `read`, `write` and `admin` for either scope. Only projects accept `create-repo`. Require HTTP 200 with the requested permission and principal. Reject conflicting resource or principal identities. Limit output to the permission, its type and selection identifiers.
 - Require an exact confirmation of the scope, workspace, resource, principal kind and identifier before a bodyless DELETE. Only HTTP 204 confirms removal. Never follow a write redirect or retry a write.
 
