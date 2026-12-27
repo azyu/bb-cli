@@ -232,13 +232,18 @@ pub(super) fn handle_project(
             )
         };
     let (value, _) = client.write_resource("project", method, &endpoint, body.clone(), status)?;
+    let text = |value: &Value| value.as_str().unwrap_or_default().trim().to_string();
     let conflicting = ["uuid", "name", "description", "is_private"]
         .iter()
         .any(|field| {
             let expected = body.get(field).or_else(|| previous.get(field));
             expected
                 .zip(value.get(field))
-                .is_some_and(|(expected, actual)| expected != actual)
+                .is_some_and(|(expected, actual)| match *field {
+                    // Saved text can come back trimmed, and an empty description as null.
+                    "name" | "description" => text(expected) != text(actual),
+                    _ => expected != actual,
+                })
         });
     if !is_project(&value, &workspace, Some(key), false) || conflicting {
         return Err(CliError::Api {

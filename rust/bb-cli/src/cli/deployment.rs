@@ -24,7 +24,7 @@ enum DeploymentCommand {
     #[command(after_help = "\
 Reads need read:pipeline:bitbucket (API tokens) or pipeline (access tokens).
 Writes need admin:pipeline:bitbucket (API tokens) or repository:admin (access tokens).
-Check the scope on HTTP 403 or 410. The CLI never retries a write.
+Deletion needs the read scope as well. Check the scope on HTTP 403 or 410. The CLI never retries a write.
 
 Examples:
   bb deployment environment list --all -R acme/widgets
@@ -92,6 +92,9 @@ enum EnvironmentCommand {
         output: String,
     },
     /// Delete an environment without prompting. Supply -R or both --workspace and --repo
+    #[command(
+        after_help = "The CLI first reads the environment with read:pipeline:bitbucket (API tokens) or pipeline (access tokens). It sends DELETE only when that environment exists."
+    )]
     Delete {
         /// Environment UUID with or without braces
         uuid: String,

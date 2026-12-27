@@ -12,7 +12,7 @@ pub(super) struct ApiArgs {
     /// Upload REMOTE=LOCAL to /src or LOCAL to /downloads (repeatable, POST only)
     #[arg(long = "file", value_name = "PATH")]
     files: Vec<String>,
-    /// Target branch for a /src upload (defaults to the main branch)
+    /// Target branch for a /src upload (defaults to the main branch, a new name creates a branch from it)
     #[arg(long)]
     branch: Option<String>,
     /// Commit message for a /src upload

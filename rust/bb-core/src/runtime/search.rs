@@ -50,6 +50,13 @@ fn search_code(request: &SearchCodeRequest) -> Result<Vec<Value>, CliError> {
         }
         let mut page =
             client.request_object(Method::POST, &path, &[], Some(body.clone()), StatusCode::OK)?;
+        // Bitbucket returns HTTP 200 without matches when code search cannot access the workspace.
+        if page["metadata"]["empty_result_cause"]["reason"] == "REQUESTED_WORKSPACES_NOT_ACCESSIBLE"
+        {
+            return Err(CliError::Internal(format!(
+                "Bitbucket code search cannot access workspace {workspace}, so nothing was searched"
+            )));
+        }
         let matches = page
             .get_mut("matched_files")
             .and_then(Value::as_array_mut)

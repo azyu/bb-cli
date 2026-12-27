@@ -340,6 +340,106 @@ fn auth_list_json_emits_error_envelope_when_no_profiles_exist() {
     assert!(stderr.contains("not logged in"));
 }
 
+fn run_with_origin(server: &MockServer, origin: &str, args: &[&str]) -> std::process::Output {
+    let (temp, config) = report_config(server);
+    bb_command()
+        .current_dir(temp.path())
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "remote.origin.url")
+        .env("GIT_CONFIG_VALUE_0", origin)
+        .env("BB_CONFIG_PATH", config)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn ssh_origin_infers_repository_for_pr_list() {
+    let server = MockServer::start();
+    let prs = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/repositories/acme/widgets/pullrequests");
+        then.json_body(json!({"values":[]}));
+    });
+    let output = run_with_origin(
+        &server,
+        "git@ssh.bitbucket.org:acme/widgets.git",
+        &["pr", "list"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    prs.assert();
+}
+
+#[test]
+fn ssh_origin_infers_workspace_for_repo_list() {
+    let server = MockServer::start();
+    let repos = server.mock(|when, then| {
+        when.method(GET).path("/2.0/repositories/acme");
+        then.json_body(json!({"values":[]}));
+    });
+    let output = run_with_origin(
+        &server,
+        "ssh://git@ssh.bitbucket.org/acme/widgets.git",
+        &["repo", "list"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    repos.assert();
+}
+
+#[test]
+fn ssh_origin_rejects_invalid_remotes_before_any_request() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    for origin in [
+        "https://ssh.bitbucket.org/acme/widgets.git",
+        "git@ssh.bitbucket.org.example.com:acme/widgets.git",
+        "ssh://git@ssh.bitbucket.org/acme/extra/../widgets.git",
+        "git@ssh.bitbucket.org :acme/widgets.git",
+    ] {
+        let output = run_with_origin(&server, origin, &["pr", "list"]);
+        assert_eq!(output.status.code(), Some(1), "{origin}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("--workspace is required"),
+            "{origin}: {output:?}"
+        );
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn ssh_origin_respects_explicit_targets() {
+    let server = MockServer::start();
+    let origin = "ssh://git@ssh.bitbucket.org:22/acme/widgets.git";
+    for (args, path) in [
+        (
+            ["pr", "list", "-R", "other/project"],
+            "/2.0/repositories/other/project/pullrequests",
+        ),
+        (
+            ["pr", "list", "--workspace", "other"],
+            "/2.0/repositories/other/widgets/pullrequests",
+        ),
+        (
+            ["pr", "list", "--repo", "project"],
+            "/2.0/repositories/acme/project/pullrequests",
+        ),
+        (
+            ["repo", "list", "--workspace", "other"],
+            "/2.0/repositories/other",
+        ),
+    ] {
+        let expected = server.mock(|when, then| {
+            when.method(GET).path(path);
+            then.json_body(json!({"values":[]}));
+        });
+        let output = run_with_origin(&server, origin, &args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        expected.assert();
+    }
+}
+
 #[test]
 fn repo_list_json_reads_config_and_calls_server() {
     let server = MockServer::start();
@@ -498,14 +598,10 @@ fn snippet_get_infers_workspace_and_keeps_api_fields_separate_from_json_fields()
             .query_param("fields", "id,title,files");
         then.json_body(json!({"id":"B4","title":"Example","files":{"one.txt":{}}}));
     });
-    let (temp, config) = report_config(&server);
-    let output = bb_command()
-        .current_dir(temp.path())
-        .env("GIT_CONFIG_COUNT", "1")
-        .env("GIT_CONFIG_KEY_0", "remote.origin.url")
-        .env("GIT_CONFIG_VALUE_0", "git@bitbucket.org:acme/widgets.git")
-        .env("BB_CONFIG_PATH", config)
-        .args([
+    let output = run_with_origin(
+        &server,
+        "git@bitbucket.org:acme/widgets.git",
+        &[
             "snippet",
             "view",
             "B4",
@@ -515,9 +611,8 @@ fn snippet_get_infers_workspace_and_keeps_api_fields_separate_from_json_fields()
             "json",
             "--json-fields",
             "title",
-        ])
-        .output()
-        .unwrap();
+        ],
+    );
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
@@ -2663,6 +2758,7 @@ fn pipeline_get_json_fields_projects_requested_keys() {
 #[test]
 fn pipeline_steps_json_reads_config_and_calls_server() {
     let server = MockServer::start();
+    let canary = "registry-canary";
     let steps = server.mock(|when, then| {
         when.method(GET)
             .path("/2.0/repositories/acme/widgets/pipelines/%7Bpipe-123%7D/steps");
@@ -2671,7 +2767,12 @@ fn pipeline_steps_json_reads_config_and_calls_server() {
                 {
                     "uuid": "{step-1}",
                     "name": "build",
-                    "state": { "name": "COMPLETED", "result": { "name": "FAILED" } }
+                    "state": { "name": "COMPLETED", "result": { "name": "FAILED" } },
+                    "image": {
+                        "name": "example/build",
+                        "password": canary,
+                        "auth": { "type": "IAM_USER", "accessKey": canary, "secretKey": canary }
+                    }
                 }
             ]
         }));
@@ -2703,6 +2804,10 @@ fn pipeline_steps_json_reads_config_and_calls_server() {
     let body: serde_json::Value = serde_json::from_str(&stdout).expect("stdout should be json");
     assert_eq!(body[0]["uuid"], "{step-1}");
     assert_eq!(body[0]["name"], "build");
+    assert_eq!(
+        body[0]["image"],
+        serde_json::json!({ "name": "example/build" })
+    );
     steps.assert();
 }
 
