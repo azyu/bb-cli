@@ -4135,6 +4135,257 @@ fn write_outcome_delete_requires_204() {
     }
 }
 
+const CREATE_PATH: &str = "/2.0/repositories/acme/widgets/pullrequests";
+const REVIEWER: &str = "12345678-abcd-4321-8abc-0123456789ab";
+const CREATE_ARGS: &[&str] = &[
+    "pr",
+    "create",
+    "--title",
+    "Example",
+    "--source",
+    "feature/widgets",
+    "--destination",
+    "main",
+];
+
+#[test]
+fn pr_create_keeps_branch_only_requests_and_text_output() {
+    let server = MockServer::start();
+    let create = server.mock(|when, then| {
+        when.method(POST)
+            .path(CREATE_PATH)
+            .matches(|request| query_is(request, &[]))
+            .json_body(json!({
+                "title": "Example",
+                "source": {"branch": {"name": "feature/widgets"}},
+                "destination": {"branch": {"name": "main"}}
+            }));
+        then.status(201).json_body(json!({
+            "id": 42, "state": "OPEN", "title": "Example",
+            "links": {"html": {"href": "https://example.org/pr/42"}}
+        }));
+    });
+    let output = run_write(&server, CREATE_ARGS, "text");
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        output.stdout,
+        b"Created PR #42 (OPEN): Example\nURL: https://example.org/pr/42\n"
+    );
+    create.assert();
+}
+
+#[test]
+fn pr_create_combines_fork_draft_reviewers_and_existing_options() {
+    let server = MockServer::start();
+    let pr = json!({"id": 42, "state": "OPEN", "title": "Example", "draft": true});
+    let create = server.mock(|when, then| {
+        when.method(POST)
+            .path(CREATE_PATH)
+            .matches(|request| query_is(request, &[]))
+            .json_body(json!({
+                "title": "Example", "description": "Details", "close_source_branch": true,
+                "draft": true,
+                "reviewers": [
+                    {"uuid": "{504c3b62-8120-4f0c-a7bc-87800b9d6f70}"},
+                    {"uuid": "{12345678-abcd-4321-8abc-0123456789ab}"}
+                ],
+                "source": {
+                    "branch": {"name": "feature/widgets"},
+                    "repository": {"full_name": "my-team/widgets_fork.2"}
+                },
+                "destination": {"branch": {"name": "main"}}
+            }));
+        then.status(201).json_body(pr.clone());
+    });
+    let (_temp, config) = report_config(&server);
+    let output = bb_command()
+        .args(CREATE_ARGS)
+        .args(["--workspace", "acme", "--repo", "widgets"])
+        .args(["--source-repo", "my-team/widgets_fork.2", "--draft"])
+        .args(["--reviewer", "504c3b62-8120-4f0c-a7bc-87800b9d6f70"])
+        .args(["--reviewer", "{12345678-abcd-4321-8abc-0123456789ab}"])
+        .args(["--body", "Details", "--close-branch", "--output", "json"])
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        pr
+    );
+    create.assert();
+}
+
+#[test]
+fn pr_create_sends_only_the_requested_options() {
+    for (args, mut body) in [
+        (&["--draft"][..], json!({"draft": true})),
+        (
+            &["--reviewer", REVIEWER],
+            json!({"reviewers": [{"uuid": "{12345678-abcd-4321-8abc-0123456789ab}"}]}),
+        ),
+        (
+            &["--draft", "--reviewer", REVIEWER],
+            json!({"draft": true, "reviewers": [{"uuid": "{12345678-abcd-4321-8abc-0123456789ab}"}]}),
+        ),
+        (
+            &["--source-repo", "fork/widgets"],
+            json!({"source": {"repository": {"full_name": "fork/widgets"}}}),
+        ),
+    ] {
+        let server = MockServer::start();
+        body["title"] = json!("Example");
+        body["source"]["branch"] = json!({"name": "feature/widgets"});
+        body["destination"] = json!({"branch": {"name": "main"}});
+        let create = server.mock(|when, then| {
+            when.method(POST)
+                .path(CREATE_PATH)
+                .matches(|request| query_is(request, &[]))
+                .json_body(body);
+            then.status(201)
+                .json_body(json!({"id": 42, "state": "OPEN", "title": "Example"}));
+        });
+        let output = run_write(&server, &[CREATE_ARGS, args].concat(), "json");
+        assert!(output.status.success(), "{args:?} {output:?}");
+        create.assert();
+    }
+}
+
+#[test]
+fn pr_create_rejects_invalid_values_and_ambiguous_targets_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let (_temp, config) = report_config(&server);
+    let run = |args: &[&str]| {
+        bb_command()
+            .args(["pr", "create", "-R", "acme/widgets"])
+            .args(["--title", "Example", "--output", "json"])
+            .args(args)
+            .env("BB_CONFIG_PATH", &config)
+            .output()
+            .unwrap()
+    };
+    let branches = &["--source", "topic", "--destination", "main"][..];
+    for (args, flag) in [
+        (
+            &["--source-repo", "fork/widgets", "--destination", "main"][..],
+            "--source",
+        ),
+        (&["--source", "topic", "--draft"], "--destination"),
+        (&["--source", " ", "--destination", "main"], "--source"),
+        (&["--source", "topic", "--destination", ""], "--destination"),
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_input");
+        assert_eq!(error["error"]["message"], format!("{flag} is required"));
+    }
+    for (flag, values) in [
+        (
+            "--reviewer",
+            &[
+                "",
+                "alice",
+                "{1234}",
+                "{12345678-abcd-4321-8abc-0123456789ab",
+                "12345678-abcd-4321-8abc-0123456789ab}",
+                "12345678abcd43218abc0123456789ab",
+                "12345678-abcg-4321-8abc-0123456789ab",
+                "1234567-8abcd-4321-8abc-0123456789ab",
+                "12345678-abcd-4321-8abc-0123456789ab,alice",
+            ][..],
+        ),
+        (
+            "--source-repo",
+            &[
+                "",
+                "widgets",
+                "/repo",
+                "fork/",
+                "a/b/c",
+                "../repo",
+                "a/.",
+                "a/..",
+                "a.b/repo",
+                "my team/repo",
+                "a/ repo",
+                "a/repo?x",
+                "a/repo#x",
+                "a/repo%2Fother",
+                "a/repo\\other",
+                "https://bitbucket.org/a/repo",
+                "a/{repo}",
+            ],
+        ),
+    ] {
+        for value in values {
+            let output = run(&[branches, &["--reviewer", REVIEWER, flag, value]].concat());
+            assert_eq!(output.status.code(), Some(1), "{flag} {value:?} {output:?}");
+            assert!(output.stderr.is_empty());
+            let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(error["error"]["code"], "invalid_input");
+            assert!(error["error"]["message"].as_str().unwrap().contains(flag));
+        }
+    }
+    for args in [
+        &["--source-repo", "a/widgets", "--source-repo", "b/widgets"][..],
+        &["--source-repo", "a/widgets", "--repo", "other"],
+    ] {
+        let output = run(&[branches, args].concat());
+        assert_eq!(output.status.code(), Some(2), "{args:?} {output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn pr_create_reports_server_rejection_without_retrying() {
+    let server = MockServer::start();
+    let create = server.mock(|when, then| {
+        when.method(POST).path(CREATE_PATH);
+        then.status(400)
+            .json_body(json!({"error": {"message": "Reviewer unavailable"}}));
+    });
+    for mode in ["text", "json"] {
+        let args = [CREATE_ARGS, &["--draft", "--reviewer", REVIEWER]].concat();
+        let output = run_write(&server, &args, mode);
+        assert_write_error(&output, mode, 400);
+        let message = if mode == "json" {
+            output.stdout
+        } else {
+            output.stderr
+        };
+        assert!(String::from_utf8_lossy(&message).contains("Reviewer unavailable"));
+    }
+    create.assert_hits(2);
+}
+
+#[test]
+fn pr_create_help_and_completions_include_fork_draft_and_reviewer_flags() {
+    for args in [
+        &["pr", "create", "--help"][..],
+        &["completion", "bash"],
+        &["completion", "zsh"],
+        &["completion", "fish"],
+        &["completion", "powershell"],
+    ] {
+        let output = bb_command().args(args).output().unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("-l ", "--");
+        for flag in ["--draft", "--reviewer", "--source-repo"] {
+            assert!(text.contains(flag), "{args:?} missing {flag}");
+        }
+    }
+}
+
 const MERGE_PATH: &str = "/2.0/repositories/acme/widgets/pullrequests/42/merge";
 
 #[test]

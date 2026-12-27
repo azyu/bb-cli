@@ -243,12 +243,25 @@ fn handle_pr_create<O: Write>(request: &PrCreateRequest, stdout: &mut O) -> Resu
     let title = required_string("--title is required", request.title.as_deref())?;
     let source = required_string("--source is required", request.source.as_deref())?;
     let destination = required_string("--destination is required", request.destination.as_deref())?;
-    let client = client_from_profile(request.profile.as_deref())?;
     let mut body = json!({
         "title": title,
         "source": { "branch": { "name": source } },
         "destination": { "branch": { "name": destination } },
     });
+    if let Some(full_name) = &request.source_repo {
+        validate_source_repo(full_name)?;
+        body["source"]["repository"] = json!({"full_name": full_name});
+    }
+    if request.draft {
+        body["draft"] = Value::Bool(true);
+    }
+    if !request.reviewers.is_empty() {
+        let mut reviewers = Vec::with_capacity(request.reviewers.len());
+        for reviewer in &request.reviewers {
+            reviewers.push(json!({"uuid": normalize_reviewer_uuid(reviewer)?}));
+        }
+        body["reviewers"] = Value::Array(reviewers);
+    }
     if let Some(description) = optional_trimmed(request.description.as_deref()) {
         body["description"] = Value::String(description.to_string());
     }
@@ -256,6 +269,7 @@ fn handle_pr_create<O: Write>(request: &PrCreateRequest, stdout: &mut O) -> Resu
         body["close_source_branch"] = Value::Bool(true);
     }
 
+    let client = client_from_profile(request.profile.as_deref())?;
     let value = client.request_value(
         Method::POST,
         &format!("/repositories/{workspace}/{repo}/pullrequests"),
@@ -281,6 +295,38 @@ fn handle_pr_create<O: Write>(request: &PrCreateRequest, stdout: &mut O) -> Resu
             Ok(())
         }
     }
+}
+
+fn validate_source_repo(full_name: &str) -> Result<(), CliError> {
+    let name_char = |ch: u8| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_');
+    if !full_name.split_once('/').is_some_and(|(workspace, slug)| {
+        !workspace.is_empty()
+            && workspace.bytes().all(name_char)
+            && !matches!(slug, "" | "." | "..")
+            && slug.len() <= 62
+            && slug.bytes().all(|ch| name_char(ch) || ch == b'.')
+    }) {
+        return Err(CliError::InvalidInput(
+            "--source-repo must be WORKSPACE/REPO with a valid workspace ID and repository slug"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn normalize_reviewer_uuid(value: &str) -> Result<String, CliError> {
+    let uuid = value
+        .strip_prefix('{')
+        .and_then(|inner| inner.strip_suffix('}'))
+        .unwrap_or(value);
+    if !uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        || !uuid.bytes().all(|ch| ch.is_ascii_hexdigit() || ch == b'-')
+    {
+        return Err(CliError::InvalidInput(
+            "--reviewer must be a Bitbucket user UUID with or without braces".to_string(),
+        ));
+    }
+    Ok(format!("{{{uuid}}}"))
 }
 
 fn handle_pr_merge<O: Write>(request: &PrMergeRequest, stdout: &mut O) -> Result<(), CliError> {
@@ -1043,6 +1089,13 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn pr_create_limits_the_source_slug_to_62_characters() {
+        let full_name = format!("my_team/{}", "a".repeat(62));
+        assert!(validate_source_repo(&full_name).is_ok());
+        assert!(validate_source_repo(&format!("{full_name}a")).is_err());
+    }
 
     #[test]
     fn write_pr_progress_uses_total_when_available() {

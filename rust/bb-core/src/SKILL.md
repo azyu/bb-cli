@@ -86,6 +86,8 @@ bb version
 
 `bb pr list` returns open PRs by default. Repeat `--state` to include any of `OPEN`, `MERGED`, `DECLINED` and `SUPERSEDED`. Use `--all` to fetch every page of the selected states.
 
+`bb pr create` requires `--title`, `--source` and `--destination`. For a fork, set `-R` to the destination repository and `--source-repo WORKSPACE/REPO` to the fork. Add `--draft` for a draft. Repeat `--reviewer UUID` once per Bitbucket user (braces optional). Omit the flag to keep the default reviewers. The creation response can omit `reviewers`. Use `bb pr get <id> --output json` to check the list.
+
 Use `bb pr mergeability <PR_ID> --output json` for merge checks. `bb pr checks` still lists commit statuses. Exit 0 means the query succeeded. Look for `blocking: true` in `values` to identify blockers. A failed advisory check can have `blocking: false`. Never infer merge readiness from missing, unknown or filtered results. Bitbucket can evaluate some conditions only during a merge.
 
 `bb pr merge --strategy` accepts `merge_commit`, `squash`, `fast_forward`, `squash_fast_forward`, `rebase_fast_forward` and `rebase_merge`. Omit `--strategy` for Bitbucket's default. Merge queues accept only `merge_commit`, `squash` and `rebase_merge`.
@@ -176,6 +178,7 @@ bb commit status get --workspace acme --repo widgets --commit 110daa97 --key ci-
 bb snippet create --workspace acme --title "Notes" --file notes.txt --output json
 bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log --output json
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main
+bb pr create -R acme/widgets --source-repo dev/widgets --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70 --output json
 bb pr comment 123 --workspace acme --repo widgets --content "Reply text" --parent 456
 bb pr comment-resolve 123 --comment-id 456 --workspace acme --repo widgets --output json
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main --description "$(cat ./pr-body.md)"

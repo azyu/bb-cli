@@ -83,7 +83,7 @@ pub fn snippet_usage() -> &'static str {
 }
 
 pub fn pr_usage() -> &'static str {
-    "Pull request operations\n\nUsage:\n  bb pr <command>\n\nCommands:\n  list                    List pull requests\n  create                  Create a pull request\n  merge                   Merge a pull request\n  get                     Get a pull request (alias: view)\n  update                  Update a pull request (alias: edit)\n  approve                 Approve a pull request\n  unapprove               Unapprove a pull request\n  request-changes         Request changes on a pull request\n  remove-request-changes  Remove change request for a pull request\n  decline                 Decline a pull request (alias: close)\n  comment                 Create a new pull request comment\n  comment-update          Update an existing pull request comment\n  comment-resolve         Resolve a pull request comment thread\n  comment-reopen          Reopen a resolved pull request comment thread\n  comments                List pull request comments\n  diff                    Get the diff for a pull request\n  diffstat                List pull request file changes and line counts\n  statuses                List commit statuses for a pull request (alias: checks)\n  mergeability            Show pull request mergeability checks and blocking reasons\n  activity                List pull request activity\n"
+    "Pull request operations\n\nUsage:\n  bb pr <command>\n\nCommands:\n  list                    List pull requests\n  create                  Create a pull request or draft from a branch or fork\n  merge                   Merge a pull request\n  get                     Get a pull request (alias: view)\n  update                  Update a pull request (alias: edit)\n  approve                 Approve a pull request\n  unapprove               Unapprove a pull request\n  request-changes         Request changes on a pull request\n  remove-request-changes  Remove change request for a pull request\n  decline                 Decline a pull request (alias: close)\n  comment                 Create a new pull request comment\n  comment-update          Update an existing pull request comment\n  comment-resolve         Resolve a pull request comment thread\n  comment-reopen          Reopen a resolved pull request comment thread\n  comments                List pull request comments\n  diff                    Get the diff for a pull request\n  diffstat                List pull request file changes and line counts\n  statuses                List commit statuses for a pull request (alias: checks)\n  mergeability            Show pull request mergeability checks and blocking reasons\n  activity                List pull request activity\n"
 }
 
 pub fn pipeline_usage() -> &'static str {
@@ -141,6 +141,7 @@ pub fn bash_completion_script() -> &'static str {
     case "${COMP_WORDS[i]}:${COMP_WORDS[i+1]}:${prev}:${cur}" in
       pr:list:--state:*) choices="OPEN MERGED DECLINED SUPERSEDED";;
       pr:merge:--strategy:*) choices="merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge";;
+      pr:create:*:--*) choices="--title --source --source-repo --destination --draft --reviewer --description --body --close-branch --output --workspace --repo --repository --profile --help";;
       pr:list:*:--*) choices="--state";;
       pr:merge:*:--*) choices="--strategy";;
       *) continue;;
@@ -178,6 +179,7 @@ _bb() {
   case "${words[pr+1]}:${words[CURRENT-1]}:${PREFIX}" in
     list:--state:*) compadd -- OPEN MERGED DECLINED SUPERSEDED; return;;
     merge:--strategy:*) compadd -- merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge; return;;
+    create:*:--*) compadd -- --title --source --source-repo --destination --draft --reviewer --description --body --close-branch --output --workspace --repo --repository --profile --help; return;;
     list:*:--*) compadd -- --state; return;;
     merge:*:--*) compadd -- --strategy; return;;
   esac
@@ -234,6 +236,8 @@ complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list sw
 complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
 complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view file create update edit delete"
 complete -c bb -f -n '__fish_seen_subcommand_from pr' -a "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks mergeability activity"
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from create' -x -l title -l source -l source-repo -l destination -l reviewer -l description -l body -l output -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from create' -l draft -l close-branch -l help
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from list' -l state -x -a "OPEN MERGED DECLINED SUPERSEDED"
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from merge' -l strategy -x -a "merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge"
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list run' -a "list get steps log run stop cancel"
@@ -287,6 +291,8 @@ pub fn powershell_completion_script() -> &'static str {
     $choices = @('OPEN','MERGED','DECLINED','SUPERSEDED')
   } elseif ($prCommand -eq 'merge' -and $previous.Extent.Text -eq '--strategy') {
     $choices = @('merge_commit','squash','fast_forward','squash_fast_forward','rebase_fast_forward','rebase_merge')
+  } elseif ($prCommand -eq 'create' -and $wordToComplete -like '--*') {
+    $choices = '--title --source --source-repo --destination --draft --reviewer --description --body --close-branch --output --workspace --repo --repository --profile --help' -split ' '
   } elseif ($prCommand -eq 'list' -and $wordToComplete -like '--*') {
     $choices = @('--state')
   } elseif ($prCommand -eq 'merge' -and $wordToComplete -like '--*') {
