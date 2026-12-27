@@ -106,6 +106,20 @@ bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
 
+#### 파이프라인 단계 조회와 재개
+
+`steps`로 단계 UUID를 확인하세요. 실패한 테스트 케이스의 UUID는 `test-cases --all`로 찾을 수 있습니다.
+
+```bash
+bb pipeline steps 123
+bb pipeline step get 123 --step "{step-uuid}"
+bb pipeline step test-report 123 --step "{step-uuid}"
+bb pipeline step test-cases 123 --step "{step-uuid}" --all
+bb pipeline step test-case-reasons 123 --step "{step-uuid}" --test-case "{case-uuid}"
+```
+
+`PENDING` 상태에서 `PAUSED` 또는 `HALTED`로 표시된 단계는 `bb pipeline step start 123 --step "{step-uuid}"`로 재개를 요청하세요. HTTP 202는 Bitbucket이 요청을 접수했다는 뜻입니다. 진행 상황은 `step get`으로 확인하세요.
+
 #### 파이프라인 실행
 
 브랜치나 태그를 지정하세요. 특정 커밋에서 실행하려면 `--commit`을 추가하세요. 브랜치나 태그 없이 커밋만 지정할 때는 사용자 지정 파이프라인 이름이 필요합니다. PR에서는 소스 브랜치와 대상 브랜치의 이름과 커밋 해시를 각각 지정하세요.
@@ -160,6 +174,7 @@ bb completion zsh
 | `bb pr task` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
+| `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Bitbucket Cloud raw API 엔드포인트 직접 호출 |
 | `bb completion` | `bash`, `zsh`, `fish`, `powershell` |
@@ -173,7 +188,7 @@ bb completion zsh
 > - `bb pr`에서 기존 PR ID는 위치 인자(`<id>`)나 `--id`로 넘길 수 있습니다. `bb pr comments 123`과 `bb pr comments --id 123`은 같게 동작합니다. `bb pipeline run`에서는 `--pr`을 쓰세요.
 > - 리뷰 작업은 `--task-id`로 지정하세요. 댓글은 `--comment-id`로 지정합니다. `--id`는 항상 PR ID입니다.
 > - `bb pr comment`에 `--path`만 추가하면 파일 전체에 댓글을 답니다. 변경 전 줄은 `--from`, 변경 후 줄은 `--to`로 지정하세요. 답글을 쓸 때는 위치 옵션을 빼고 `--parent`를 쓰세요.
-> - 특정 파이프라인을 대상으로 하는 명령(`get`, `steps`, `log`, `stop`)은 위치 인자(빌드 번호 또는 `{uuid}`)나 `--build`/`--uuid`로 대상을 지정합니다.
+> - 특정 파이프라인을 대상으로 하는 명령(`get`, `steps`, `step` 하위 명령, `log`, `stop`)은 위치 인자(빌드 번호 또는 `{uuid}`)나 `--build`/`--uuid`로 대상을 지정합니다.
 > - 스크립트나 에이전트가 응답의 일부 필드만 필요하다면 `--output json`과 `--json-fields`를 함께 쓰세요.
 
 ## 자동화
@@ -278,6 +293,8 @@ bb auth status --profile work
 | [`bb pr task list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-tasks-get) | `read:pullrequest:bitbucket` |
 | `bb pr comment-resolve/comment-reopen` | `read:repository`, `read:pullrequest` |
 | `bb pipeline list/get/steps/log` | `read:repository`, `read:pipeline` |
+| `bb pipeline step get/test-report/test-cases/test-case-reasons` | `read:pipeline:bitbucket` |
+| `bb pipeline step start` | `write:pipeline:bitbucket`. 빌드 번호를 쓰면 `read:pipeline:bitbucket`도 필요합니다. |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | `bb commit status list/get/create/update` | `read:repository` |

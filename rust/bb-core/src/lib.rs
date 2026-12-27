@@ -454,6 +454,28 @@ pub struct PipelineStepsRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct PipelineStepRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub uuid: Option<String>,
+    pub build: Option<String>,
+    pub positional_selector: Option<String>,
+    pub step: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: PipelineStepAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum PipelineStepAction {
+    Get,
+    TestReport,
+    TestCases { all: bool },
+    TestCaseReasons { test_case: Option<String> },
+    Start,
+}
+
+#[derive(Debug, Clone)]
 pub struct PipelineLogRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
@@ -594,6 +616,8 @@ pub enum PipelineRequest {
     List(PipelineListRequest),
     Get(PipelineGetRequest),
     Steps(PipelineStepsRequest),
+    StepHelp,
+    Step(PipelineStepRequest),
     Log(PipelineLogRequest),
     Run(PipelineRunRequest),
     Stop(PipelineStopRequest),

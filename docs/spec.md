@@ -80,6 +80,7 @@
 - Reject invalid or ambiguous inputs before network or Git write operations when possible.
 - Reuse raw API objects for JSON output instead of re-parsing formatted text.
 - Preserve `q`, `sort`, and `fields` passthrough where the Bitbucket API supports them.
+- JSON output for pipeline step lists and step details omits `image.password` and `image.auth`. Both can hold registry credentials.
 - `bb pipeline list` sends dedicated Cloud query parameters for branch, status, commit hash, ref name, selector pattern and trigger type. Preserve selector patterns verbatim. The initial request defaults to `sort=-created_on` (newest first) unless `--sort` overrides it. Return the first page by default. Use the shared pagination client for `--all` and `--limit`.
 - Prefer Bitbucket API-aligned naming (`get`, `update`, `request-changes`, `remove-request-changes`, `comment-resolve`/`comment-reopen`, `stop`). GitHub CLI aliases accepted: `view`→`get`, `edit`→`update`, `close`→`decline`, `checks`→`statuses`, `cancel`→`stop`.
 - GitHub CLI `--body` is accepted as a visible alias for PR `--description` and comment or task `--content`.
@@ -108,6 +109,8 @@
 - PR mergeability returns one unpaginated object. Preserve the object in JSON mode. Report each check's `blocking` value independently of `status` and `required`. A successful query gives no overall merge verdict.
 - Pipeline build-number selectors (`--build <n>`, numeric positional) resolve through the numeric `{pipeline}` path segment (`GET /repositories/{workspace}/{repo_slug}/pipelines/{build_number}`) — observed Bitbucket Cloud behavior, not an officially documented contract; the pipelines list endpoint ignores `q=build_number`.
 - The build lookup verifies the returned `build_number` matches the request (mismatch is an internal error); a nonexistent build surfaces the API 404 as a plain API failure, same as UUID selectors.
+- Validate step and test case UUIDs separately before a build lookup. Step details omit `image.password`. Preserve the test summary and case reasons in JSON without assuming a fixed set of fields. Use the shared pagination client for test cases. HTTP 404 remains an error even when a report is missing.
+- Start a step with one bodyless POST. Only a direct HTTP 202 confirms acceptance. Return the pipeline and step UUIDs, HTTP status and optional `Location` without following redirects, polling or retrying. Bitbucket checks whether the step can start.
 - `bb pipeline run` submits one JSON POST after local validation. Branches and tags use `pipeline_ref_target` with an optional commit. A revision without a ref uses `pipeline_commit_target` with a custom selector. A PR uses `pipeline_pullrequest_target` with explicit source and destination branches and hashes. Preserve nonblank selector patterns verbatim.
 - Read custom pipeline variables only from a JSON file or stdin. Never put values in a URL or diagnostic. For variable-bearing requests, omit server error details and limit success output to the pipeline UUID, build number and state name. Only HTTP 201 with a pipeline UUID confirms creation.
 

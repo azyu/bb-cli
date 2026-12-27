@@ -170,6 +170,9 @@ Operational UX:
   - [List pipelines](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/#api-repositories-workspace-repo-slug-pipelines-get) uses dedicated query parameters. The CLI sends `status`, `target.commit.hash`, `target.ref_name`, `target.branch`, `target.selector.pattern` and `trigger_type`. The OpenAPI query enums differ from response fields such as `state.name` and `state.result.name`. Use `status=PASSED` for successful pipelines.
 - `GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}`
 - `GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/steps`
+- [`GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/steps/{step_uuid}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/#api-repositories-workspace-repo-slug-pipelines-pipeline-uuid-steps-step-uuid-get) returns one step. The image schema includes a registry password. The live API also returns an undocumented `image.auth` object with the registry password or AWS keys (checked 2026-12-27). Omit both fields from step details and step lists.
+- Under the same step, GET [`/test_reports`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/#api-repositories-workspace-repo-slug-pipelines-pipeline-uuid-steps-step-uuid-test-reports-get), `/test_reports/test_cases` or `/test_reports/test_cases/{test_case_uuid}/test_case_reasons`. The Cloud reference does not specify response fields for these three operations. The CLI follows `next` for case pages and preserves the summary and reasons as JSON. All four GET operations require `read:pipeline:bitbucket`.
+- [`POST /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/steps/{step_uuid}/start`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/#api-repositories-workspace-repo-slug-pipelines-pipeline-uuid-steps-step-uuid-start-post) takes no body and requires `write:pipeline:bitbucket`. A build number also requires `read:pipeline:bitbucket` for the pipeline lookup. Bitbucket accepts a `PENDING` step at stage `PAUSED` or `HALTED`. HTTP 202 acknowledges the request. `Location` identifies the step when present. An incompatible state returns HTTP 409.
 - `GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/steps/{step_uuid}/log`
   - Observed (not an officially documented contract): the `{pipeline_uuid}` path segment also accepts a build number, and the pipelines list endpoint ignores `q=build_number=<n>` (it returns the whole collection). Build selectors (`--build <n>`, numeric positional) therefore resolve through `GET .../pipelines/{build_number}`; the server's own 404 detail (`Pipeline with build number '<n>' not found in repository ...`) confirms it treats the segment as a build number.
 - `POST /repositories/{workspace}/{repo_slug}/pipelines`
@@ -236,6 +239,7 @@ Rust migration decisions:
   - `bb pr task list|get|create|update|delete`
   - `bb pr merge-queue list|get`, `bb pr merge-queue entry list|get|remove`
   - `bb pipeline list|get|steps|log|run|stop`
+  - `bb pipeline step get|test-report|test-cases|test-case-reasons|start`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`
   - `bb completion`
   - `bb version`
