@@ -21,7 +21,7 @@ enum ProjectCommand {
     )]
     DeployKey {
         #[command(subcommand)]
-        command: Option<keys::KeyCommand<permission::Project>>,
+        command: Option<keys::KeyCommand<keys::Project>>,
     },
     /// Inspect or change direct user and group grants on an explicit project
     #[command(
