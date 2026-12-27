@@ -88,6 +88,7 @@ bb pr comment-resolve 123 --comment-id 456
 bb pr create --title "My PR" --source feature --destination main
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
 bb pipeline list
+bb pipeline list --status FAILED --trigger-type MANUAL --limit 5
 bb pipeline get --uuid "{pipeline-uuid}"
 bb pipeline get --build 123
 bb pipeline log --build 123 --step "{step-uuid}"
@@ -162,7 +163,7 @@ bb completion zsh
 
 `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
-`--all`, `pr list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. 각 페이지에는 `values` 배열이 필요합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
+`--all`, `pr list --limit`, `pipeline list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. 각 페이지에는 `values` 배열이 필요합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json

@@ -88,6 +88,7 @@ bb pr comment-resolve 123 --comment-id 456
 bb pr create --title "My PR" --source feature --destination main
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
 bb pipeline list
+bb pipeline list --status FAILED --trigger-type MANUAL --limit 5
 bb pipeline get --uuid "{pipeline-uuid}"
 bb pipeline get --build 123
 bb pipeline log --build 123 --step "{step-uuid}"
@@ -162,7 +163,7 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 
 `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
-For `--all`, `pr list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Pagination requires a `values` array on each page. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
+For `--all`, `pr list --limit`, `pipeline list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Pagination requires a `values` array on each page. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json

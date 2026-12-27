@@ -15,7 +15,7 @@ This document is the contract baseline for `bb` command behavior.
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
 - Existing-PR commands under `bb pr` accept the pull request ID as positional `<id>` or `--id`; passing both in one invocation is an error
 - Selected read commands support `--json-fields <comma-separated-fields>` as a client-side JSON projection helper; it only works with `--output json`
-- For `--all`, explicit `pr list --limit`, or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
+- For `--all`, `pr list --limit`, `pipeline list --limit`, or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
 - Absolute endpoints, pagination links and redirects must use the configured API scheme, host and effective port. The CLI only follows redirects that result in a read.
 - Output policy:
   - Human output for operator use (`table` or concise text)
@@ -570,21 +570,27 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 ## `bb pipeline`
 
 ### `bb pipeline list`
-- Purpose: List pipelines for a repository.
+- Purpose: List matching pipelines for a repository. Bitbucket applies the filters before pagination.
 - Required flags:
   - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
 - Optional flags:
   - `--output` (`table` default, `json`)
-  - `--all` (follow pagination)
-  - `--branch <name>` (server-side filter via the `target.branch` query parameter)
-  - `--sort` (defaults to `-created_on`, newest-first; an explicit value overrides the default), `--fields`
+  - `--all` fetches every matching page. The default is the first page only.
+  - `-L`, `--limit <N>` returns at most N matching pipelines across pages. N must be a positive integer.
+  - `--branch <name>` filters by `target.branch`. Use `--ref-name <name>` for `target.ref_name` instead.
+  - `--commit <SHA>` sends a hexadecimal commit hash as `target.commit.hash`.
+  - `--selector-pattern <pattern>` sends `target.selector.pattern` exactly as supplied, including surrounding spaces.
+  - `--status` accepts `PARSING`, `PENDING`, `PAUSED`, `HALTED`, `BUILDING`, `ERROR`, `PASSED`, `FAILED`, `STOPPED` or `UNKNOWN`.
+  - `--trigger-type` accepts `PUSH`, `MANUAL`, `SCHEDULED` or `PARENT_STEP`. The CLI sends both `status` and `trigger_type` in uppercase regardless of input case.
+  - `--sort` defaults to `-created_on` (newest first). An explicit value overrides the default. `--fields` selects API response fields.
   - `--json-fields` (requires `--output json`)
 - Output:
   - `table`: `BUILD`, `UUID`, `STATE`, `REF`
   - `json`: array of pipeline objects
 - Failure behavior:
   - Missing required flags -> non-zero exit
-  - Empty or whitespace-only `--branch` -> non-zero exit before any API request
+  - Invalid status or trigger type, a nonpositive limit, `--limit` with `--all`, or `--branch` with `--ref-name` -> exit 2 before any request
+  - Blank branch, ref name or selector pattern, or a blank or non-hexadecimal `--commit` value -> exit 1 before any request
   - Unsupported output -> non-zero exit
 
 ### `bb pipeline get`

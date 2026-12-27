@@ -149,6 +149,7 @@ Operational UX:
   - The endpoint returns one object with a `values` array and optional `size`. API tokens need `read:pullrequest:bitbucket`. OAuth 2.0 uses `pullrequest`.
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/activity`
 - `GET /repositories/{workspace}/{repo_slug}/pipelines`
+  - [List pipelines](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/#api-repositories-workspace-repo-slug-pipelines-get) uses dedicated query parameters. The CLI sends `status`, `target.commit.hash`, `target.ref_name`, `target.branch`, `target.selector.pattern` and `trigger_type`. The OpenAPI query enums differ from response fields such as `state.name` and `state.result.name`. Use `status=PASSED` for successful pipelines.
 - `GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}`
 - `GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/steps`
 - `GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/steps/{step_uuid}/log`

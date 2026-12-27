@@ -79,22 +79,43 @@ fn handle_pipeline_list<O: Write>(
         "bb pipeline list",
         PIPELINE_JSON_FIELDS,
     )?;
-    let branch = request
-        .branch
-        .as_deref()
-        .map(|branch| required_string("--branch must not be empty", Some(branch)))
-        .transpose()?;
-    let (workspace, repo) =
-        context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
-    let client = client_from_profile(request.profile.as_deref())?;
-    let query = collect_query([
-        ("target.branch", branch),
+    for (flag, value) in [
+        ("--branch", &request.branch),
+        ("--ref-name", &request.ref_name),
+        ("--selector-pattern", &request.selector_pattern),
+    ] {
+        if value.as_deref().is_some_and(|v| v.trim().is_empty()) {
+            return Err(CliError::InvalidInput(format!("{flag} must not be empty")));
+        }
+    }
+    if let Some(commit) = request.commit.as_deref().map(str::trim)
+        && (commit.is_empty() || !commit.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err(CliError::InvalidInput(
+            "--commit must be a hexadecimal commit hash".to_string(),
+        ));
+    }
+    let mut query = collect_query([
+        ("target.branch", request.branch.as_deref()),
+        ("status", request.status.as_deref()),
+        ("target.commit.hash", request.commit.as_deref()),
+        ("target.ref_name", request.ref_name.as_deref()),
+        ("trigger_type", request.trigger_type.as_deref()),
         ("sort", request.sort.as_deref()),
         ("fields", request.fields.as_deref()),
     ]);
+    if let Some(pattern) = &request.selector_pattern {
+        // Preserve spaces in quoted YAML keys that collect_query would trim.
+        query.push(("target.selector.pattern".to_string(), pattern.clone()));
+    }
+    let (workspace, repo) =
+        context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
+    let client = client_from_profile(request.profile.as_deref())?;
     let path = format!("/repositories/{workspace}/{repo}/pipelines");
     let values = if request.all {
         client.get_all_values(&path, &query)?
+    } else if let Some(limit) = request.limit {
+        client.get_values_up_to(&path, &query, limit)?
     } else {
         client.get_page(&path, &query)?.0
     };

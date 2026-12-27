@@ -87,7 +87,7 @@ pub fn pr_usage() -> &'static str {
 }
 
 pub fn pipeline_usage() -> &'static str {
-    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines\n  get    Get a pipeline\n  steps  List pipeline steps\n  log    Get a pipeline step log\n  run    Trigger a pipeline\n  stop   Stop a pipeline (alias: cancel)\n"
+    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  log    Get a pipeline step log\n  run    Trigger a pipeline\n  stop   Stop a pipeline (alias: cancel)\n"
 }
 
 pub fn commit_usage() -> &'static str {
@@ -116,6 +116,14 @@ pub fn bash_completion_script() -> &'static str {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   local prev="${COMP_WORDS[COMP_CWORD-1]}"
   local cmd="${COMP_WORDS[1]}"
+  if [[ "${cmd}" == pipeline && "${COMP_WORDS[2]}" == list && COMP_CWORD -ge 3 ]]; then
+    case "${prev}" in
+      --status)       COMPREPLY=($(compgen -W "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN" -- "${cur}"));;
+      --trigger-type) COMPREPLY=($(compgen -W "PUSH MANUAL SCHEDULED PARENT_STEP" -- "${cur}"));;
+      *)              COMPREPLY=($(compgen -W "--status --commit --ref-name --selector-pattern --trigger-type --branch --all --limit --sort --fields --output --json-fields --workspace --repo --repository --profile --help" -- "${cur}"));;
+    esac
+    return
+  fi
   if [[ "${cmd}" == "commit" ]]; then
     case "${prev}" in
       commit) COMPREPLY=($(compgen -W "report status" -- "${cur}")); return;;
@@ -143,6 +151,19 @@ pub fn zsh_completion_script() -> &'static str {
 _bb() {
   local -a commands subcmds
   commands=(auth api repo snippet pr pipeline commit completion version skill help)
+  if [[ $words[2] == pipeline && $words[3] == list && CURRENT -gt 3 ]]; then
+    shift 2 words
+    (( CURRENT -= 2 ))
+    _arguments \
+      '--status:status:(PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN)' \
+      '--trigger-type:trigger type:(PUSH MANUAL SCHEDULED PARENT_STEP)' \
+      '--commit:commit hash:' '--selector-pattern:pattern:' \
+      '(--ref-name)--branch:branch:' '(--branch)--ref-name:ref name:' \
+      '(-L --limit)--all' '(--all -L --limit)'{-L,--limit}':limit:' \
+      '--sort:sort:' '--fields:fields:' '--output:output:(table json)' '--json-fields:fields:' \
+      '--workspace:workspace:' '--repo:repo:' '--repository:workspace/repo:' '--profile:profile:' '--help'
+    return
+  fi
   _arguments "1:command:($commands)" "*::arg:->args"
   case $words[1] in
     auth)       subcmds=(login status list switch logout);;
@@ -170,7 +191,11 @@ complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list sw
 complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
 complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view file create update edit delete"
 complete -c bb -f -n '__fish_seen_subcommand_from pr' -a "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks mergeability activity"
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline' -a "list get steps log run stop cancel"
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list' -a "list get steps log run stop cancel"
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l status -a "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN"
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l trigger-type -a "PUSH MANUAL SCHEDULED PARENT_STEP"
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l commit -l ref-name -l selector-pattern -l branch -s L -l limit -l sort -l fields -l output -l json-fields -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -l all -l help
 complete -c bb -f -n '__fish_seen_subcommand_from commit; and not __fish_seen_subcommand_from report status' -a "report status"
 complete -c bb -f -n '__fish_seen_subcommand_from commit; and __fish_seen_subcommand_from report' -a "list get put delete"
 complete -c bb -f -n '__fish_seen_subcommand_from commit; and __fish_seen_subcommand_from status' -a "list get view create update edit"
@@ -194,7 +219,15 @@ pub fn powershell_completion_script() -> &'static str {
     'report' = @('list','get','put','delete')
     'status' = @('list','get','view','create','update','edit')
   }
-  if ($tokens.Count -ge 3 -and $tokens[1] -eq 'commit' -and $commitSubcmds.ContainsKey($tokens[2])) {
+  if ($tokens.Count -ge 3 -and $tokens[1] -eq 'pipeline' -and $tokens[2] -eq 'list') {
+    $previous = if ($wordToComplete) { $commandAst.CommandElements[-2] } else { $commandAst.CommandElements[-1] }
+    $choices = switch ($previous.Extent.Text) {
+      '--status'       { 'PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN' -split ' ' }
+      '--trigger-type' { 'PUSH MANUAL SCHEDULED PARENT_STEP' -split ' ' }
+      default          { '--status --commit --ref-name --selector-pattern --trigger-type --branch --all --limit --sort --fields --output --json-fields --workspace --repo --repository --profile --help' -split ' ' }
+    }
+    $choices | Where-Object { $_ -like "$wordToComplete*" }
+  } elseif ($tokens.Count -ge 3 -and $tokens[1] -eq 'commit' -and $commitSubcmds.ContainsKey($tokens[2])) {
     $commitSubcmds[$tokens[2]] |
       Where-Object { $_ -like "$wordToComplete*" } |
       ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }

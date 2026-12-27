@@ -1822,6 +1822,34 @@ fn pipeline_list_help_documents_newest_first_sort_default() {
 }
 
 #[test]
+fn pipeline_list_help_and_completions_include_filters() {
+    for args in [
+        &["pipeline", "list", "--help"][..],
+        &["completion", "bash"],
+        &["completion", "zsh"],
+        &["completion", "fish"],
+        &["completion", "powershell"],
+    ] {
+        let output = bb_command().args(args).output().unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("-l ", "--");
+        for flag in [
+            "--branch",
+            "--status",
+            "--commit",
+            "--ref-name",
+            "--selector-pattern",
+            "--trigger-type",
+            "--limit",
+        ] {
+            assert!(text.contains(flag), "{args:?} missing {flag}");
+        }
+    }
+}
+
+#[test]
 fn pipeline_list_table_shows_build_number_first() {
     let server = MockServer::start();
     let pipelines = server.mock(|when, then| {
@@ -1871,9 +1899,10 @@ fn pipeline_list_branch_sends_target_branch_query_param() {
     let pipelines = server.mock(|when, then| {
         when.method(GET)
             .path("/2.0/repositories/acme/widgets/pipelines")
-            .query_param("target.branch", "feature/x")
-            .query_param("sort", "created_on");
-        then.json_body(json!({ "values": [] }));
+            .query_param("target.branch", "feature/x+y&z#50%")
+            .query_param("sort", "created_on")
+            .query_param("fields", "values.build_number");
+        then.json_body(json!({"values": [{"build_number": 7}], "next": "/unused"}));
     });
 
     let temp = tempdir().unwrap();
@@ -1889,8 +1918,10 @@ fn pipeline_list_branch_sends_target_branch_query_param() {
             "--repo",
             "widgets",
             "--branch",
-            "feature/x",
+            "feature/x+y&z#50%",
             "--sort=created_on",
+            "--fields",
+            "values.build_number",
             "--output",
             "json",
         ])
@@ -1899,19 +1930,21 @@ fn pipeline_list_branch_sends_target_branch_query_param() {
         .expect("command should run");
 
     assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        json!([{"build_number": 7}])
+    );
     pipelines.assert();
 }
 
 #[test]
-fn pipeline_list_without_branch_omits_target_branch_query_param() {
+fn pipeline_list_without_filters_sends_only_default_sort() {
     let server = MockServer::start();
     let pipelines = server.mock(|when, then| {
         when.method(GET)
             .path("/2.0/repositories/acme/widgets/pipelines")
-            .matches(|req: &HttpMockRequest| match req.query_params.as_ref() {
-                None => true,
-                Some(params) => params.iter().all(|(name, _)| name != "target.branch"),
-            });
+            .query_param("sort", "-created_on")
+            .matches(|req: &HttpMockRequest| req.query_params.as_ref().map(Vec::len) == Some(1));
         then.json_body(json!({ "values": [] }));
     });
 
@@ -1978,6 +2011,145 @@ fn pipeline_list_rejects_empty_branch_without_calling_server() {
     }
 
     pipelines.assert_hits(0);
+}
+
+fn run_pipeline_list(server: &MockServer, args: &[&str]) -> std::process::Output {
+    let (_temp, config) = report_config(server);
+    bb_command()
+        .args(["pipeline", "list", "-R", "acme/widgets", "--output", "json"])
+        .args(args)
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
+    for (flags, pagelen, count) in [
+        (&["--limit", "1"][..], "10", 1),
+        (&["-L", "2"], "10", 2),
+        (&["--all"], "100", 3),
+    ] {
+        let server = MockServer::start();
+        let first = server.mock(|when, then| {
+            when.method(GET)
+                .path("/2.0/repositories/acme/widgets/pipelines")
+                .query_param("status", "FAILED")
+                .query_param("target.commit.hash", "a1b2c3d")
+                .query_param("target.ref_name", "v1.0+rc&1")
+                .query_param("target.selector.pattern", " deploy/한글 +*&x=1#% ")
+                .query_param("trigger_type", "MANUAL")
+                .query_param("sort", "-created_on")
+                .query_param("fields", "values.build_number,values.uuid,next")
+                .query_param("pagelen", pagelen)
+                .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(8));
+            then.json_body(json!({
+                "values": [{"build_number": 9, "uuid": "{p9}"}],
+                "next": format!("{}/opaque?cursor=a%2Bb%3D", server.base_url())
+            }));
+        });
+        let second = server.mock(|when, then| {
+            when.method(GET)
+                .path("/opaque")
+                .query_param("cursor", "a+b=")
+                .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(1));
+            then.json_body(json!({"values": [
+                {"build_number": 8, "uuid": "{p8}"},
+                {"build_number": 7, "uuid": "{p7}"}
+            ]}));
+        });
+        let mut args = vec![
+            "--status",
+            "failed",
+            "--commit",
+            "a1b2c3d",
+            "--ref-name",
+            "v1.0+rc&1",
+            "--selector-pattern",
+            " deploy/한글 +*&x=1#% ",
+            "--trigger-type",
+            "manual",
+            "--fields",
+            "values.build_number,values.uuid,next",
+            "--json-fields",
+            "build_number",
+        ];
+        args.extend_from_slice(flags);
+        let output = run_pipeline_list(&server, &args);
+        assert!(output.status.success(), "{output:?}");
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        let expected = [9, 8, 7].map(|n| json!({"build_number": n}));
+        assert_eq!(rows, &expected[..count]);
+        first.assert();
+        second.assert_hits(usize::from(count > 1));
+    }
+}
+
+#[test]
+fn pipeline_list_rejects_invalid_filters_and_limits_before_any_request() {
+    let server = MockServer::start();
+    let unexpected = server.mock(|_, then| {
+        then.status(500);
+    });
+    for args in [
+        &["--status", "SUCCESSFUL"][..],
+        &["--trigger-type", "SCHEDULE"],
+        &["--branch", "main", "--ref-name", "main"],
+        &["--all", "--limit", "3"],
+        &["--limit", "0"],
+    ] {
+        let output = run_pipeline_list(&server, args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(args[0]));
+    }
+    for args in [
+        &["--commit", "HEAD"][..],
+        &["--commit", ""],
+        &["--ref-name", "  "],
+        &["--selector-pattern", "  "],
+        &["--fields", "values.uuid", "--limit", "1"],
+    ] {
+        let output = run_pipeline_list(&server, args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(output.stderr.is_empty());
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+        assert!(body["error"]["message"].as_str().unwrap().contains(args[0]));
+    }
+    unexpected.assert_hits(0);
+}
+
+#[test]
+fn pipeline_list_reports_filtered_api_failures_without_partial_results() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/repositories/acme/widgets/pipelines")
+            .query_param("status", "BUILDING")
+            .query_param("trigger_type", "PARENT_STEP");
+        then.json_body(json!({"values": [{"build_number": 5}], "next": "/more"}));
+    });
+    let second = server.mock(|when, then| {
+        when.method(GET).path("/more");
+        then.status(403);
+    });
+    let output = run_pipeline_list(
+        &server,
+        &[
+            "--status",
+            "BUILDING",
+            "--trigger-type",
+            "PARENT_STEP",
+            "--all",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "api_error");
+    assert!(body["error"]["message"].as_str().unwrap().contains("403"));
+    first.assert();
+    second.assert();
 }
 
 #[test]
