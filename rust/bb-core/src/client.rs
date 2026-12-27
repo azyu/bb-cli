@@ -348,7 +348,7 @@ impl Client {
         decode_json(expect_status(response, StatusCode::OK)?)
     }
 
-    pub(crate) fn repository_for_update(&self, path: &str) -> Result<Value, CliError> {
+    pub(crate) fn get_for_update(&self, path: &str) -> Result<Value, CliError> {
         // A redirected lookup cannot establish that the original PUT target still exists.
         let response =
             self.send_url_with_redirects(Method::GET, self.request_url(path, &[])?, None, false)?;

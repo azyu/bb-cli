@@ -130,7 +130,7 @@ Operational UX:
 - [Repository operations](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/) use `/repositories/{workspace}/{repo_slug}`.
   - GET returns HTTP 200 with the repository. [POST](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-post) returns HTTP 200. Send `scm: "git"` and `is_private`. Set `project.key` to choose a project. Otherwise Cloud uses the oldest project in the workspace.
   - [PUT](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-put) returns HTTP 200 for an update or HTTP 201 for creation. A rename can change the [repository slug](https://support.atlassian.com/bitbucket-cloud/kb/what-is-a-repository-slug/) and return `Location`. The CLI checks the target with GET and sends [`If-Match: *`](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) on PUT. Cloud does not document enforcement of this precondition. Concurrent deletion can still race the update.
-  - DELETE returns HTTP 204. Deletion leaves forks intact.
+  - DELETE returns HTTP 204. Deletion leaves forks intact. A DELETE for `NAME.git` [removes `NAME`](https://jira.atlassian.com/browse/BCLOUD-23982). Atlassian recommends the repository UUID in the path. A lookup of `NAME.git` also returned `NAME` in a live check on 2026-12-27.
 - [Repository forks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-forks-post) use `/repositories/{workspace}/{repo_slug}/forks` on the parent. GET returns HTTP 200 with a paginated list. POST accepts `workspace.slug`, a distinct `name` and optional settings. HTTP 201 returns the fork and can include `Location`.
   - [Atlassian restricts new forks to the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/) from July 1, 2026. Cloud detaches cross-workspace forks. Existing PRs remain viewable and mergeable, but a detached fork cannot open a new PR against its former parent. The CLI explicitly requests a private fork by default because Cloud otherwise inherits the parent’s visibility.
 - [Branches and tags](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/) use separate collections at `/repositories/{workspace}/{repo_slug}/refs/branches` and `/repositories/{workspace}/{repo_slug}/refs/tags`.
@@ -251,7 +251,7 @@ Add only when needed:
 
 Avoid by default:
 - `admin:*`. Repository creation and updates require `admin:repository:bitbucket`. The update lookup also requires `read:repository:bitbucket`.
-- `delete:*`. Grant `delete:repository:bitbucket` only for repository deletion and `delete:snippet:bitbucket` only for snippet deletion.
+- `delete:*`. Grant `delete:repository:bitbucket` only for repository deletion, which also requires `read:repository:bitbucket` for the lookup, and `delete:snippet:bitbucket` only for snippet deletion.
 - `write:permission:bitbucket` unless explicitly required
 
 ## 8) Implementation Status (2026-03-08)

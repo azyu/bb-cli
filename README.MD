@@ -369,7 +369,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb repo list/get`, `bb repo fork list` | `read:repository:bitbucket` |
 | `bb repo create` | `admin:repository:bitbucket` |
 | `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |
-| `bb repo delete` | `delete:repository:bitbucket` |
+| `bb repo delete` | `read:repository:bitbucket`, `delete:repository:bitbucket` |
 | `bb repo fork create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |

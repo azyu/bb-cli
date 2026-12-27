@@ -219,8 +219,24 @@ fn handle_target(request: &RepoTargetRequest, stdout: &mut impl Write) -> Result
                     "--confirm must exactly match the selected WORKSPACE/REPO".into(),
                 ));
             }
-            client()?
-                .delete_without_redirects(&path, StatusCode::NO_CONTENT)
+            // Bitbucket resolves "name.git" to "name", so a DELETE by name can remove another
+            // repository (BCLOUD-23982).
+            let client = client()?;
+            let current = client.get_for_update(&path)?;
+            let uuid = current["uuid"]
+                .as_str()
+                .and_then(super::support::bare_uuid)
+                .filter(|_| is_repository(&current, Some(&target), false))
+                .ok_or_else(|| {
+                    CliError::Internal(
+                        "could not confirm the selected repository before deletion".into(),
+                    )
+                })?;
+            client
+                .delete_without_redirects(
+                    &format!("/repositories/{workspace}/%7B{uuid}%7D"),
+                    StatusCode::NO_CONTENT,
+                )
                 .map_err(write_error)?;
             return match output {
                 WriteOutput::Json => render::print_json(
@@ -270,7 +286,7 @@ fn handle_target(request: &RepoTargetRequest, stdout: &mut impl Write) -> Result
     };
     let client = client()?;
     let previous = if update {
-        let current = client.repository_for_update(&endpoint)?;
+        let current = client.get_for_update(&endpoint)?;
         if !is_repository(&current, Some(&target), false) {
             return Err(CliError::Internal(
                 "could not confirm the selected repository before update".into(),
@@ -281,7 +297,11 @@ fn handle_target(request: &RepoTargetRequest, stdout: &mut impl Write) -> Result
         None
     };
     let destination = format!("{workspace}/{}", name.unwrap_or(&repo));
-    let visibility = body["is_private"].as_bool();
+    let visibility = body["is_private"].as_bool().or_else(|| {
+        previous
+            .as_ref()
+            .and_then(|old| old["is_private"].as_bool())
+    });
     let (mut value, location) = client
         .write_repository(method, &endpoint, body, status)
         .map_err(write_error)?;
