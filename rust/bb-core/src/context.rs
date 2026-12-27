@@ -96,30 +96,39 @@ pub fn parse_bitbucket_remote(remote: &str) -> Option<(String, String)> {
         return None;
     }
 
-    if trimmed.contains("://") {
+    if let Some((_, location)) = trimmed.split_once("://") {
         let url = reqwest::Url::parse(trimmed).ok()?;
-        if url.host_str()?.eq_ignore_ascii_case("bitbucket.org") {
-            return parse_bitbucket_path(url.path());
+        if !is_bitbucket_host(url.host_str()?, url.scheme()) {
+            return None;
         }
-        return None;
+        // URL parsing can hide extra Git path components by resolving dot segments.
+        let (_, raw_path) = location.split(['?', '#']).next()?.split_once('/')?;
+        if url.path().strip_prefix('/')? != raw_path {
+            return None;
+        }
+        return parse_bitbucket_path(url.path());
     }
 
     let (mut host, path) = trimmed.split_once(':')?;
     if let Some((_, rest)) = host.rsplit_once('@') {
         host = rest;
     }
-    if !host.trim().eq_ignore_ascii_case("bitbucket.org") {
+    if !is_bitbucket_host(host, "ssh") {
         return None;
     }
     parse_bitbucket_path(path)
 }
 
+fn is_bitbucket_host(host: &str, scheme: &str) -> bool {
+    host.eq_ignore_ascii_case("bitbucket.org")
+        || (scheme == "ssh" && host.eq_ignore_ascii_case("ssh.bitbucket.org"))
+}
+
 pub fn parse_bitbucket_path(raw_path: &str) -> Option<(String, String)> {
-    let trimmed = raw_path
-        .trim()
-        .trim_start_matches('/')
-        .trim_end_matches('/');
-    let mut parts = trimmed.split('/');
+    let path = raw_path.trim();
+    let path = path.strip_prefix('/').unwrap_or(path);
+    let path = path.strip_suffix('/').unwrap_or(path);
+    let mut parts = path.split('/');
     let workspace = parts.next()?.trim();
     let repo = parts.next()?.trim().trim_end_matches(".git");
     if parts.next().is_some() || workspace.is_empty() || repo.is_empty() {
@@ -158,19 +167,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_remote_supports_https_and_ssh() {
-        assert_eq!(
-            parse_bitbucket_remote("https://bitbucket.org/acme/app.git"),
-            Some(("acme".to_string(), "app".to_string()))
-        );
-        assert_eq!(
-            parse_bitbucket_remote("git@bitbucket.org:acme/app.git"),
-            Some(("acme".to_string(), "app".to_string()))
-        );
-        assert_eq!(
-            parse_bitbucket_remote("https://github.com/acme/app.git"),
-            None
-        );
+    fn parse_remote_supports_https_and_scp_style_ssh() {
+        for remote in [
+            "https://bitbucket.org/acme/widgets.git",
+            "https://user@bitbucket.org/acme/widgets.git/",
+            "git@bitbucket.org:acme/widgets.git",
+            "git@ssh.bitbucket.org:acme/widgets.git",
+            "git@SSH.Bitbucket.ORG:acme/widgets",
+        ] {
+            assert_eq!(
+                parse_bitbucket_remote(remote),
+                Some(("acme".into(), "widgets".into())),
+                "{remote}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_remote_supports_ssh_urls_with_optional_port() {
+        for remote in [
+            "ssh://git@bitbucket.org/acme/widgets.git",
+            "ssh://git@ssh.bitbucket.org/acme/widgets.git",
+            "ssh://git@SSH.Bitbucket.ORG:22/acme/widgets.git",
+        ] {
+            assert_eq!(
+                parse_bitbucket_remote(remote),
+                Some(("acme".into(), "widgets".into())),
+                "{remote}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_remote_rejects_unrelated_hosts_schemes_and_invalid_paths() {
+        for remote in [
+            "https://github.com/acme/widgets.git",
+            "https://ssh.bitbucket.org/acme/widgets.git",
+            "http://ssh.bitbucket.org/acme/widgets.git",
+            "git://ssh.bitbucket.org/acme/widgets.git",
+            "git@ssh.bitbucket.org.example.com:acme/widgets.git",
+            "ssh://git@other.ssh.bitbucket.org/acme/widgets.git",
+            "git@ssh.bitbucket.org:acme",
+            "git@ssh.bitbucket.org:acme//widgets.git",
+            "ssh://git@ssh.bitbucket.org//acme/widgets.git",
+            "ssh://git@ssh.bitbucket.org/acme/.git",
+            "git@ssh.bitbucket.org:acme/widgets/extra.git",
+            "ssh://git@ssh.bitbucket.org/acme/widgets/extra.git",
+        ] {
+            assert_eq!(parse_bitbucket_remote(remote), None, "{remote}");
+        }
+    }
+
+    #[test]
+    fn parse_remote_rejects_extra_components_before_url_normalization() {
+        for remote in [
+            "ssh://git@ssh.bitbucket.org/acme/extra/../widgets.git",
+            "ssh://git@ssh.bitbucket.org/other/%2E%2E/acme/widgets.git",
+        ] {
+            assert_eq!(parse_bitbucket_remote(remote), None, "{remote}");
+        }
     }
 
     #[test]

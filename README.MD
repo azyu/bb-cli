@@ -75,6 +75,8 @@ bb auth status
 
 ### 3. Run common commands
 
+`bb` recognizes SSH remotes on `ssh.bitbucket.org` and `bitbucket.org`, and HTTPS remotes on `bitbucket.org`.
+
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
 Use `-R <workspace>/<repo>` with `pr`, `pipeline` or `commit` commands to select a repository explicitly. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
 

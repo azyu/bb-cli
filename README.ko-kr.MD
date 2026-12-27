@@ -75,6 +75,8 @@ bb auth status
 
 ### 3. 자주 쓰는 명령 실행
 
+SSH 주소는 `ssh.bitbucket.org`와 `bitbucket.org`를 지원합니다. HTTPS 주소는 `bitbucket.org`를 지원합니다.
+
 로컬 Bitbucket 저장소 안에서 실행하면 `bb`가 `remote.origin.url`을 읽어 `--workspace`와 `--repo`를 자동으로 추론합니다.
 `pr`, `pipeline`, `commit` 명령에서 저장소를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
 

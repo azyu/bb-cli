@@ -8,6 +8,10 @@ This document is the contract baseline for `bb` command behavior.
 - Profile source: config file (`BB_CONFIG_PATH` override supported)
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
+- In addition to the `bitbucket.org` examples below, `bb` infers the workspace and repository from these SSH origins. The `.git` suffix is optional for all supported origins. An `ssh://` URL can include a port, as in `ssh.bitbucket.org:22`.
+  - `git@ssh.bitbucket.org:<workspace>/<repo>.git`
+  - `ssh://git@ssh.bitbucket.org/<workspace>/<repo>.git`
+  - `ssh://git@bitbucket.org/<workspace>/<repo>.git`
 - Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
 - Only `pr`, `pipeline` and `commit` operations accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
 - Profile selector: every command accepts global `--profile <name>`, before or after the subcommand (`bb --profile work pr list` and `bb pr list --profile work` are equivalent). It overrides the active profile for that invocation only. Two commands read it as their subject rather than as an override: `bb auth login` writes to it (falling back to `default`), and `bb auth switch` makes it active (required, missing value is a clap parse error)
@@ -200,7 +204,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 ### `bb pr list`
 - Purpose: List pull requests for a repository.
 - Required flags:
-  - `--workspace`, `--repo` unless both can be inferred from local Git `remote.origin.url` pointing to Bitbucket (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`)
+  - `--workspace`, `--repo` unless inferred from a [supported Git origin](#global)
 - Optional flags:
   - `--output` (`table` default, `json`)
   - `--all` (follow pagination)
