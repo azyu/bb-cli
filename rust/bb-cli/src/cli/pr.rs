@@ -87,9 +87,9 @@ pub(super) struct PrListArgs {
         value_parser = parse_positive_usize
     )]
     pub(super) limit: Option<usize>,
-    #[arg(long)]
-    /// Pull request state: OPEN, MERGED, or DECLINED
-    pub(super) state: Option<String>,
+    /// Filter by OPEN (default), MERGED, DECLINED or SUPERSEDED. Repeat --state to include multiple states
+    #[arg(long = "state", value_name = "STATE")]
+    pub(super) states: Vec<String>,
     #[arg(long)]
     /// Bitbucket Cloud API filter expression
     pub(super) q: Option<String>,
@@ -136,6 +136,7 @@ pub(super) struct PrMergeArgs {
     pub(super) pr_id: Option<String>,
     #[arg(long)]
     pub(super) message: Option<String>,
+    /// Use merge_commit, squash, fast_forward, squash_fast_forward, rebase_fast_forward or rebase_merge. Omit for Bitbucket's default
     #[arg(long)]
     pub(super) strategy: Option<String>,
     #[arg(long)]
@@ -495,7 +496,7 @@ pub(super) fn map_request(command: Option<PrCommands>, profile: Option<String>) 
             all: args.all,
             limit: args.limit,
             profile,
-            state: args.state,
+            states: args.states,
             q: args.q,
             sort: args.sort,
             fields: args.fields,

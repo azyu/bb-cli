@@ -124,6 +124,18 @@ pub fn bash_completion_script() -> &'static str {
     esac
     return
   fi
+  local i choices
+  for ((i=1; i<COMP_CWORD; i++)); do
+    case "${COMP_WORDS[i]}:${COMP_WORDS[i+1]}:${prev}:${cur}" in
+      pr:list:--state:*) choices="OPEN MERGED DECLINED SUPERSEDED";;
+      pr:merge:--strategy:*) choices="merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge";;
+      pr:list:*:--*) choices="--state";;
+      pr:merge:*:--*) choices="--strategy";;
+      *) continue;;
+    esac
+    COMPREPLY=($(compgen -W "${choices}" -- "${cur}"))
+    return
+  done
   if [[ "${cmd}" == "commit" ]]; then
     case "${prev}" in
       commit) COMPREPLY=($(compgen -W "report status" -- "${cur}")); return;;
@@ -150,6 +162,13 @@ pub fn zsh_completion_script() -> &'static str {
     r#"#compdef bb
 _bb() {
   local -a commands subcmds
+  local pr=${words[(i)pr]}
+  case "${words[pr+1]}:${words[CURRENT-1]}:${PREFIX}" in
+    list:--state:*) compadd -- OPEN MERGED DECLINED SUPERSEDED; return;;
+    merge:--strategy:*) compadd -- merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge; return;;
+    list:*:--*) compadd -- --state; return;;
+    merge:*:--*) compadd -- --strategy; return;;
+  esac
   commands=(auth api repo snippet pr pipeline commit completion version skill help)
   if [[ $words[2] == pipeline && $words[3] == list && CURRENT -gt 3 ]]; then
     shift 2 words
@@ -191,6 +210,8 @@ complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list sw
 complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
 complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view file create update edit delete"
 complete -c bb -f -n '__fish_seen_subcommand_from pr' -a "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks mergeability activity"
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from list' -l state -x -a "OPEN MERGED DECLINED SUPERSEDED"
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from merge' -l strategy -x -a "merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge"
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list' -a "list get steps log run stop cancel"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l status -a "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l trigger-type -a "PUSH MANUAL SCHEDULED PARENT_STEP"
@@ -219,27 +240,33 @@ pub fn powershell_completion_script() -> &'static str {
     'report' = @('list','get','put','delete')
     'status' = @('list','get','view','create','update','edit')
   }
+  $prIndex = [array]::IndexOf($tokens, 'pr')
+  $prCommand = if ($prIndex -gt 0) { $tokens[$prIndex + 1] }
+  $previous = if ($wordToComplete) { $commandAst.CommandElements[-2] } else { $commandAst.CommandElements[-1] }
   if ($tokens.Count -ge 3 -and $tokens[1] -eq 'pipeline' -and $tokens[2] -eq 'list') {
-    $previous = if ($wordToComplete) { $commandAst.CommandElements[-2] } else { $commandAst.CommandElements[-1] }
     $choices = switch ($previous.Extent.Text) {
       '--status'       { 'PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN' -split ' ' }
       '--trigger-type' { 'PUSH MANUAL SCHEDULED PARENT_STEP' -split ' ' }
       default          { '--status --commit --ref-name --selector-pattern --trigger-type --branch --all --limit --sort --fields --output --json-fields --workspace --repo --repository --profile --help' -split ' ' }
     }
-    $choices | Where-Object { $_ -like "$wordToComplete*" }
+  } elseif ($prCommand -eq 'list' -and $previous.Extent.Text -eq '--state') {
+    $choices = @('OPEN','MERGED','DECLINED','SUPERSEDED')
+  } elseif ($prCommand -eq 'merge' -and $previous.Extent.Text -eq '--strategy') {
+    $choices = @('merge_commit','squash','fast_forward','squash_fast_forward','rebase_fast_forward','rebase_merge')
+  } elseif ($prCommand -eq 'list' -and $wordToComplete -like '--*') {
+    $choices = @('--state')
+  } elseif ($prCommand -eq 'merge' -and $wordToComplete -like '--*') {
+    $choices = @('--strategy')
   } elseif ($tokens.Count -ge 3 -and $tokens[1] -eq 'commit' -and $commitSubcmds.ContainsKey($tokens[2])) {
-    $commitSubcmds[$tokens[2]] |
-      Where-Object { $_ -like "$wordToComplete*" } |
-      ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
+    $choices = $commitSubcmds[$tokens[2]]
   } elseif ($tokens.Count -ge 2 -and $subcmds.ContainsKey($tokens[1])) {
-    $subcmds[$tokens[1]] |
-      Where-Object { $_ -like "$wordToComplete*" } |
-      ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
+    $choices = $subcmds[$tokens[1]]
   } else {
-    "auth","api","repo","snippet","pr","pipeline","commit","completion","version","skill","help" |
-      Where-Object { $_ -like "$wordToComplete*" } |
-      ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
+    $choices = @('auth','api','repo','snippet','pr','pipeline','commit','completion','version','skill','help')
   }
+  $choices |
+    Where-Object { $_ -like "$wordToComplete*" } |
+    ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
 }"#
 }
 

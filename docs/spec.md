@@ -86,6 +86,7 @@
 - The agent skill printed by `bb skill` is `rust/bb-core/src/SKILL.md`, embedded with `include_str!`. `bb-cli` tests parse every `bb ...` example in its code blocks with the clap definitions and require every top-level group to have a `### <group>` section naming each of its visible direct subcommands (nested ones such as `commit report list` are not checked), so command-surface changes must update the skill in the same change.
 
 ## Bitbucket Client Rules
+- `bb pr list` sends one uppercase `state` parameter per `--state` in input order. Omit `state` by default. `--all` controls pagination only.
 - Interactive `bb pr list --all` writes page progress to stderr only when stderr is a TTY; piped and captured executions remain quiet.
 - Each list page must be a JSON object with a `values` array. Follow opaque `next` links without reapplying the initial query.
 - Multi-page requests with `fields` require an explicit `next` selector and no exclusions. Reject incompatible projections before sending the request.
@@ -95,6 +96,7 @@
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
 - Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, commit report deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
+- Validate PR state filters and merge strategies before sending a request. Send the lowercase `merge_strategy` only for an explicit `--strategy` so Bitbucket can apply its default.
 - PR merge distinguishes HTTP 200 completion (matching PR number and `MERGED` state) from HTTP 202 acceptance. Preserve the requested PR number and any `Location` on acceptance without polling or resubmitting.
 - PR mergeability returns one unpaginated object. Preserve the object in JSON mode. Report each check's `blocking` value independently of `status` and `required`. A successful query gives no overall merge verdict.
 - Pipeline build-number selectors (`--build <n>`, numeric positional) resolve through the numeric `{pipeline}` path segment (`GET /repositories/{workspace}/{repo_slug}/pipelines/{build_number}`) — observed Bitbucket Cloud behavior, not an officially documented contract; the pipelines list endpoint ignores `q=build_number`.

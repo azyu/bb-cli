@@ -21,6 +21,16 @@ use super::support::{
     set_optional_string,
 };
 
+const PR_STATES: &[&str] = &["OPEN", "MERGED", "DECLINED", "SUPERSEDED"];
+const MERGE_STRATEGIES: &[&str] = &[
+    "merge_commit",
+    "squash",
+    "fast_forward",
+    "squash_fast_forward",
+    "rebase_fast_forward",
+    "rebase_merge",
+];
+
 const PR_JSON_FIELDS: &[&str] = &[
     "author",
     "close_source_branch",
@@ -130,14 +140,21 @@ fn handle_pr_list<O: Write, E: Write>(
     )?;
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
-    let state = normalize_pr_state(request.state.as_deref())?;
-    let client = client_from_profile(request.profile.as_deref())?;
-    let query = collect_query([
-        ("state", state.as_deref()),
+    let mut query = Vec::new();
+    let mut state_label = "pull requests".to_string();
+    for state in &request.states {
+        let state = normalize_pr_option("--state", state, PR_STATES)?;
+        if request.states.len() == 1 {
+            state_label = format!("{} pull requests", state.to_ascii_lowercase());
+        }
+        query.push(("state".to_string(), state));
+    }
+    query.extend(collect_query([
         ("q", request.q.as_deref()),
         ("sort", request.sort.as_deref()),
         ("fields", request.fields.as_deref()),
-    ]);
+    ]));
+    let client = client_from_profile(request.profile.as_deref())?;
     let path = format!("/repositories/{workspace}/{repo}/pullrequests");
 
     let (values, total_count) = if request.all {
@@ -170,7 +187,6 @@ fn handle_pr_list<O: Write, E: Write>(
                 .to_string(),
         })
         .collect::<Vec<_>>();
-    let state_label = describe_pr_state_label(state.as_deref());
     write!(
         stdout,
         "{}",
@@ -178,7 +194,7 @@ fn handle_pr_list<O: Write, E: Write>(
             &rows,
             &workspace,
             &repo,
-            state_label,
+            &state_label,
             total_count,
             render::should_use_color(stdout_is_tty)
         )
@@ -272,19 +288,22 @@ fn handle_pr_merge<O: Write>(request: &PrMergeRequest, stdout: &mut O) -> Result
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let id = parse_pr_numeric_id(request.id.as_deref())?;
-    let strategy = normalize_merge_strategy(request.strategy.as_deref())?;
-    let client = client_from_profile(request.profile.as_deref())?;
     let mut body = json!({});
     if let Some(message) = optional_trimmed(request.message.as_deref()) {
         body["message"] = Value::String(message.to_string());
     }
-    if let Some(strategy) = strategy.as_deref() {
-        body["merge_strategy"] = Value::String(strategy.to_string());
+    if let Some(strategy) = &request.strategy {
+        body["merge_strategy"] = Value::String(normalize_pr_option(
+            "--strategy",
+            strategy,
+            MERGE_STRATEGIES,
+        )?);
     }
     if request.close_branch {
         body["close_source_branch"] = Value::Bool(true);
     }
 
+    let client = client_from_profile(request.profile.as_deref())?;
     let pr_number = id.parse::<u64>().expect("validated PR id");
     let value = match client.merge_pull_request(
         &format!("/repositories/{workspace}/{repo}/pullrequests/{id}/merge"),
@@ -974,39 +993,16 @@ fn parse_parent_comment_id(parent: Option<&str>) -> Result<Option<u64>, CliError
         .map_err(|_| CliError::InvalidInput("--parent must be a numeric comment ID".to_string()))?;
     Ok(Some(parent))
 }
-fn normalize_pr_state(value: Option<&str>) -> Result<Option<String>, CliError> {
-    let Some(value) = optional_trimmed(value) else {
-        return Ok(None);
-    };
-    let value = value.to_uppercase();
-    match value.as_str() {
-        "OPEN" | "MERGED" | "DECLINED" => Ok(Some(value)),
-        _ => Err(CliError::InvalidInput(
-            "--state must be one of OPEN, MERGED, DECLINED".to_string(),
-        )),
-    }
-}
 
-fn describe_pr_state_label(state: Option<&str>) -> &'static str {
-    match state.unwrap_or_default() {
-        "OPEN" => "open pull requests",
-        "MERGED" => "merged pull requests",
-        "DECLINED" => "declined pull requests",
-        _ => "pull requests",
-    }
-}
-
-fn normalize_merge_strategy(value: Option<&str>) -> Result<Option<String>, CliError> {
-    let Some(value) = optional_trimmed(value) else {
-        return Ok(None);
-    };
-    let value = value.to_lowercase();
-    match value.as_str() {
-        "merge_commit" | "squash" | "fast_forward" => Ok(Some(value)),
-        _ => Err(CliError::InvalidInput(
-            "--strategy must be one of merge_commit, squash, fast_forward".to_string(),
-        )),
-    }
+fn normalize_pr_option(flag: &str, value: &str, choices: &[&str]) -> Result<String, CliError> {
+    let value = value.trim();
+    choices
+        .iter()
+        .find(|choice| choice.eq_ignore_ascii_case(value))
+        .map(|choice| choice.to_string())
+        .ok_or_else(|| {
+            CliError::InvalidInput(format!("{flag} must be one of {}", choices.join(", ")))
+        })
 }
 
 fn parse_pr_numeric_id(value: Option<&str>) -> Result<String, CliError> {

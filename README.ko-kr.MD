@@ -144,6 +144,8 @@ bb completion zsh
 | `bb skill` | 코딩 에이전트용 skill(Markdown) 출력. 설치된 `bb` 버전과 내용이 일치 |
 
 > [!NOTE]
+> - `bb pr list`는 기본적으로 열린 PR만 표시합니다. 여러 상태를 함께 조회하려면 `bb pr list --state MERGED --state SUPERSEDED`처럼 `--state`를 반복하세요. 모든 페이지를 조회하려면 `--all`을 추가하세요.
+> - `bb pr merge --help`에서 `--strategy`에 쓸 수 있는 값을 확인하세요. 이 옵션을 생략하면 Bitbucket의 기본 병합 전략을 사용합니다.
 > - 기존 PR을 대상으로 하는 명령은 PR ID를 위치 인자(`<id>`)나 `--id`로 넘길 수 있습니다. `bb pr comments 123`과 `bb pr comments --id 123`은 같게 동작합니다.
 > - `bb pr comments`, `comment-update`, `comment-resolve`, `comment-reopen`에서 특정 댓글을 고를 때는 `--comment-id`를 쓰세요. `--id`는 항상 PR ID입니다.
 > - 특정 파이프라인을 대상으로 하는 명령(`get`, `steps`, `log`, `stop`)은 위치 인자(빌드 번호 또는 `{uuid}`)나 `--build`/`--uuid`로 대상을 지정합니다.

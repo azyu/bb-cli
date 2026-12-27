@@ -206,16 +206,16 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - `--all` (follow pagination)
     - When stderr is a TTY, page progress is rewritten on stderr; non-TTY execution remains quiet
   - `-L`, `--limit <N>` (positive maximum item count; uses Bitbucket `pagelen` bounds and conflicts with `--all`)
-  - `--state` (`OPEN|MERGED|DECLINED`)
+  - `--state <STATE>` accepts `OPEN`, `MERGED`, `DECLINED` or `SUPERSEDED` (case-insensitive). Repeat the flag to match any listed state, for example `--state MERGED --state SUPERSEDED`. The CLI sends each value in input order. Without `--state`, Bitbucket returns open PRs, even with `--all`.
   - `--q`, `--sort`, `--fields`
   - `--json-fields` (requires `--output json`)
 - Output:
-  - `table`: summary line (`Showing <n> [of <total>] <state> pull requests in <workspace>/<repo>`) and columns `ID`, `TITLE`, `BRANCH`, `CREATED AT` (relative time)
+  - `table`: summary line (`Showing <n> [of <total>] [<state>] pull requests in <workspace>/<repo>`) and columns `ID`, `TITLE`, `BRANCH`, `CREATED AT` (relative time). The summary names the state only for a single filter.
     - ANSI color is enabled for terminal output; control with `BB_COLOR=always|never` or `NO_COLOR=1`
   - `json`: array of pull request objects
 - Failure behavior:
   - Missing required flags -> non-zero exit
-  - Invalid `--state` value -> non-zero exit
+  - A blank or unknown `--state` value exits 1 before any request. Use a separate flag for each state.
   - Zero `--limit` or combining `--limit` with `--all` -> non-zero exit before any API request
   - Unsupported output -> non-zero exit
 
@@ -244,7 +244,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - pull request ID via positional `<id>` or `--id`
 - Optional flags:
   - `--message` (merge commit message)
-  - `--strategy` (`merge_commit|squash|fast_forward`)
+  - `--strategy` accepts `merge_commit`, `squash`, `fast_forward`, `squash_fast_forward`, `rebase_fast_forward` or `rebase_merge` (case-insensitive). Omit the flag to use Bitbucket's default. Merge queues support only `merge_commit`, `squash` and `rebase_merge`.
   - `--close-branch` (delete source branch after merge)
   - `--output` (`text` default, `json`)
 - Output:
@@ -256,7 +256,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
-  - Invalid `--strategy` value -> non-zero exit
+  - A blank or unknown `--strategy` value exits 1 before any request.
   - Unsupported output -> non-zero exit
 
 ### `bb pr get`

@@ -1018,6 +1018,106 @@ fn snippet_commands_appear_in_help_and_every_completion() {
     }
 }
 
+const PR_STATES: &[&str] = &["OPEN", "MERGED", "DECLINED", "SUPERSEDED"];
+const PR_MERGE_STRATEGIES: &[&str] = &[
+    "merge_commit",
+    "squash",
+    "fast_forward",
+    "squash_fast_forward",
+    "rebase_fast_forward",
+    "rebase_merge",
+];
+
+fn query_is(request: &HttpMockRequest, expected: &[(&str, &str)]) -> bool {
+    request
+        .query_params
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .eq(expected.iter().copied())
+}
+
+#[test]
+fn pr_list_repeats_states_in_order_only_on_the_first_page() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/repositories/acme/widgets/pullrequests")
+            .matches(|request| {
+                query_is(
+                    request,
+                    &[
+                        ("state", "MERGED"),
+                        ("state", "SUPERSEDED"),
+                        ("state", "OPEN"),
+                        ("state", "MERGED"),
+                        ("q", "draft=false"),
+                        ("sort", "-updated_on"),
+                        ("fields", "values.id,next"),
+                        ("pagelen", "100"),
+                    ],
+                )
+            });
+        then.json_body(json!({"values":[{"id":9}], "next":"/next?cursor=abc"}));
+    });
+    let next = server.mock(|when, then| {
+        when.method(GET)
+            .path("/next")
+            .matches(|request| query_is(request, &[("cursor", "abc")]));
+        then.json_body(json!({"values":[{"id":3}]}));
+    });
+    let (_temp, config) = report_config(&server);
+    let output = bb_command()
+        .args(["pr", "list", "-R", "acme/widgets"])
+        .args(["--all", "--output", "json"])
+        .args(["--state", " merged ", "--state", "SUPERSEDED"])
+        .args(["--state=open", "--state", "MERGED", "--q", "draft=false"])
+        .args(["--sort=-updated_on", "--fields", "values.id,next"])
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        json!([{"id":9},{"id":3}])
+    );
+    first.assert();
+    next.assert();
+}
+
+#[test]
+fn pr_list_labels_only_single_state_filters() {
+    let server = MockServer::start();
+    let list = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/repositories/acme/widgets/pullrequests");
+        then.json_body(json!({"values":[]}));
+    });
+    let (_temp, config) = report_config(&server);
+    for (args, label) in [
+        (&[][..], "pull requests"),
+        (&["--state", " declined "], "declined pull requests"),
+        (&["--state", "superseded"], "superseded pull requests"),
+        (&["--state", "OPEN", "--state", "MERGED"], "pull requests"),
+    ] {
+        let output = bb_command()
+            .args(["pr", "list", "-R", "acme/widgets"])
+            .args(args)
+            .env("BB_CONFIG_PATH", &config)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            stdout.lines().next().unwrap(),
+            format!("Showing 0 {label} in acme/widgets")
+        );
+    }
+    list.assert_hits(4);
+}
+
 #[test]
 fn pr_list_limit_uses_bitbucket_page_bounds_and_stops_at_requested_count() {
     let server = MockServer::start();
@@ -1028,7 +1128,7 @@ fn pr_list_limit_uses_bitbucket_page_bounds_and_stops_at_requested_count() {
     let pull_requests = server.mock(|when, then| {
         when.method(GET)
             .path("/2.0/repositories/acme/widgets/pullrequests")
-            .query_param("pagelen", "10");
+            .matches(|request| query_is(request, &[("state", "DECLINED"), ("pagelen", "10")]));
         then.json_body(json!({
             "values": [
                 {"id":1,"title":"one"},
@@ -1050,6 +1150,8 @@ fn pr_list_limit_uses_bitbucket_page_bounds_and_stops_at_requested_count() {
             "acme",
             "--repo",
             "widgets",
+            "--state",
+            " declined ",
             "--limit",
             "1",
             "--output",
@@ -1074,7 +1176,7 @@ fn pr_list_all_is_quiet_when_stderr_is_not_a_terminal() {
     let pull_requests = server.mock(|when, then| {
         when.method(GET)
             .path("/2.0/repositories/acme/widgets/pullrequests")
-            .query_param("pagelen", "100");
+            .matches(|request| query_is(request, &[("pagelen", "100")]));
         then.json_body(json!({
             "values": [{"id":1,"title":"one"}],
             "size":1
@@ -1102,6 +1204,35 @@ fn pr_list_all_is_quiet_when_stderr_is_not_a_terminal() {
     assert!(output.status.success());
     assert!(output.stderr.is_empty());
     pull_requests.assert();
+}
+
+#[test]
+fn pr_list_and_merge_reject_unsupported_values_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    let (_temp, config) = report_config(&server);
+    for args in [
+        &["list", "--state", "OPEN", "--state", "ALL"][..],
+        &["list", "--state", "OPEN,MERGED"],
+        &["list", "--state", "  "],
+        &["merge", "42", "--strategy", "rebase"],
+        &["merge", "42", "--strategy", "  "],
+    ] {
+        let output = bb_command()
+            .args(["pr", "-R", "acme/widgets"])
+            .args(args)
+            .args(["--output", "json"])
+            .env("BB_CONFIG_PATH", &config)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
+        assert!(output.stderr.is_empty());
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_input");
+    }
+    any.assert_hits(0);
 }
 
 #[test]
@@ -2915,7 +3046,7 @@ fn completion_bash_prints_script() {
 }
 
 #[test]
-fn completion_scripts_include_pr_diffstat_and_mergeability() {
+fn completion_scripts_include_pr_commands_states_and_merge_strategies() {
     for shell in ["bash", "zsh", "fish", "powershell"] {
         let output = bb_command()
             .args(["completion", shell])
@@ -2932,6 +3063,12 @@ fn completion_scripts_include_pr_diffstat_and_mergeability() {
             stdout.contains("mergeability"),
             "{shell} completion should include pr mergeability"
         );
+        let words: Vec<_> = stdout
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .collect();
+        for value in PR_STATES.iter().chain(PR_MERGE_STRATEGIES) {
+            assert!(words.contains(value), "{shell} completion omits {value}");
+        }
     }
 }
 
@@ -2979,9 +3116,29 @@ fn pr_list_help_explains_pagination_and_api_fields() {
     let stdout = String::from_utf8(output.stdout).expect("stdout should be utf-8");
     assert!(stdout.contains("Fetch all pages instead of the first page only"));
     assert!(stdout.contains("Maximum number of pull requests to fetch"));
+    assert!(stdout.contains("Repeat --state"));
     assert!(stdout.contains("Bitbucket Cloud API filter expression"));
     assert!(stdout.contains("Bitbucket Cloud API partial-response fields"));
     assert!(stdout.contains("Comma-separated fields to include in JSON output"));
+}
+
+#[test]
+fn pr_list_and_merge_show_cloud_values_in_help() {
+    for (command, values) in [("list", PR_STATES), ("merge", PR_MERGE_STRATEGIES)] {
+        let output = bb_command()
+            .args(["pr", command, "--help"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let help = String::from_utf8(output.stdout).unwrap();
+        for &value in values {
+            assert!(
+                help.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .any(|word| word == value),
+                "{command} help omits {value}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -3886,6 +4043,55 @@ fn write_outcome_delete_requires_204() {
 const MERGE_PATH: &str = "/2.0/repositories/acme/widgets/pullrequests/42/merge";
 
 #[test]
+fn pr_merge_sends_each_strategy_and_preserves_the_response() {
+    for &strategy in PR_MERGE_STRATEGIES {
+        let server = MockServer::start();
+        let pending = strategy == "rebase_merge";
+        let input = if pending { " Rebase_Merge " } else { strategy };
+        let pr = json!({"id":42,"state":"MERGED","title":"Example"});
+        let merge = server.mock(|when, then| {
+            when.method(POST)
+                .path(MERGE_PATH)
+                .matches(|request| query_is(request, &[]))
+                .json_body(json!({
+                    "merge_strategy":strategy, "message":"Ready", "close_source_branch":true
+                }));
+            if pending {
+                then.status(202).header("Location", "/tasks/123");
+            } else {
+                then.status(200).json_body(pr.clone());
+            }
+        });
+        let output = run_write(
+            &server,
+            &[
+                "pr",
+                "merge",
+                "42",
+                "--strategy",
+                input,
+                "--message",
+                "Ready",
+                "--close-branch",
+            ],
+            "json",
+        );
+        assert!(output.status.success(), "{strategy} {output:?}");
+        assert!(output.stderr.is_empty());
+        let expected = if pending {
+            json!({"id":42,"state":"PENDING","status_url":"/tasks/123"})
+        } else {
+            pr
+        };
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            expected
+        );
+        merge.assert();
+    }
+}
+
+#[test]
 fn write_outcome_merge_pending() {
     for (body, location) in [
         ("", Some("/tasks/123")),
@@ -3894,7 +4100,7 @@ fn write_outcome_merge_pending() {
     ] {
         let server = MockServer::start();
         let merge = server.mock(|when, then| {
-            when.method(POST).path(MERGE_PATH);
+            when.method(POST).path(MERGE_PATH).json_body(json!({}));
             let then = then.status(202).body(body);
             if let Some(url) = location {
                 then.header("Location", url);

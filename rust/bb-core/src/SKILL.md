@@ -82,7 +82,11 @@ bb version
 - `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`
 - `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `mergeability`, `activity`
 
+`bb pr list` returns open PRs by default. Repeat `--state` to include any of `OPEN`, `MERGED`, `DECLINED` and `SUPERSEDED`. Use `--all` to fetch every page of the selected states.
+
 Use `bb pr mergeability <PR_ID> --output json` for merge checks. `bb pr checks` still lists commit statuses. Exit 0 means the query succeeded. Look for `blocking: true` in `values` to identify blockers. A failed advisory check can have `blocking: false`. Never infer merge readiness from missing, unknown or filtered results. Bitbucket can evaluate some conditions only during a merge.
+
+`bb pr merge --strategy` accepts `merge_commit`, `squash`, `fast_forward`, `squash_fast_forward`, `rebase_fast_forward` and `rebase_merge`. Omit `--strategy` for Bitbucket's default. Merge queues accept only `merge_commit`, `squash` and `rebase_merge`.
 
 For `pr merge`, HTTP 200 returns the completed PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or returns `state: "PENDING"` and the requested `id`. Check `status_url` if available or look up the PR before continuing. Do not resubmit the merge.
 
@@ -153,6 +157,7 @@ bb snippet list --workspace acme --role owner --output json
 bb snippet get B4 --workspace acme --output json --json-fields id,files
 bb snippet file B4 src/data.json --workspace acme > data.json
 bb pr list --workspace acme --repo widgets --state OPEN --output json
+bb pr list -R acme/widgets --state MERGED --state SUPERSEDED --all --output json
 bb pr get 123 --workspace acme --repo widgets --output json
 bb pr mergeability 123 -R acme/widgets --output json
 bb pr comments 123 --workspace acme --repo widgets --output json
