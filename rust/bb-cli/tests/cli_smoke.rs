@@ -417,6 +417,9 @@ fn repo_list_json_fields_projects_requested_keys() {
 #[path = "cli_smoke/repositories.rs"]
 mod repositories;
 
+#[path = "cli_smoke/projects.rs"]
+mod projects;
+
 #[path = "cli_smoke/refs.rs"]
 mod refs;
 

@@ -270,7 +270,7 @@ fn handle_target(request: &RepoTargetRequest, stdout: &mut impl Write) -> Result
     };
     let client = client()?;
     let previous = if update {
-        let current = client.repository_for_update(&endpoint)?;
+        let current = client.get_for_update(&endpoint)?;
         if !is_repository(&current, Some(&target), false) {
             return Err(CliError::Internal(
                 "could not confirm the selected repository before update".into(),
@@ -283,7 +283,7 @@ fn handle_target(request: &RepoTargetRequest, stdout: &mut impl Write) -> Result
     let destination = format!("{workspace}/{}", name.unwrap_or(&repo));
     let visibility = body["is_private"].as_bool();
     let (mut value, location) = client
-        .write_repository(method, &endpoint, body, status)
+        .write_resource("repository", method, &endpoint, body, status)
         .map_err(write_error)?;
     if !is_repository(&value, Some(&destination), false)
         || previous

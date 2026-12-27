@@ -54,6 +54,7 @@ Observed patterns to reuse:
 
 Core API groups for CLI MVP:
 - Workspaces: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/
+- [Workspace projects](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-projects/)
 - Repositories: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/
 - [Repository branches and tags](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/)
 - [Workspace snippets](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-snippets/)
@@ -70,6 +71,7 @@ Core API groups for CLI MVP:
 Recommended top-level commands:
 - `bb auth`
 - `bb repo`
+- `bb project`
 - `bb branch`
 - `bb tag`
 - `bb search`
@@ -127,6 +129,11 @@ Operational UX:
 ## 5) Suggested MVP Endpoint Mapping
 - [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get) returns the current account with HTTP 200. It takes no parameters. API tokens need `read:user:bitbucket`. OAuth requires `account`. Only `bb auth status --verify` performs this check. Success gives no assurance of repository permissions.
 - `GET /user/workspaces`
+- [List projects](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/#api-workspaces-workspace-projects-get) with `GET /workspaces/{workspace}/projects`. HTTP 200 returns a page with `values` and optional `next`.
+- [Project operations](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-projects/) use the same collection and `/{project_key}` for a single project. Cloud defines no key pattern in the REST schema. The CLI limits input to safe URL characters.
+  - POST accepts `key`, `name`, `description` and `is_private`. The CLI explicitly requests a private project by default to avoid accidental publication. The REST examples do not specify a default. HTTP 201 returns the project.
+  - GET returns HTTP 200. [PUT](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-projects/#api-workspaces-workspace-projects-project-key-put) can change the key if the body includes `key`. The CLI omits it. PUT returns HTTP 200 for an update or HTTP 201 for creation. Cloud does not document enforcement of `If-Match: *`. Concurrent deletion can still cause an unexpected creation after the lookup.
+  - DELETE returns HTTP 204. HTTP 403 can indicate that the caller lacks permission or the project still contains repositories.
 - `GET /repositories/{workspace}`
 - [Repository operations](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/) use `/repositories/{workspace}/{repo_slug}`.
   - GET returns HTTP 200 with the repository. [POST](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-post) returns HTTP 200. Send `scm: "git"` and `is_private`. Set `project.key` to choose a project. Otherwise Cloud uses the oldest project in the workspace.
@@ -248,6 +255,7 @@ The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-gr
 
 Add only when needed:
 - [Commit comments](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) use `read:repository:bitbucket` for all five operations. Approval requires both `read:repository:bitbucket` and `write:repository:bitbucket`. Withdrawal requires `write:repository:bitbucket`.
+- Project lists and lookups require `read:project:bitbucket`. Project creation, updates and deletion require `admin:project:bitbucket`. The update lookup also requires `read:project:bitbucket`.
 - Repository lookup and fork listing require `read:repository:bitbucket`. Fork creation also requires `write:repository:bitbucket`.
 - Branch and tag reads require `read:repository:bitbucket`. Creation also requires `write:repository:bitbucket`. Deletion requires `write:repository:bitbucket`.
 - To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
@@ -275,6 +283,7 @@ Rust migration decisions:
   - `bb auth login|status|list|switch|logout`
   - `bb api`
   - `bb repo list|get|create|update|delete` and `bb repo fork list|create`
+  - `bb project list|get|create|update|delete`
   - `bb branch list|get|create|delete` and `bb tag list|get|create|delete`
   - `bb search code`
   - `bb snippet list|get|file|create|update|delete`

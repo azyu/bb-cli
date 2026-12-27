@@ -173,6 +173,24 @@ Use ASCII letters, digits, `-` or `_` in workspace IDs. Use a [Cloud slug](https
 - Lookup and fork pages require HTTP 200. Creation requires HTTP 200 for a repository or HTTP 201 for a fork. An update first checks the exact target with GET. The CLI skips PUT if the lookup fails, redirects or identifies a different repository. PUT sends `If-Match: *`. Only HTTP 200 confirms an update. If PUT returns HTTP 201, the CLI reports that Bitbucket created a repository and exits 1.
 - API failures, conflicting identities and unexpected statuses exit 1. HTTP 202 means the server accepted the request without confirming completion. Check the repository before retrying. The CLI never follows write redirects, polls or retries.
 
+## `bb project`
+
+Use `--workspace ID` or a brace-wrapped workspace UUID. Except for deletion, the CLI can infer the workspace from the local Bitbucket origin. Project commands reject `-R` and `--repo`. Use the exact project key from `list`. The CLI accepts ASCII letters, digits, `-`, `_`, `.` and `~` in keys. Empty keys, `.` and `..` are invalid.
+
+| Command after `bb project` | Behavior |
+|---|---|
+| `list` | Show the first page with columns `KEY`, `NAME` and `VISIBILITY`. Use `--all` to follow `next` or `--output json` for an array of projects. |
+| `get KEY` (alias `view`) | Show the selected project. |
+| `create --key KEY --name NAME` | Create a private project unless `--public` is set. HTTP 201 confirms creation. |
+| `update KEY` (alias `edit`) | Supply at least one change. `--name` changes the display name. The key stays the same. Omitted settings stay unchanged. |
+| `delete KEY --workspace ID --confirm ID/KEY` | Delete an empty project without prompting. Repeat the exact target, as in `bb project delete OLD --workspace acme --confirm acme/OLD`. Deletion is irreversible. |
+
+- `list` and `get` accept `--fields` for API partial responses. With `--all`, include `next` without exclusions. For local projection, use `--output json --json-fields` with `created_on`, `description`, `enforced_signed_commits`, `has_publicly_visible_repos`, `is_private`, `key`, `links`, `name`, `owner`, `type`, `updated_on` or `uuid`.
+- `create` and `update` accept `--description` and either `--public` or `--private`. Use `--description ""` to clear the description. A private project cannot contain public repositories.
+- Single-project commands default to `--output text`. Details include the workspace, key, name, visibility, description and web URL when available. JSON preserves the API object. On HTTP 204, deletion prints the target or JSON such as `{"workspace":"acme","key":"OLD","action":"deleted","ok":true}`.
+- An update checks the key with GET first. A missing, redirected or conflicting result stops the update. PUT sends `If-Match: *`. HTTP 200 confirms an update. HTTP 201 means Bitbucket created a project. The CLI reports the creation and exits 1. Inspect the project before retrying.
+- Missing required arguments, conflicting visibility flags and repository selectors exit 2. Invalid keys, blank names, empty updates, missing explicit deletion workspace and mismatched confirmation exit 1 before HTTP. Unexpected statuses, conflicting project identities and conflicting returned settings exit 1. The CLI never follows write redirects or retries a write.
+
 ## `bb branch` and `bb tag`
 
 These commands operate on Bitbucket Cloud. A branch and a tag can share a name. Select the repository with `-R <workspace>/<repo>`, `--workspace` and `--repo`, or the local Bitbucket origin.

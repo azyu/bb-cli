@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Use the local bb CLI for Bitbucket Cloud repositories, branches, tags, code search, snippets, pull requests, pipelines, commits and raw REST endpoints."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, projects, branches, tags, code search, snippets, pull requests, pipelines, commits and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -23,7 +23,7 @@ bb version
 
 - Prefer `--output json` for automation.
 - Use `--json-fields` only on commands that explicitly support it.
-- For a single repository, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. This applies to `repo`, `branch`, `tag`, `pr`, `pipeline` and `commit`. Use `--workspace` alone for `repo list` and `snippet`.
+- For a single repository, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. This applies to `repo`, `branch`, `tag`, `pr`, `pipeline` and `commit`. Use `--workspace` alone for `repo list`, `project` and `snippet`.
 - Before any write operation, inspect the exact subcommand help in the current session and use only documented flags.
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
@@ -55,7 +55,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `repo delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `repo delete`, `project delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -77,6 +77,14 @@ bb version
 - `delete` is irreversible. Get explicit approval first. Supply the full target and repeat it with `--confirm WORKSPACE/REPO`. The CLI never infers a deletion target or prompts for confirmation.
 - `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent.
 - HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` appears as `location` in JSON. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
+
+### project
+
+- `list` returns the first page unless you pass `--all`. Use `get KEY` (alias `view`) for one project. Select a workspace with `--workspace` or the local Bitbucket origin. Use the project key from `list`. Never substitute a repository slug.
+- `create --key KEY --name NAME` defaults to private. Only pass `--public` when you intend to make the project public.
+- `update KEY` (alias `edit`) checks the key before PUT. Supply only the settings to change. Use `--name`, `--description`, `--public` or `--private`. A PUT 201 means Bitbucket created a project. Inspect the project before retrying.
+- `delete KEY` requires `--workspace ID --confirm ID/KEY`. Only empty projects can be deleted. Deletion is irreversible and runs without prompting.
+- Reads require `read:project:bitbucket`. Writes require `admin:project:bitbucket`. The update lookup also requires read access.
 
 ### branch
 
@@ -191,6 +199,7 @@ bb --help
 
 # Group help
 bb repo --help
+bb project --help
 bb pr --help
 bb pipeline --help
 
@@ -200,6 +209,9 @@ bb repo create --help
 bb repo update --help
 bb repo delete --help
 bb repo fork create --help
+bb project create --help
+bb project update --help
+bb project delete --help
 bb search code --help
 bb snippet create --help
 bb snippet update --help
@@ -240,6 +252,8 @@ printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --with-token --username you@exa
 bb repo list --workspace acme --output json
 bb repo get -R acme/widgets --output json
 bb repo fork list -R acme/widgets --all --output json
+bb project list --workspace acme --all --output json
+bb project get APP --workspace acme --output json
 bb branch list -R acme/widgets --all --output json
 bb branch get feature/one -R acme/widgets --output json
 bb tag list -R acme/widgets --sort name --output json
@@ -276,6 +290,8 @@ bb commit comment list -R acme/widgets --commit 110daa97 --all --output json
 bb commit comment get -R acme/widgets --commit 110daa97 --comment-id 7 --output json
 
 # Write operations
+bb project create --workspace acme --key APP --name Apps --output json
+bb project update APP --workspace acme --description "Mobile apps" --output json
 bb repo create -R acme/widgets --project-key APP --output json
 bb repo update -R acme/widgets --description "Widget library" --output json
 bb repo fork create -R acme/widgets --name widgets-fork --output json

@@ -19,7 +19,7 @@
 
 ## Supported Scope
 - Bitbucket Cloud only.
-- Supported top-level command groups are `auth`, `api`, `repo`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
+- Supported top-level command groups are `auth`, `api`, `repo`, `project`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
 - Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 - Local Git workflow helpers such as `bb pr checkout` remain out of scope.
 - Detailed subcommand contracts live only in `docs/command-contracts.md`.
@@ -57,7 +57,7 @@
 
 ## Repo Inference
 - Repo-scoped commands may infer missing `--workspace` and `--repo` from local Git `remote.origin.url`.
-- `repo list` and `snippet` use `--workspace` alone and can infer it from the same remote.
+- `repo list`, `project` (except `delete`) and `snippet` use `--workspace` alone and can infer it from the same remote.
 - Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
@@ -137,6 +137,14 @@
 - Create a Git repository with POST and require HTTP 200. Fork with POST on the parent’s `/forks` path and require HTTP 201. Send the parent workspace in `workspace.slug` and a different `name`. Both operations default to `is_private: true`.
 - Cloud PUT can create a repository. Confirm the target with a direct GET before PUT. Send `If-Match: *` and only the requested fields. Require HTTP 200 for an update. Report HTTP 201 as unexpected creation. Never attempt rollback.
 - Verify the returned repository identity. A rename or fork can return a new `Location`. Report a safe link without fetching it. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
+
+## Workspace Projects
+- Select projects by key within a workspace. Never infer the key from a repository slug. Validate each key as a single path segment without trimming or rewriting it.
+- Require HTTP 200 for each list page and lookup. Follow the supplied `next` links. Reject conflicting identities. Partial reads may omit the key.
+- Create with POST and an explicit key and name. The CLI defaults to `is_private: true`. Require a direct HTTP 201 with the selected project.
+- Cloud PUT can create a project. Confirm the exact key with a direct GET before PUT. Send `If-Match: *` and only the requested settings. Keep the key out of the body. Only HTTP 200 confirms an update. Report HTTP 201 as unexpected creation without rollback.
+- Reject a successful write response if the key, project UUID or returned settings conflict with the requested changes or the original settings for omitted fields.
+- Require an explicit workspace and key plus an exact `--confirm WORKSPACE/KEY` before deletion. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
 
 ## Repository Branches and Tags
 - Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.
