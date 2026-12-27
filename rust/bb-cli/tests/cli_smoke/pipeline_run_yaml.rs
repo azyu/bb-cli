@@ -40,7 +40,7 @@ fn file_preserves_crlf_and_sends_only_the_encoded_branch_target() {
         then.status(201)
             .header("location", "/must-not-follow")
             .json_body(json!({
-                "type":"pipeline", "uuid":UUID, "build_number":9, "state":{"name":"PENDING"},
+                "type":"pipeline", "uuid":UUID, "build_number":9, "state":{"name":"PARSING"},
                 "target":{"ref_name":BRANCH}, "links":{"html":{"href":"quiet-canary"}}
             }));
     });
@@ -66,7 +66,7 @@ fn file_preserves_crlf_and_sends_only_the_encoded_branch_target() {
     assert!(output.stderr.is_empty());
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        format!("Triggered pipeline {UUID}\nState: PENDING\nBuild: 9\n")
+        format!("Triggered pipeline {UUID}\nState: PARSING\nBuild: 9\n")
     );
     post.assert();
     other.assert_hits(0);

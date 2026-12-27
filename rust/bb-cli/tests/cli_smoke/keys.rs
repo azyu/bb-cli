@@ -243,6 +243,238 @@ fn list_and_get_use_distinct_ids_and_opaque_next_links() {
     }
 }
 
+// SSH wire fields for a type name and synthetic bytes. Bitbucket can still hold such keys.
+const SHORT_RSA: &str =
+    "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAIQCqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqg==";
+const SECURITY_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAABHNzaDo=";
+
+#[test]
+fn stored_keys_that_input_rejects_stay_visible_and_editable() {
+    let stored = [
+        json!({"id":1,"key":KEY,"label":"Private key of CI","comment":"build\trunner"}),
+        json!({"id":2,"key":SHORT_RSA,"label":"Old \u{1b}[31mserver","comment":"old"}),
+        json!({"id":3,"key":SECURITY_KEY,"label":"Laptop","comment":null}),
+        json!({"id":4,"key":format!("{KEY} inline\n"),"label":"Trailing"}),
+        json!({"id":5,"key":format!("{KEY} inline"),"label":"Both","comment":"other"}),
+    ];
+    let server = MockServer::start();
+    let list = server.mock(|when, then| {
+        when.method(GET).path(REPO);
+        then.json_body(json!({"values":stored}));
+    });
+    let args = ["repo", "deploy-key", "list", "-R", "acme/widgets"];
+    assert_eq!(as_json(&server, &args, ""), json!(stored));
+    let table = success(run(&server, &args, ""));
+    for text in [
+        "Private key of CI",
+        "build runner",
+        "Old [31mserver",
+        "Both",
+    ] {
+        assert!(table.contains(text), "{table}");
+    }
+    assert!(!table.contains(['\t', '\u{1b}']), "{table:?}");
+    list.assert_hits(2);
+
+    for (item, key) in [
+        (&stored[0], format!("{KEY} build\trunner")),
+        (&stored[1], format!("{SHORT_RSA} old")),
+        (&stored[2], SECURITY_KEY.to_owned()),
+        (&stored[3], format!("{KEY} inline")),
+    ] {
+        let server = MockServer::start();
+        let path = format!("{REPO}/{}", item["id"]);
+        let get = server.mock(|when, then| {
+            when.method(GET).path(&path);
+            then.json_body(item.clone());
+        });
+        let put = server.mock(|when, then| {
+            when.method(PUT)
+                .path(&path)
+                .json_body(json!({"key":key,"label":"New"}));
+            let mut saved = item.clone();
+            saved["label"] = json!("New");
+            then.json_body(saved);
+        });
+        let id = item["id"].to_string();
+        let args = [
+            "repo",
+            "deploy-key",
+            "update",
+            &id,
+            "-R",
+            "acme/widgets",
+            "--label",
+            "New",
+        ];
+        let text = success(run(&server, &args, ""));
+        assert!(
+            text.contains("Label: New") && !text.contains('\t'),
+            "{text:?}"
+        );
+        get.assert();
+        put.assert();
+    }
+}
+
+#[test]
+fn a_comment_that_cannot_be_preserved_needs_a_new_one() {
+    for (key, comment) in [
+        (format!("{KEY} inline"), "other"),
+        (KEY.to_owned(), "two\nlines"),
+    ] {
+        let server = MockServer::start();
+        let stored = json!({"id":5,"key":key,"comment":comment,"label":"CI"});
+        let get = server.mock(|when, then| {
+            when.method(GET).path(format!("{REPO}/5"));
+            then.json_body(stored);
+        });
+        let put = server.mock(|when, then| {
+            when.method(PUT)
+                .path(format!("{REPO}/5"))
+                .json_body(json!({"key":format!("{KEY} runner"),"label":"CI"}));
+            then.json_body(json!({"id":5,"key":KEY,"comment":"runner","label":"CI"}));
+        });
+        let args = ["repo", "deploy-key", "update", "5", "-R", "acme/widgets"];
+        let output = run(&server, &[&args[..], &["--label", "New"]].concat(), "");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Pass --comment"));
+        put.assert_hits(0);
+        success(run(
+            &server,
+            &[&args[..], &["--comment", "runner"]].concat(),
+            "",
+        ));
+        get.assert_hits(2);
+        put.assert();
+    }
+}
+
+#[test]
+fn normalized_metadata_confirms_a_write() {
+    for (input, key, comment) in [
+        (
+            "build runner",
+            format!("{KEY} build runner\n"),
+            json!("build runner "),
+        ),
+        ("me@host\u{a0}", KEY.to_owned(), json!("me@host\u{a0}")),
+        ("me@host\u{a0}", KEY.to_owned(), json!("me@host")),
+        ("me@host\u{a0}", format!("{KEY} me@host\u{a0}"), Value::Null),
+    ] {
+        let server = MockServer::start();
+        let line = format!("{KEY} {input}");
+        let post = server.mock(|when, then| {
+            when.method(POST)
+                .path(REPO)
+                .json_body(json!({"key":line,"label":" CI "}));
+            then.json_body(json!({"id":25,"key":key,"label":"CI","comment":comment}));
+        });
+        let args = [
+            "repo",
+            "deploy-key",
+            "add",
+            "-R",
+            "acme/widgets",
+            "--input",
+            "-",
+            "--label",
+            " CI ",
+        ];
+        let text = success(run(&server, &args, &line));
+        assert!(text.contains("Label: CI"), "{text}");
+        post.assert();
+    }
+}
+
+#[test]
+fn an_accepted_write_with_an_unreadable_body_advises_checking_the_key() {
+    for body in ["", "<html>hidden-page</html>", "[]"] {
+        let server = MockServer::start();
+        let post = server.mock(|when, then| {
+            when.method(POST).path(REPO);
+            then.status(200).body(body);
+        });
+        let args = [
+            "repo",
+            "deploy-key",
+            "add",
+            "-R",
+            "acme/widgets",
+            "--input",
+            "-",
+        ];
+        let output = run(&server, &args, KEY);
+        assert_write_error(&output, "text", 200);
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            message.contains("Check the key before retrying"),
+            "{message}"
+        );
+        post.assert();
+    }
+}
+
+#[test]
+fn another_key_owner_or_an_old_comment_cannot_confirm_an_update() {
+    let account = "{98765432-1234-1234-1234-123456789abc}";
+    let other = "{00000000-0000-4000-8000-000000000000}";
+    let user_path =
+        format!("/2.0/users/%7B98765432-1234-1234-1234-123456789abc%7D/ssh-keys/%7B{UUID}%7D");
+    for body in [
+        json!({"uuid":other,"label":"Laptop"}),
+        json!({"uuid":UUID,"label":"Laptop","owner":{"uuid":other}}),
+    ] {
+        let server = MockServer::start();
+        let put = server.mock(|when, then| {
+            when.method(PUT).path(&user_path);
+            then.json_body(body);
+        });
+        let args = [
+            "ssh-key", "update", UUID, "--user", account, "--label", "Laptop",
+        ];
+        assert_write_error(&run(&server, &args, ""), "text", 200);
+        put.assert();
+    }
+
+    let server = MockServer::start();
+    let current = json!({"id":25,"key":KEY,"comment":"old","label":"CI"});
+    let get = server.mock(|when, then| {
+        when.method(GET).path(format!("{REPO}/25"));
+        then.json_body(current.clone());
+    });
+    let put = server.mock(|when, then| {
+        when.method(PUT).path(format!("{REPO}/25"));
+        then.json_body(current.clone());
+    });
+    let args = [
+        "repo",
+        "deploy-key",
+        "update",
+        "25",
+        "-R",
+        "acme/widgets",
+        "--comment",
+        "new",
+    ];
+    assert_write_error(&run(&server, &args, ""), "text", 200);
+    get.assert();
+    put.assert();
+}
+
+#[test]
+fn a_key_that_echoes_the_token_is_never_printed() {
+    let server = MockServer::start();
+    let get = server.mock(|when, then| {
+        when.method(GET).path(format!("{REPO}/25"));
+        then.json_body(json!({"id":25,"key":KEY,"label":"see token-123"}));
+    });
+    let args = ["repo", "deploy-key", "get", "25", "-R", "acme/widgets"];
+    let output = run(&server, &args, "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    get.assert();
+}
+
 #[test]
 fn user_update_sends_only_the_label_and_braces_the_key_uuid() {
     let server = MockServer::start();
@@ -908,6 +1140,7 @@ fn help_and_completions_expose_only_supported_key_actions() {
                 continue;
             }
             let flags = text(&[group, &[action, "--help"]].concat());
+            assert!(!flags.contains("account IDs without a colon"), "{flags}");
             for (name, visible) in [
                 ("--user", group[0] == "ssh-key"),
                 ("--key", group[0] == "project"),

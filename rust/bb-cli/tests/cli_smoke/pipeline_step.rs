@@ -43,7 +43,9 @@ fn get_resolves_build_and_shows_pending_stage_or_full_step() {
     let get = server.mock(|when, then| {
         when.method(GET).path(STEP).matches(|r| query_is(r, &[]));
         let mut response = step.clone();
-        response["image"]["password"] = json!("registry-canary");
+        let canary = json!("registry-canary");
+        response["image"]["password"] = canary.clone();
+        response["image"]["auth"] = json!({"type":"BASIC","username":"ci","password":canary});
         then.json_body(response);
     });
     let text = success(&server, &["get", "17", "--step", "step-2"]);

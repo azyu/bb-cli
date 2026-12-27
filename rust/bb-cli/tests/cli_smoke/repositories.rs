@@ -5,6 +5,8 @@ use std::process::Output;
 const REPO: &str = "/2.0/repositories/acme/widgets";
 const FORKS: &str = "/2.0/repositories/acme/widgets/forks";
 const TARGET: &str = "acme/widgets";
+const UUID: &str = "{aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee}";
+const REPO_BY_UUID: &str = "/2.0/repositories/acme/%7Baaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee%7D";
 const DELETE_ARGS: &[&str] = &["repo", "delete", "--confirm", TARGET];
 const FORK_ARGS: &[&str] = &["repo", "fork", "create", "--name", "widgets-fork"];
 
@@ -257,8 +259,14 @@ fn update_reports_an_unexpected_creation_without_retry_or_rollback() {
 #[test]
 fn delete_requires_an_explicit_matching_target_even_inside_a_clone() {
     let server = MockServer::start();
+    let lookup = server.mock(|when, then| {
+        when.method(GET).path(REPO).matches(no_query_or_body);
+        then.json_body(json!({"full_name":TARGET,"uuid":UUID}));
+    });
     let delete = server.mock(|when, then| {
-        when.method(DELETE).path(REPO).matches(no_query_or_body);
+        when.method(DELETE)
+            .path(REPO_BY_UUID)
+            .matches(no_query_or_body);
         then.status(204);
     });
     let extra = server.mock(|_, then| {
@@ -276,6 +284,7 @@ fn delete_requires_an_explicit_matching_target_even_inside_a_clone() {
         assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
         assert!(output.stdout.is_empty());
     }
+    lookup.assert_hits(0);
     delete.assert_hits(0);
     assert_eq!(
         as_json(&server, DELETE_ARGS),
@@ -297,8 +306,79 @@ fn delete_requires_an_explicit_matching_target_even_inside_a_clone() {
         )),
         "Deleted repository acme/widgets\n"
     );
+    lookup.assert_hits(2);
     delete.assert_hits(2);
     extra.assert_hits(0);
+}
+
+#[test]
+fn delete_stops_when_the_name_does_not_identify_the_selected_repository() {
+    // Bitbucket resolves "widgets.git" to "widgets", so a DELETE by name removes the wrong one.
+    let alias = "acme/widgets.git";
+    let by_alias = ["repo", "delete", "-R", alias, "--confirm", alias];
+    for (args, path, status, body) in [
+        (
+            &by_alias[..],
+            "/2.0/repositories/acme/widgets.git",
+            200,
+            json!({"full_name":TARGET,"uuid":UUID}),
+        ),
+        (DELETE_ARGS, REPO, 200, json!({"full_name":TARGET})),
+        (
+            DELETE_ARGS,
+            REPO,
+            200,
+            json!({"full_name":TARGET,"uuid":"../other"}),
+        ),
+        (
+            DELETE_ARGS,
+            REPO,
+            302,
+            json!({"full_name":TARGET,"uuid":UUID}),
+        ),
+        (DELETE_ARGS, REPO, 404, json!({})),
+    ] {
+        let server = MockServer::start();
+        let lookup = server.mock(|when, then| {
+            when.method(GET).path(path);
+            then.status(status)
+                .header("Location", REPO_BY_UUID)
+                .json_body(body);
+        });
+        let extra = server.mock(|_, then| {
+            then.status(204);
+        });
+        let output = if args == DELETE_ARGS {
+            run_write(&server, args, "json")
+        } else {
+            with_origin(&server, &[args, &["--output", "json"]].concat())
+        };
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        lookup.assert();
+        extra.assert_hits(0);
+    }
+}
+
+#[test]
+fn update_reports_a_visibility_change_that_was_not_requested() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path(REPO);
+        then.json_body(json!({"full_name":TARGET,"is_private":true}));
+    });
+    let put = server.mock(|when, then| {
+        when.method(PUT)
+            .path(REPO)
+            .json_body(json!({"description":"Demo"}));
+        then.json_body(json!({"full_name":TARGET,"is_private":false}));
+    });
+    let output = run_write(
+        &server,
+        &["repo", "update", "--description", "Demo"],
+        "json",
+    );
+    assert_write_error(&output, "json", 200);
+    put.assert();
 }
 
 #[test]
@@ -547,7 +627,7 @@ fn writes_check_the_original_status_and_never_follow_or_replay() {
         for (args, method, path, expected) in [
             (&["repo", "create"][..], POST, REPO, 200),
             (&["repo", "update", "--private"], PUT, REPO, 200),
-            (DELETE_ARGS, DELETE, REPO, 204),
+            (DELETE_ARGS, DELETE, REPO_BY_UUID, 204),
             (FORK_ARGS, POST, FORKS, 201),
         ] {
             if status == expected {
@@ -556,7 +636,7 @@ fn writes_check_the_original_status_and_never_follow_or_replay() {
             let server = MockServer::start();
             let lookup = server.mock(|when, then| {
                 when.method(GET).path(REPO);
-                then.json_body(json!({"full_name":TARGET}));
+                then.json_body(json!({"full_name":TARGET,"uuid":UUID}));
             });
             let write = server.mock(|when, then| {
                 when.method(method).path(path);
@@ -578,7 +658,7 @@ fn writes_check_the_original_status_and_never_follow_or_replay() {
                     "{message}"
                 );
             }
-            lookup.assert_hits(usize::from(args[1] == "update"));
+            lookup.assert_hits(usize::from(matches!(args[1], "update" | "delete")));
             write.assert();
             extra.assert_hits(0);
         }

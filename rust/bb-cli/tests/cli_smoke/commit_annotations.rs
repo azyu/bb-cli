@@ -141,6 +141,59 @@ fn list_follows_opaque_next_without_reapplying_fields_or_sending_credentials_els
 }
 
 #[test]
+fn all_pages_work_when_bitbucket_links_to_the_plural_commits_path() {
+    const FIELDS: &str = "values.external_id,next";
+    let sha = "110daa97".repeat(5);
+    for collection in ["reports", "reports/pr-risk-tier-trial/annotations"] {
+        let server = MockServer::start();
+        let first = server.mock(|when, then| {
+            when.method(GET)
+                .path(format!(
+                    "/2.0/repositories/acme/widgets/commit/110daa97/{collection}"
+                ))
+                .matches(|req| query_is(req, &[("fields", FIELDS), ("pagelen", "100")]));
+            then.json_body(json!({
+                "values":[{"external_id":"one"}],
+                "next":server.url(format!(
+                    "/2.0/repositories/acme/widgets/commits/{sha}/{collection}?page=2&pagelen=100"
+                ))
+            }));
+        });
+        let second = server.mock(|when, then| {
+            when.method(GET)
+                .path(format!(
+                    "/2.0/repositories/acme/widgets/commit/{sha}/{collection}"
+                ))
+                .matches(|req| {
+                    query_is(
+                        req,
+                        &[("page", "2"), ("pagelen", "100"), ("fields", FIELDS)],
+                    )
+                });
+            then.json_body(json!({"values":[{"external_id":"two"}]}));
+        });
+        let output = if collection == "reports" {
+            let (_temp, config) = report_config(&server);
+            bb_command()
+                .env("BB_CONFIG_PATH", config)
+                .args(["commit", "report", "list", "-R", "acme/widgets"])
+                .args(["--commit", "110daa97", "--all", "--output", "json"])
+                .args(["--fields", FIELDS])
+                .output()
+                .unwrap()
+        } else {
+            run(&server, "list", &["--all", "--fields", FIELDS], "", true)
+        };
+        assert_eq!(
+            json_output(output),
+            json!([{"external_id":"one"}, {"external_id":"two"}])
+        );
+        first.assert();
+        second.assert();
+    }
+}
+
+#[test]
 fn get_and_put_keep_the_report_and_annotation_ids_separate() {
     let server = MockServer::start();
     let mut saved = finding();
@@ -544,11 +597,18 @@ fn malformed_success_responses_and_failed_later_pages_leave_no_partial_results()
             "put",
             PUT_ARGS,
             item.clone(),
+            json!({"external_id":"wrong"}),
+        ),
+        (
+            "put",
+            PUT_ARGS,
+            item.clone(),
             json!({"error":{"message":"bad"}}),
         ),
         ("bulk", BULK_ARGS, json!([item]), json!({"values":[item]})),
         ("bulk", BULK_ARGS, json!([item]), json!([null])),
         ("bulk", BULK_ARGS, json!([item]), json!([])),
+        ("bulk", BULK_ARGS, json!([item, other]), json!([item, item])),
         (
             "bulk",
             BULK_ARGS,
@@ -578,6 +638,13 @@ fn malformed_success_responses_and_failed_later_pages_leave_no_partial_results()
         let output = run(&server, cmd, args, &input.to_string(), false);
         assert_eq!(output.status.code(), Some(1), "{cmd} {output:?}");
         assert!(output.stdout.is_empty());
+        if matches!(cmd, "put" | "bulk") {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("Check the report before retrying"),
+                "{stderr}"
+            );
+        }
         bad.assert();
     }
     let server = MockServer::start();

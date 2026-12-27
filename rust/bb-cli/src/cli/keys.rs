@@ -3,7 +3,22 @@ use std::path::PathBuf;
 use bb_core::{KeyAction, KeyRequest, KeyTarget, Request};
 use clap::{Args, Subcommand};
 
-use super::permission::{Project, Repository};
+#[derive(Debug, Args)]
+pub(super) struct Repository {
+    /// Explicit workspace ID or brace-wrapped UUID (or use -R)
+    #[arg(long)]
+    workspace: Option<String>,
+    /// Explicit repository slug or brace-wrapped UUID (or use -R)
+    #[arg(long)]
+    repo: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct Project {
+    /// Exact project key from bb project list
+    #[arg(long)]
+    key: String,
+}
 
 #[derive(Debug, Args)]
 pub(super) struct User {

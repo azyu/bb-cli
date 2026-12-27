@@ -266,6 +266,26 @@ fn malformed_pages_and_missing_continuations_fail_without_partial_results() {
 }
 
 #[test]
+fn inaccessible_workspace_fails_instead_of_reporting_no_matches() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(POST).path(SEARCH);
+        then.json_body(json!({
+            "id":"request-1",
+            "matched_files":[],
+            "metadata":{"empty_result_cause":{"reason":"REQUESTED_WORKSPACES_NOT_ACCESSIBLE"}},
+            "pagination":{"has_more":false}
+        }));
+    });
+    for args in [&["logr"][..], &["logr", "--all", "--output", "json"]] {
+        let output = run(&server, args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(text.contains("cannot access workspace acme"), "{text}");
+    }
+}
+
+#[test]
 fn detects_a_cursor_cycle_even_if_request_ids_change() {
     let server = MockServer::start();
     let pages: Vec<_> = [

@@ -29,7 +29,13 @@ fn runner() -> Value {
 }
 
 fn run(server: &MockServer, args: &[&str]) -> Output {
-    let (temp, config) = report_config(server);
+    run_at(&format!("{}/2.0", server.base_url()), args)
+}
+
+fn run_at(base_url: &str, args: &[&str]) -> Output {
+    let temp = tempdir().unwrap();
+    let config = temp.path().join("config.json");
+    write_config(&config, base_url);
     let output = bb_command()
         .current_dir(temp.path())
         .env("BB_CONFIG_PATH", config)
@@ -55,6 +61,67 @@ fn success(output: Output) -> String {
         "{output:?}"
     );
     String::from_utf8(output.stdout).unwrap()
+}
+
+// Creation always says that the new runner cannot be installed.
+fn created(output: Output) -> String {
+    let notice = String::from_utf8(output.stderr.clone()).unwrap();
+    assert!(
+        output.status.success() && notice.contains("cannot be installed"),
+        "{output:?}"
+    );
+    assert_eq!(notice.lines().count(), 1, "{notice}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+// httpmock cannot change its answer to a repeated GET.
+fn answer_in_order(answers: Vec<Value>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/2.0", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let answer_one = |answer: Value| {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut request = String::new();
+            reader.read_line(&mut request).unwrap();
+            let mut length = 0;
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                match header.trim_end().split_once(": ") {
+                    Some((name, value)) if name.eq_ignore_ascii_case("content-length") => {
+                        length = value.parse().unwrap();
+                    }
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let answer = answer.to_string();
+            write!(
+                &stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{answer}",
+                answer.len()
+            )
+            .unwrap();
+            let method = request.split(' ').next().unwrap();
+            format!("{method} {}", String::from_utf8(body).unwrap())
+        };
+        answers.into_iter().map(answer_one).collect()
+    });
+    (url, server)
+}
+
+fn requests(server: std::thread::JoinHandle<Vec<String>>) -> Vec<String> {
+    for _ in 0..200 {
+        if server.is_finished() {
+            return server.join().unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    panic!("the CLI sent fewer requests than expected");
 }
 
 fn as_json(server: &MockServer, args: &[&str]) -> Value {
@@ -145,12 +212,13 @@ fn create_sends_only_name_and_labels_and_omits_one_time_credentials() {
             ],
         ]
         .concat();
-        let text = success(run(&server, &args));
+        let text = created(run(&server, &args));
         for word in ["Builder", BRACED, "UNREGISTERED", "ci.fast"] {
             assert!(text.contains(word));
         }
+        let saved = created(run(&server, &[&args[..], &["--output", "json"]].concat()));
         assert_eq!(
-            as_json(&server, &args),
+            serde_json::from_str::<Value>(&saved).unwrap(),
             json!({
                 "uuid":BRACED,"name":"Builder","labels":["self.hosted","linux","ci.fast"],
                 "state":{"status":"UNREGISTERED"}
@@ -220,7 +288,8 @@ fn create_accepts_zero_or_ten_custom_labels_in_addition_to_system_defaults() {
         for label in supplied {
             args.extend(["--label", label]);
         }
-        let value = as_json(&server, &args);
+        args.extend(["--output", "json"]);
+        let value: Value = serde_json::from_str(&created(run(&server, &args))).unwrap();
         assert_eq!(
             value["labels"].as_array().unwrap().len(),
             supplied.len().max(2)
@@ -273,6 +342,113 @@ fn update_preserves_omitted_fields_and_sends_only_name_and_labels() {
             assert_eq!(put.hits(), 1);
         }
         get.assert_hits(3);
+    }
+}
+
+#[test]
+fn update_reads_again_when_put_answers_with_the_previous_runner() {
+    let mut updated = runner();
+    updated["name"] = json!("Renamed");
+    updated["labels"] = json!(["linux", "self.hosted", "gpu"]);
+    let args = |mode| {
+        let changes = ["--name", "Renamed", "--label", "gpu", "--output", mode];
+        [&["update", ID, "-R", "acme/widgets"][..], &changes].concat()
+    };
+    for mode in ["text", "json"] {
+        let (url, server) = answer_in_order(vec![runner(), runner(), updated.clone()]);
+        let text = success(run_at(&url, &args(mode)));
+        assert!(text.contains("Renamed") && text.contains("gpu"), "{text}");
+        assert!(!text.contains("ci.fast"), "{text}");
+        let requests = requests(server);
+        assert_eq!(
+            (requests[0].as_str(), requests[2].as_str()),
+            ("GET ", "GET ")
+        );
+        let body: Value = serde_json::from_str(requests[1].strip_prefix("PUT ").unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({"name":"Renamed","labels":["self.hosted","linux","gpu"]})
+        );
+    }
+
+    let mut other = updated.clone();
+    other["uuid"] = json!(OTHER);
+    let mut echo = updated.clone();
+    echo["oauth_client"]["secret"] = json!("gpu");
+    let mut half = updated.clone();
+    half["labels"] = runner()["labels"].clone();
+    let mut secret_label = runner();
+    secret_label["oauth_client"]["secret"] = json!("gpu");
+    for (put, last) in [
+        (runner(), runner()),
+        (runner(), other),
+        (runner(), echo),
+        (runner(), half),
+        (runner(), json!([])),
+        (secret_label, updated),
+    ] {
+        let (url, server) = answer_in_order(vec![runner(), put, last]);
+        let output = run_at(&url, &args("json"));
+        assert_write_error(&output, "json", 200);
+        let message = String::from_utf8(output.stdout).unwrap();
+        assert!(message.contains("accepted the update"), "{message}");
+        assert_eq!(requests(server).len(), 3);
+    }
+}
+
+#[test]
+fn an_accepted_write_with_an_unreadable_body_advises_checking_the_runner() {
+    for body in ["", "<html>hidden.page</html>", "[]"] {
+        for (method, args) in [
+            (POST, &["create", "--name", "Renamed"][..]),
+            (PUT, &["update", ID, "--name", "Renamed"]),
+        ] {
+            let server = MockServer::start();
+            let update = args[0] == "update";
+            let get = server.mock(|when, then| {
+                when.method(GET).path(detail(WORKSPACE));
+                then.json_body(runner());
+            });
+            let write = server.mock(|when, then| {
+                when.method(method);
+                then.status(200).body(body);
+            });
+            let output = run(&server, &[args, &["--workspace", "acme"]].concat());
+            assert_write_error(&output, "text", 200);
+            let message = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                message.contains("Check the runner before retrying"),
+                "{message}"
+            );
+            assert_eq!(get.hits(), usize::from(update));
+            write.assert();
+        }
+    }
+}
+
+#[test]
+fn update_keeps_or_replaces_the_single_platform_label() {
+    for platform in ["linux", "linux.arm64", "linux.shell", "windows", "macos"] {
+        for (label, expected) in [
+            ("gpu", json!(["self.hosted", platform, "gpu"])),
+            ("macos", json!(["self.hosted", "macos"])),
+        ] {
+            let mut current = runner();
+            current["labels"] = json!(["self.hosted", platform, "ci.fast"]);
+            let mut saved = current.clone();
+            saved["labels"] = expected.clone();
+            let (url, server) = answer_in_order(vec![current, saved]);
+            success(run_at(
+                &url,
+                &["update", ID, "--workspace", "acme", "--label", label],
+            ));
+            let requests = requests(server);
+            let body = requests[1].strip_prefix("PUT ").unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(body).unwrap(),
+                json!({"name":"Builder","labels":expected})
+            );
+        }
     }
 }
 
@@ -373,6 +549,26 @@ fn ambiguous_scopes_invalid_identifiers_and_bad_changes_make_no_requests() {
         &["update", ID, "--workspace", "acme"],
         &["update", ID, "--workspace", "acme", "--name", "bad\nname"],
         &["create", "--workspace", "acme", "--name", "  "],
+        &["create", "--workspace", "acme", "--name", &"x".repeat(51)],
+        &[
+            "update",
+            ID,
+            "--workspace",
+            "acme",
+            "--name",
+            &"\u{1f680}".repeat(26),
+        ],
+        &[
+            "create",
+            "--workspace",
+            "acme",
+            "--name",
+            "Builder",
+            "--label",
+            "linux",
+            "--label",
+            "windows",
+        ],
         &[
             "create",
             "--workspace",
@@ -613,7 +809,7 @@ fn writes_require_matching_identity_name_and_labels_even_on_200() {
         let args = if method == "POST" {
             &["create", "--name", "Builder", "--label", "ci.fast"][..]
         } else {
-            &["update", ID, "--name", "Builder"]
+            &["update", ID, "--name", "Renamed"]
         };
         let output = run(
             &server,
@@ -621,7 +817,13 @@ fn writes_require_matching_identity_name_and_labels_even_on_200() {
         );
         assert_write_error(&output, "json", 200);
         assert!(!String::from_utf8_lossy(&output.stdout).contains("Builder"));
-        assert_eq!(get.hits(), usize::from(method == "PUT"));
+        // Only a valid answer for the selected runner justifies another read.
+        let reads = match (method, patch.get("uuid")) {
+            ("POST", _) => 0,
+            (_, Some(_)) => 1,
+            _ => 2,
+        };
+        assert_eq!(get.hits(), reads, "{method} {patch}");
         assert_eq!(write.hits(), 1);
     }
 }

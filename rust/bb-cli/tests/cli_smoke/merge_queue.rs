@@ -189,7 +189,8 @@ fn queue_reads_report_failed_pages_and_missing_entries_without_partial_results()
             .json_body(json!({"error":{"message":"Access denied"}}));
     });
     let missing = server.mock(|when, then| {
-        when.method(GET).path(format!("{QUEUES}/{UUID}/queue/42"));
+        when.method(GET)
+            .path(format!("{QUEUES}/%7B{UUID}%7D/queue/42"));
         then.status(404);
     });
     for mode in ["table", "json"] {
@@ -222,15 +223,17 @@ fn queue_reads_reject_malformed_pages_and_unexpected_success_codes() {
         then.json_body(json!({"values":[null]}));
     });
     let entries = server.mock(|when, then| {
-        when.method(GET).path(format!("{QUEUES}/{UUID}/queue"));
+        when.method(GET)
+            .path(format!("{QUEUES}/%7B{UUID}%7D/queue"));
         then.json_body(json!({"values":[42]}));
     });
     let queue = server.mock(|when, then| {
-        when.method(GET).path(format!("{QUEUES}/{UUID}"));
+        when.method(GET).path(format!("{QUEUES}/%7B{UUID}%7D"));
         then.status(202).json_body(json!({"uuid":UUID}));
     });
     let entry = server.mock(|when, then| {
-        when.method(GET).path(format!("{QUEUES}/{UUID}/queue/42"));
+        when.method(GET)
+            .path(format!("{QUEUES}/%7B{UUID}%7D/queue/42"));
         then.status(202).json_body(json!({"pullrequest":{"id":42}}));
     });
     for args in [
@@ -294,7 +297,8 @@ fn queue_reads_reject_another_queue_or_pull_request() {
     ] {
         let server = MockServer::start();
         let lookup = server.mock(|when, then| {
-            when.method(GET).path(format!("{QUEUES}/{UUID}{suffix}"));
+            when.method(GET)
+                .path(format!("{QUEUES}/%7B{UUID}%7D{suffix}"));
             then.json_body(body.clone());
         });
         let output = run_write(&server, args, "json");
@@ -343,7 +347,7 @@ fn queues_filter_only_the_first_page_and_preserve_queue_state() {
 
     let get = server.mock(|when, then| {
         when.method(GET)
-            .path(format!("{QUEUES}/{UUID}"))
+            .path(format!("{QUEUES}/%7B{UUID}%7D"))
             .matches(no_query_or_body);
         then.json_body(queue.clone());
     });
@@ -360,7 +364,7 @@ fn queues_filter_only_the_first_page_and_preserve_queue_state() {
 #[test]
 fn entries_follow_next_and_show_pr_rank_and_status() {
     let server = MockServer::start();
-    let path = format!("{QUEUES}/{UUID}/queue");
+    let path = format!("{QUEUES}/%7B{UUID}%7D/queue");
     let entry = json!({"type":"queued_pullrequest","status":"AWAITING_MERGE","rank":2,
         "merge_queue":{"uuid":UUID},"pullrequest":{"id":42,"title":"Add a widget"}});
     let first = server.mock(|when, then| {
@@ -421,7 +425,7 @@ fn empty_queue_lists_stop_at_the_first_page_by_default() {
     for (path, args) in [
         (QUEUES.to_string(), &["pr", "merge-queue", "list"][..]),
         (
-            format!("{QUEUES}/{UUID}/queue"),
+            format!("{QUEUES}/%7B{UUID}%7D/queue"),
             &["pr", "merge-queue", "entry", "list", "--queue-uuid", UUID],
         ),
     ] {
@@ -450,7 +454,7 @@ fn removal_requires_direct_202_and_never_replays_or_polls() {
         let server = MockServer::start();
         let delete = server.mock(|when, then| {
             when.method(DELETE)
-                .path(format!("{QUEUES}/{UUID}/queue/42"))
+                .path(format!("{QUEUES}/%7B{UUID}%7D/queue/42"))
                 .matches(no_query_or_body);
             then.status(status).header("Location", "/redirect");
         });

@@ -12,7 +12,7 @@ use crate::client::Client;
 use crate::{CliError, KeyAction, KeyRequest, KeyTarget, ListOutput, WriteOutput, render};
 
 mod input;
-use input::{parse_key, read_key, valid_comment};
+use input::{read_key, split_key, valid_comment};
 
 fn deploy_id(id: &str) -> bool {
     !matches!(id, "" | "." | "..")
@@ -187,25 +187,22 @@ impl KeyTarget {
                 continue;
             }
             let text = raw.as_str().ok_or_else(invalid_key)?;
-            if text.contains(token) {
-                return Err(invalid_key());
-            }
-            if name == "key" {
-                let (_, inline) = parse_key(text).ok_or_else(invalid_key)?;
-                if !inline.is_empty()
-                    && object
-                        .get("comment")
-                        .and_then(Value::as_str)
-                        .is_some_and(|s| s != inline)
-                {
-                    return Err(invalid_key());
-                }
-            } else if !valid_comment(text) {
+            if text.contains(token) || (name == "key" && split_key(text.trim()).is_none()) {
                 return Err(invalid_key());
             }
         }
         Ok(value)
     }
+}
+
+// Bitbucket can return the comment on the key line, in its own field or in both.
+// The comment is None if both are present and differ.
+fn stored_key(value: &Value) -> Option<(&str, Option<&str>)> {
+    let (material, inline) = split_key(value["key"].as_str()?.trim())?;
+    let inline = inline.trim();
+    let comment = value["comment"].as_str().unwrap_or(inline).trim();
+    let known = inline.is_empty() || inline == comment;
+    Some((material, known.then_some(comment)))
 }
 
 fn update_body(
@@ -214,13 +211,14 @@ fn update_body(
     comment: Option<&str>,
 ) -> Result<Value, CliError> {
     // Cloud requires the original key on repository PUT and reads its comment from that line.
-    let (material, inline) = current["key"]
-        .as_str()
-        .and_then(parse_key)
-        .ok_or_else(invalid_key)?;
+    let (material, stored) = stored_key(current).ok_or_else(invalid_key)?;
     let comment = comment
-        .or_else(|| current["comment"].as_str())
-        .unwrap_or(inline);
+        .or(stored.filter(|s| !s.contains(['\n', '\r'])))
+        .ok_or_else(|| {
+            CliError::Internal(
+                "could not preserve the stored comment. Pass --comment to replace it".into(),
+            )
+        })?;
     let key = if comment.is_empty() {
         material.to_owned()
     } else {
@@ -234,25 +232,33 @@ fn update_body(
 }
 
 fn matches_write(saved: &Value, body: &Value) -> bool {
-    if body
-        .get("label")
-        .is_some_and(|label| saved["label"] != *label)
-    {
+    let label = |value: &Value| {
+        value["label"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    if body.get("label").is_some() && label(saved) != label(body) {
         return false;
     }
     let Some(line) = body["key"].as_str() else {
         return true;
     };
-    let Some((material, inline)) = saved["key"].as_str().and_then(parse_key) else {
-        return false;
-    };
-    let comment = saved["comment"].as_str().unwrap_or(inline);
-    parse_key(line).is_some_and(|(original, requested)| {
-        original
-            .split_ascii_whitespace()
-            .eq(material.split_ascii_whitespace())
-            && requested == comment
-    })
+    split_key(line).zip(stored_key(saved)).is_some_and(
+        |((original, requested), (material, comment))| {
+            original
+                .split_ascii_whitespace()
+                .eq(material.split_ascii_whitespace())
+                && comment == Some(requested.trim())
+        },
+    )
+}
+
+// Labels and comments come from Bitbucket and can contain terminal control characters.
+fn printable(key: &Value, field: &str) -> Option<String> {
+    let text = key[field].as_str().filter(|s| !s.is_empty())?;
+    Some(text.replace(char::is_control, " "))
 }
 
 fn identifier(key: &Value) -> String {
@@ -324,11 +330,17 @@ pub(super) fn handle_key(
         request.target.key(value, selected, token)
     };
     let save = |method: Method, status: StatusCode, body: Value| {
-        let value = client.request_object(method, &path, &[], Some(body.clone()), status)?;
         let unconfirmed = || CliError::Api {
             status: status.as_u16(),
             body: "unconfirmed key change. Check the key before retrying".into(),
         };
+        let value = client
+            .request_object(method, &path, &[], Some(body.clone()), status)
+            .map_err(|error| match error {
+                // Bitbucket has already accepted the write when only its body is unusable.
+                CliError::Internal(_) => unconfirmed(),
+                other => other,
+            })?;
         let saved = request
             .target
             .key(value, selected, token)
@@ -351,11 +363,10 @@ pub(super) fn handle_key(
             let rows = keys
                 .iter()
                 .map(|key| {
-                    vec![
-                        identifier(key),
-                        render::compact_text(key["label"].as_str().unwrap_or("-"), 60),
-                        render::compact_text(key["comment"].as_str().unwrap_or("-"), 60),
-                    ]
+                    let cell = |field| {
+                        render::compact_text(&printable(key, field).unwrap_or_default(), 60)
+                    };
+                    vec![identifier(key), cell("label"), cell("comment")]
                 })
                 .collect::<Vec<_>>();
             let id = if matches!(request.target, KeyTarget::User(_)) {
@@ -416,7 +427,7 @@ pub(super) fn handle_key(
         ("last_used", "Last used"),
         ("expires_on", "Expires"),
     ] {
-        if let Some(value) = key[field].as_str().filter(|s| !s.is_empty()) {
+        if let Some(value) = printable(&key, field) {
             writeln!(stdout, "{name}: {value}")?;
         }
     }

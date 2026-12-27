@@ -227,4 +227,51 @@ mod tests {
             "--paginate cannot be combined with --input"
         );
     }
+
+    #[test]
+    fn a_file_that_changes_size_during_an_upload_never_damages_the_other_parts() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("app.log");
+        let sums = dir.path().join("sums.txt");
+        fs::write(&sums, "checksums").unwrap();
+        let request = ApiRequest {
+            method: "POST".into(),
+            input: None,
+            files: vec![log.display().to_string(), sums.display().to_string()],
+            branch: None,
+            message: None,
+            paginate: false,
+            profile: None,
+            q: None,
+            sort: None,
+            fields: None,
+            endpoint: None,
+        };
+        for (content, sent) in [("at open, then more", true), ("at", false)] {
+            let server = httpmock::MockServer::start();
+            let upload = server.mock(|when, then| {
+                when.method(httpmock::Method::POST)
+                    .body_contains("\r\n\r\nat open\r\n--")
+                    .body_contains("filename=\"sums.txt\"")
+                    .body_contains("\r\n\r\nchecksums\r\n--");
+                then.status(201);
+            });
+            fs::write(&log, "at open").unwrap();
+            let form = upload_form(&request, false).unwrap();
+            fs::write(&log, content).unwrap();
+            let client = crate::client::Client::from_profile(&crate::config::Profile {
+                base_url: server.base_url(),
+                token: "token".into(),
+                keychain_id: None,
+                username: String::new(),
+            })
+            .unwrap();
+            let result = client.request_multipart(Method::POST, "/downloads", form);
+            assert_eq!(upload.hits(), usize::from(sent));
+            if !sent {
+                let error = result.unwrap_err().to_string();
+                assert!(error.contains("not confirmed"), "{error}");
+            }
+        }
+    }
 }
