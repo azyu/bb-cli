@@ -194,6 +194,24 @@ fn distinguishes_rejected_authentication_from_scope_and_other_failures() {
 }
 
 #[test]
+fn rate_limit_delays_never_echo_the_selected_token() {
+    let token = "654832997";
+    for (delay, expected) in [("120", "Wait 120 seconds"), (token, "Try again later")] {
+        let server = MockServer::start();
+        let user = server.mock(|when, then| {
+            when.method(GET).path("/user");
+            then.status(429).header("retry-after", delay);
+        });
+        let mut saved = config(&server.base_url());
+        saved["profiles"]["bot"]["token"] = json!(token);
+        let error = failure(run(&saved, VERIFY));
+        assert!(!error.contains(token));
+        assert!(error.contains("429") && error.contains(expected));
+        user.assert();
+    }
+}
+
+#[test]
 fn never_follows_an_identity_redirect() {
     let server = MockServer::start();
     let other = MockServer::start();

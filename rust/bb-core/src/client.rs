@@ -735,6 +735,7 @@ fn response_error(response: Response, token: &str, allow_summary: bool) -> CliEr
             .headers()
             .get(header::RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
+            .filter(|value| !value.contains(token.trim()))
             .and_then(|value| value.parse::<u64>().ok());
         if let Some(seconds) = delay {
             body.push_str(&format!(". Wait {seconds} seconds before retrying"));

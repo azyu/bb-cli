@@ -21,7 +21,7 @@ This document is the contract baseline for `bb` command behavior.
   - Human output for operator use (`table` or concise text)
   - JSON output for automation where supported
 - Error policy:
-  - HTTP failures preserve the status and reason. The CLI shows only short, safe messages from bounded responses. For 429, it reports a numeric `Retry-After` delay in seconds or advises waiting. Check the result of a write before retrying.
+  - HTTP failures preserve the status and reason. The CLI shows only short, safe messages from bounded responses. For 429, it reports a numeric `Retry-After` delay in seconds or advises waiting if the delay is missing, invalid or contains the token. Check the result of a write before retrying.
   - Exit 0 means success or acceptance. For `pr merge`, check `state` before acting on completion. Exit 1 means runtime failure. Read stderr in text mode or `error.code` and `error.message` on stdout in JSON mode and `bb api`.
   - Parser errors exit 2 before any request. Errors go to stderr as text even when JSON is selected. Help exits 0.
 
