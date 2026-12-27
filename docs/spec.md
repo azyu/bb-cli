@@ -57,7 +57,7 @@
 
 ## Repo Inference
 - Repo-scoped commands may infer missing `--workspace` and `--repo` from local Git `remote.origin.url`.
-- `repo list`, `project` (except `delete`) and `snippet` use `--workspace` alone and can infer it from the same remote.
+- `repo list` and `snippet` use `--workspace` alone and can infer it from the same remote.
 - Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
@@ -139,6 +139,7 @@
 - Verify the returned repository identity. A rename or fork can return a new `Location`. Report a safe link without fetching it. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
 
 ## Workspace Projects
+- Infer the workspace from the Bitbucket origin when `--workspace` is omitted, except for `delete`. Reject repository selectors.
 - Select projects by key within a workspace. Never infer the key from a repository slug. Validate each key as a single path segment without trimming or rewriting it.
 - Require HTTP 200 for each list page and lookup. Follow the supplied `next` links. Reject conflicting identities. Partial reads may omit the key.
 - Create with POST and an explicit key and name. The CLI defaults to `is_private: true`. Require a direct HTTP 201 with the selected project.
