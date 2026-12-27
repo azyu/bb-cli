@@ -8,6 +8,7 @@ mod auth;
 mod commit;
 mod pipeline;
 mod pr;
+mod refs;
 mod repo;
 mod repository;
 mod search;
@@ -64,6 +65,16 @@ enum Commands {
         #[command(subcommand)]
         command: Option<repo::RepoCommands>,
     },
+    /// Manage repository branches on Bitbucket Cloud
+    #[command(
+        after_help = "Examples:\n  bb branch list --all -R acme/widgets\n  bb branch create feature/one --target main"
+    )]
+    Branch(refs::BranchArgs),
+    /// Manage repository tags on Bitbucket Cloud
+    #[command(
+        after_help = "Examples:\n  bb tag get v1.0 -R acme/widgets --output json\n  bb tag create v1.0 --target 1234abcd --message \"Release 1.0\""
+    )]
+    Tag(refs::TagArgs),
     /// Search a Bitbucket workspace
     Search {
         #[command(subcommand)]
@@ -123,7 +134,7 @@ where
         .hide(true);
     let mut matches = command
         .mut_subcommands(|group| match group.get_name() {
-            "pr" | "pipeline" | "commit" => group,
+            "branch" | "tag" | "pr" | "pipeline" | "commit" => group,
             _ => group.arg(hidden_repository.clone()),
         })
         .try_get_matches_from(normalized)?;
@@ -193,6 +204,8 @@ fn map_request(cli: Cli) -> Request {
         Some(Commands::Auth { command }) => auth::map_request(command, profile),
         Some(Commands::Api(args)) => api::map_request(args, profile),
         Some(Commands::Repo { command }) => repo::map_request(command, profile),
+        Some(Commands::Branch(args)) => refs::branch_request(args, profile),
+        Some(Commands::Tag(args)) => refs::tag_request(args, profile),
         Some(Commands::Search { command }) => search::map_request(command, profile),
         Some(Commands::Snippet(args)) => snippet::map_request(args, profile),
         Some(Commands::Pr { command }) => pr::map_request(command, profile),

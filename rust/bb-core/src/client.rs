@@ -83,12 +83,20 @@ impl Client {
         path: &str,
         query: &[(String, String)],
     ) -> Result<(Vec<Value>, Option<u64>), CliError> {
-        let (page, _) = self.request_page(self.request_url(path, query)?)?;
+        let (page, _) = self.request_page(self.request_url(path, query)?, None)?;
         Ok((page.values, page.size))
     }
 
-    fn request_page(&self, url: Url) -> Result<(ListPage, Url), CliError> {
+    fn request_page(
+        &self,
+        url: Url,
+        expected: Option<StatusCode>,
+    ) -> Result<(ListPage, Url), CliError> {
         let response = self.send_url(Method::GET, url, None)?;
+        let response = match expected {
+            Some(status) => expect_status(response, status)?,
+            None => response,
+        };
         let page_url = response.url().clone();
         let bytes = response
             .bytes()
@@ -103,12 +111,34 @@ impl Client {
         Ok((page, page_url))
     }
 
+    pub(crate) fn list_refs(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        all: bool,
+    ) -> Result<Vec<Value>, CliError> {
+        let expected = Some(StatusCode::OK);
+        if all {
+            self.get_values(path, query, None, expected, |_, _| Ok(()))
+        } else {
+            let (page, _) = self.request_page(self.request_url(path, query)?, expected)?;
+            Ok(page.values)
+        }
+    }
+
+    pub(crate) fn ref_url(&self, collection: &str, name: &str) -> Result<Url, CliError> {
+        let mut url = self.request_url(collection, &[])?;
+        // A slash in a ref name belongs to the name, even for a hierarchical branch.
+        url.path_segments_mut().expect("HTTP(S) URL").push(name);
+        Ok(url)
+    }
+
     pub fn get_all_values(
         &self,
         path: &str,
         query: &[(String, String)],
     ) -> Result<Vec<Value>, CliError> {
-        self.get_values(path, query, None, |_, _| Ok(()))
+        self.get_values(path, query, None, None, |_, _| Ok(()))
     }
 
     pub fn get_all_values_with_progress<F>(
@@ -120,7 +150,7 @@ impl Client {
     where
         F: FnMut(usize, Option<u64>) -> Result<(), CliError>,
     {
-        self.get_values(path, query, None, progress)
+        self.get_values(path, query, None, None, progress)
     }
 
     pub fn get_values_up_to(
@@ -129,7 +159,7 @@ impl Client {
         query: &[(String, String)],
         limit: usize,
     ) -> Result<Vec<Value>, CliError> {
-        self.get_values(path, query, Some(limit), |_, _| Ok(()))
+        self.get_values(path, query, Some(limit), None, |_, _| Ok(()))
     }
 
     fn get_values<F>(
@@ -137,6 +167,7 @@ impl Client {
         path: &str,
         query: &[(String, String)],
         limit: Option<usize>,
+        expected: Option<StatusCode>,
         mut progress: F,
     ) -> Result<Vec<Value>, CliError>
     where
@@ -159,7 +190,7 @@ impl Client {
         let mut values = Vec::with_capacity(limit.unwrap_or(100).min(100));
 
         while limit.is_none_or(|limit| values.len() < limit) {
-            let (page, page_url) = self.request_page(url)?;
+            let (page, page_url) = self.request_page(url, expected)?;
             let remaining = limit
                 .map(|limit| limit.saturating_sub(values.len()))
                 .unwrap_or(usize::MAX);

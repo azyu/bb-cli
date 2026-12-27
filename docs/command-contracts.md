@@ -9,7 +9,7 @@ This document is the contract baseline for `bb` command behavior.
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
 - Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
-- Only `pr`, `pipeline` and `commit` operations accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
+- Only `branch`, `tag`, `pr`, `pipeline` and `commit` operations accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
 - Profile selector: every command accepts global `--profile <name>`, before or after the subcommand (`bb --profile work pr list` and `bb pr list --profile work` are equivalent). It overrides the active profile for that invocation only. Two commands read it as their subject rather than as an override: `bb auth login` writes to it (falling back to `default`), and `bb auth switch` makes it active (required, missing value is a clap parse error)
 - Root help behavior: `bb` and top-level `bb --help` print the same top-level help with a short quick-start block for auth and common PR flows (`pr create`, `pr comments`) plus a note about `--output json`
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
@@ -132,6 +132,24 @@ This document is the contract baseline for `bb` command behavior.
 - Failure behavior:
   - Missing workspace -> non-zero exit
   - Unsupported output -> non-zero exit
+
+## `bb branch` and `bb tag`
+
+These commands operate on Bitbucket Cloud. A branch and a tag can share a name. Select the repository with `-R <workspace>/<repo>`, `--workspace` and `--repo`, or the local Bitbucket origin.
+
+Pass the exact short [Git ref name](https://git-scm.com/docs/git-check-ref-format) as one argument. For example, use `feature/one`. Omit `refs/heads/` and `refs/tags/`. The CLI encodes `/`, `#` and `%` for the URL. Pre-encoding `/` as `%2F` selects a name containing the literal characters `%2F`. Branch names cannot start with `-` or equal `HEAD`.
+
+| Command after `bb branch` or `bb tag` | Behavior |
+|---|---|
+| `list` | Show the first page. Use `--all` to follow every `next` link. Pass `--q`, `--sort` and `--fields` to Bitbucket. Include `next` in `--fields` with `--all`. |
+| `get <NAME>` (alias `view`) | Read one branch or tag. Use `--fields` to request selected API fields. |
+| `create <NAME> --target <REVISION>` | Send the revision as `target.hash`. Use a commit hash or a short ref name. Bitbucket resolves the revision. Only `bb tag create` accepts `--message <TEXT>`. Bitbucket supplies a default annotation for an omitted or empty message. |
+| `delete <NAME>` | Delete one branch or tag without prompting. Verify the repository, command and name first. |
+
+- Lists default to `--output table` with `NAME` and `TARGET` (the commit hash). Missing fields display as `-`. `--output json` returns an array of API objects, including `[]` for an empty page.
+- Other actions default to `--output text`. Lookup and creation show the ref name and any returned target hash, tag message and URL. JSON preserves the API object. Creation requires HTTP 201 with the requested name.
+- Deletion requires HTTP 204. Text identifies the deleted ref and repository. For `bb branch delete feature/one -R acme/widgets --output json` the result is `{"workspace":"acme","repo":"widgets","type":"branch","name":"feature/one","action":"deleted","ok":true}`. A tag has `"type":"tag"`.
+- An omitted name or target, an extra name, conflicting selectors or a flag on the wrong command exits 2. Invalid names, invalid revisions and unsupported output formats exit 1 before HTTP. A missing ref, duplicate name in the same namespace, protected ref, malformed response or unexpected status exits 1. Writes never follow redirects. Check the ref before retrying an unconfirmed write.
 
 ## `bb search`
 

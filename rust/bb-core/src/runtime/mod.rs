@@ -13,6 +13,7 @@ mod auth;
 mod commit;
 mod pipeline;
 mod pr;
+mod refs;
 mod repo;
 mod search;
 mod snippet;
@@ -84,6 +85,8 @@ fn dispatch<R: BufRead, O: Write, E: Write>(
         Request::Auth(auth) => auth::handle_auth(auth, stdin, stdout)?,
         Request::Api(api) => api::handle_api(api, stdin, stdout)?,
         Request::Repo(repo) => repo::handle_repo(repo, stdout)?,
+        Request::RefHelp(kind) => write!(stdout, "{}", render::ref_usage(*kind))?,
+        Request::Ref(request) => refs::handle_ref(request, stdout)?,
         Request::Search(search) => search::handle_search(search, stdout)?,
         Request::Snippet(snippet) => snippet::handle_snippet(snippet, stdout)?,
         Request::Pr(pr) => pr::handle_pr(pr, stdout, stderr, stdout_is_tty, stderr_is_tty)?,
@@ -119,6 +122,7 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Api(_) => true,
         Request::Auth(AuthRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Repo(RepoRequest::List(req)) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Ref(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Search(SearchRequest::Code(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Snippet(req) => match &req.action {
             SnippetAction::List { output, .. }

@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, workspace snippets, pull requests, pipelines, commit reports/statuses, and raw API calls
+- `gh`-style command groups for repositories, branches, tags, workspace snippets, pull requests, pipelines, commit reports/statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -104,6 +104,21 @@ bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
 
+#### Branches and tags
+
+Use `bb branch` and `bb tag` to manage refs on Bitbucket Cloud. Select a repository with `-R <workspace>/<repo>` or use the local Bitbucket origin. Lists show the first page by default.
+
+```bash
+bb branch list -R acme/widgets --all
+bb branch get feature/one --output json
+bb branch create feature/one --target main
+bb tag list --sort name
+bb tag create v1.0 --target 1234abcd --message "Release 1.0"
+bb tag get v1.0
+```
+
+Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
+
 #### Inspect or resume a pipeline step
 
 Find the step UUID with `steps`. Use `test-cases --all` to find the UUID of a failed test case.
@@ -178,6 +193,7 @@ bb completion zsh
 |-------|-------------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
+| `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
 | `bb pr` | `list`, `get`, `create`, `update`, `merge`, `merge-status`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
@@ -217,7 +233,7 @@ After a pending merge, pass the last path segment of `status_url` to `bb pr merg
 
 Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
-`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For GET requests with `--all`, `pr list --limit`, `pipeline list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
@@ -288,6 +304,9 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | Command | Required scopes |
 |---------|-----------------|
 | `bb repo list` | `read:repository` |
+| `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
+| `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
+| `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |
 | `bb search code` | `read:workspace:bitbucket`, `read:repository:bitbucket` |
 | `bb snippet list/get/file` | `read:snippet` |
 | `bb snippet create/update` | `read:snippet`, `write:snippet` |

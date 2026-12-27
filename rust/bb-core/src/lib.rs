@@ -105,6 +105,44 @@ pub struct RepoListRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct RefRequest {
+    pub kind: RefKind,
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: RefAction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefKind {
+    Branch,
+    Tag,
+}
+
+#[derive(Debug, Clone)]
+pub enum RefAction {
+    List {
+        all: bool,
+        q: Option<String>,
+        sort: Option<String>,
+        fields: Option<String>,
+    },
+    Get {
+        name: String,
+        fields: Option<String>,
+    },
+    Create {
+        name: String,
+        target: String,
+        message: Option<String>,
+    },
+    Delete {
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct PrListRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
@@ -712,6 +750,8 @@ pub enum Request {
     Auth(AuthRequest),
     Api(ApiRequest),
     Repo(RepoRequest),
+    RefHelp(RefKind),
+    Ref(RefRequest),
     Search(SearchRequest),
     Snippet(SnippetRequest),
     Pr(PrRequest),

@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Use the local bb CLI for Bitbucket Cloud repositories, code search, snippets, pull requests, pipelines, commit reports/statuses and raw REST endpoints."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, branches, tags, code search, snippets, pull requests, pipelines, commit reports/statuses and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -23,7 +23,7 @@ bb version
 
 - Prefer `--output json` for automation.
 - Use `--json-fields` only on commands that explicitly support it.
-- For `pr`, `pipeline` and `commit` outside a Bitbucket clone, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. Only those three groups accept `-R`. Use `--workspace` alone for `repo list` and `snippet`.
+- For `branch`, `tag`, `pr`, `pipeline` and `commit` outside a Bitbucket clone, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. Only these groups accept `-R`. Use `--workspace` alone for `repo list` and `snippet`.
 - Before any write operation, inspect the exact subcommand help in the current session and use only documented flags.
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
@@ -54,7 +54,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -69,6 +69,20 @@ bb version
 ### repo
 
 - `list` - List repositories in a workspace.
+
+### branch
+
+- `list` returns the first page. Use `--all` for all pages. Both branch and tag lists support `--q`, `--sort` and `--fields`.
+- `get <NAME>` (alias `view`) reads a remote branch. Use short names such as `feature/one`. Omit `refs/heads/` and pass `/`, `#` and `%` literally. The CLI encodes the name.
+- `create <NAME> --target <REVISION>` requires an explicit revision. Prefer a full commit hash. Check the ref before retrying a failed write.
+- `delete <NAME>` deletes one remote branch without prompting. Check the repository and exact name first.
+
+### tag
+
+- `list` and `get <NAME>` (alias `view`) read repository tags. A tag can share a name with a branch. Omit `refs/tags/` and use the same literal name rules as for branches.
+- `create <NAME> --target <REVISION>` creates an annotated tag. Supply `--message <TEXT>` or let Bitbucket set the message.
+- `delete <NAME>` deletes one remote tag without prompting. Check the repository and exact name first.
+- Branch and tag reads need `read:repository:bitbucket`. Creation needs both `read:repository:bitbucket` and `write:repository:bitbucket`. Deletion needs `write:repository:bitbucket`.
 
 ### search
 
@@ -187,6 +201,10 @@ printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --with-token --username you@exa
 
 # Read operations
 bb repo list --workspace acme --output json
+bb branch list -R acme/widgets --all --output json
+bb branch get feature/one -R acme/widgets --output json
+bb tag list -R acme/widgets --sort name --output json
+bb tag get v1.0 -R acme/widgets --output json
 bb search code logr --workspace acme --filters '{"attribute":"language","eq":"go"}' --limit 10 --output json
 bb snippet list --workspace acme --role owner --output json
 bb snippet get B4 --workspace acme --output json --json-fields id,files
@@ -210,6 +228,8 @@ bb commit status list --workspace acme --repo widgets --commit 110daa97 --output
 bb commit status get --workspace acme --repo widgets --commit 110daa97 --key ci-build --output json
 
 # Write operations
+bb branch create feature/one -R acme/widgets --target main
+bb tag create v1.0 -R acme/widgets --target 1234abcd --message "Release 1.0"
 bb snippet create --workspace acme --title "Notes" --file notes.txt --output json
 bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log --output json
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main
