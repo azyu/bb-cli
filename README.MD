@@ -145,9 +145,9 @@ New projects are private by default. Use `--public` to make a project public. Up
 
 #### Direct permissions
 
-Use an administrator's personal API token. Specify the repository or project explicitly, even in a clone. Choose `--users` or `--groups` for a list. For one grant, pass `--user` with an Atlassian account ID or brace-wrapped UUID, or `--group` with a group slug.
+Use an administrator's personal API token. Specify the repository or project explicitly, even in a clone. Choose `--users` or `--groups` for a list. For one grant, pass `--user` with an Atlassian account ID or brace-wrapped UUID, or `--group` with a group slug. If admin.atlassian.com manages the users of the workspace, the slug is the group UUID without braces.
 
-Use the exact account ID. The CLI cannot resolve usernames. If a project account ID has no colon, `set` and `remove` first read the grant to verify the ID. This check requires `read:project:bitbucket`. Use the brace-wrapped user UUID if the check fails.
+Use the exact account ID. The CLI cannot resolve usernames. If an account ID has no colon, `set` and `remove` first read the grant to verify the ID. This check requires `read:repository:bitbucket` or `read:project:bitbucket`. Use the brace-wrapped user UUID if the check fails.
 
 ```bash
 bb repo permission list -R acme/widgets --users --all --output json
@@ -445,8 +445,8 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb project create/delete` | `admin:project:bitbucket` |
 | `bb project update` | `read:project:bitbucket`, `admin:project:bitbucket` |
 | `bb repo permission list/get` | `read:repository:bitbucket` |
-| `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket` |
-| `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket` |
+| `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket`, plus `read:repository:bitbucket` for account IDs without a colon |
+| `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket`, plus `read:repository:bitbucket` for account IDs without a colon |
 | `bb project permission list/get` | `read:project:bitbucket` |
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |

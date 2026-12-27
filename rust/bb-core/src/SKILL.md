@@ -91,8 +91,8 @@ bb version
 #### Direct grants on repositories and projects
 
 - Use an administrator's personal API token. Resource access tokens cannot read or change permissions. For HTTP 403, check administrator access and scopes.
-- `permission list` requires `--users` or `--groups`. Pass `--all` for every page. Use `permission get` with one `--user` (Atlassian account ID or brace-wrapped UUID) or `--group` (slug). A result of `none` means no direct grant. Inherited access can remain.
-- Copy the exact `account_id` or brace-wrapped `uuid` from a user record. Never substitute a username, nickname or display name. For a project account ID without a colon, `set` and `remove` first check the grant with `read:project:bitbucket`. If Bitbucket omits the account ID or returns a different ID, stop and obtain the intended user's brace-wrapped UUID.
+- `permission list` requires `--users` or `--groups`. Pass `--all` for every page. Use `permission get` with one `--user` (Atlassian account ID or brace-wrapped UUID) or `--group` (slug). In a workspace with user management at admin.atlassian.com, the slug is the group UUID without braces. A result of `none` means no direct grant. Inherited access can remain.
+- Copy the exact `account_id` or brace-wrapped `uuid` from a user record. Never substitute a username, nickname or display name. For an account ID without a colon, `set` and `remove` first check the grant with `read:repository:bitbucket` or `read:project:bitbucket`. If Bitbucket omits the account ID or returns a different ID, stop and obtain the intended user's brace-wrapped UUID.
 - Use the same selector for `permission set --permission read|write|admin`. Only projects accept `create-repo`. Add `write:permission:bitbucket` to the resource admin scope.
 - Get approval before `permission remove`. Add `delete:permission:bitbucket` to the resource admin scope. Repeat the full target with `--confirm`, e.g. `repo/acme/widgets/group/devs` or `project/acme/APP/user/USER_ID`. Only HTTP 204 confirms removal of the direct grant.
 

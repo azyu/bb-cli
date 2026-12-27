@@ -55,7 +55,7 @@ pub(super) enum RepoCommands {
     },
     /// Inspect or change direct user and group grants on an explicit repository
     #[command(
-        after_help = "Supply -R WORKSPACE/REPO or both --workspace and --repo. Inherited access can remain after removal.\n\nExamples\n  bb repo permission list -R acme/widgets --users --all\n  bb repo permission set -R acme/widgets --group devs --permission write\n  bb repo permission remove -R acme/widgets --group devs --confirm repo/acme/widgets/group/devs"
+        after_help = "Supply -R WORKSPACE/REPO or both --workspace and --repo. Use an Atlassian account ID or brace-wrapped user UUID for --user. For account IDs without a colon, set and remove first check the grant with read:repository:bitbucket. Inherited access can remain after removal.\n\nExamples\n  bb repo permission list -R acme/widgets --users --all\n  bb repo permission set -R acme/widgets --group devs --permission write\n  bb repo permission remove -R acme/widgets --group devs --confirm repo/acme/widgets/group/devs"
     )]
     Permission {
         #[command(subcommand)]

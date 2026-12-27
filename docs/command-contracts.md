@@ -198,7 +198,7 @@ These commands address direct grants only. A user can retain access through grou
 - For a repository, supply `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. A brace-wrapped UUID can replace either slug.
 - For a project, supply `--workspace WORKSPACE --key KEY`. Use the exact project key. Both scopes require an explicit target even inside a clone.
 - For a single grant, pass exactly one of `--user ID` or `--group SLUG`. Use a case-sensitive Atlassian account ID (1–128 ASCII letters, digits, `-` or `:` with at least one letter or digit) or a brace-wrapped user UUID. UUID comparisons ignore case. The CLI does not resolve usernames, nicknames or display names.
-- Use a group slug without the workspace prefix. Slugs allow ASCII letters, digits, `_`, `.` and `-`. Empty strings, `.` and `..` are invalid.
+- Use a group slug without the workspace prefix. Slugs allow ASCII letters, digits, `_`, `.` and `-`. Empty strings, `.` and `..` are invalid. In a workspace with user management at admin.atlassian.com, the slug is the group UUID without braces. Bitbucket rejects a group name there with HTTP 400.
 
 | Action | Behavior |
 |---|---|
@@ -214,12 +214,12 @@ bb project permission set --workspace acme --key APP --group devs --permission c
 bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs
 ```
 
-For project `set` and `remove`, an account ID without a colon can look like a username. The CLI first reads the exact grant with `read:project:bitbucket`. Only a direct HTTP 200 with a matching `user.account_id` permits the write. This includes a grant of `none` with a matching ID. A missing identity, conflict, redirect or failed read stops the command before any change. Use the brace-wrapped user UUID if the CLI cannot verify the ID. All other selectors skip this lookup.
+For `set` and `remove`, an account ID without a colon can look like a username, and Bitbucket resolves usernames on this path. The CLI first reads the exact grant with `read:repository:bitbucket` or `read:project:bitbucket`. Only a direct HTTP 200 with a matching `user.account_id` permits the write. This includes a grant of `none` with a matching ID. A missing identity, conflict, redirect or failed read stops the command before any change. Use the brace-wrapped user UUID if the CLI cannot verify the ID. All other selectors skip this lookup.
 
 - Lists default to `--output table` with `USER` or `GROUP` and `DIRECT_PERMISSION`. Other actions default to `--output text` with the full target. Removal warns that inherited access can remain.
 - `--output json` returns an array for lists or one object for `get` and `set`. The CLI keeps `permission`, the returned `type` and selection identifiers under `user` (`account_id` or `uuid`) or `group` (`slug`). Only `get` accepts a `none` response without a principal. The removal example returns `{"workspace":"acme","key":"APP","group":"devs","action":"removed","ok":true}`. Repository results use `repo` in place of `key`.
 - Use an administrator's personal API token. Repository, project and workspace access tokens cannot query or change grants. HTTP 403 reports the relevant token scopes. Check the administrator's access as well.
-- Missing principal flags, ambiguous selectors or missing `--confirm` exit 2. Missing explicit scope values, unsafe identifiers, invalid levels or mismatched confirmation fail before HTTP. Runtime failures exit 1. GET and PUT require HTTP 200. PUT must confirm the selected principal and level. Only HTTP 204 confirms removal. Check the direct grant before retrying a failed write.
+- Missing principal flags, ambiguous selectors or missing `--confirm` exit 2. Missing explicit scope values, unsafe identifiers, invalid levels or mismatched confirmation fail before HTTP. Runtime failures exit 1. GET and PUT require HTTP 200. PUT must confirm the selected principal and level. Only HTTP 204 confirms removal. HTTP 204 does not prove that a direct grant existed. Check the direct grant before retrying a failed write.
 
 ## `bb branch` and `bb tag`
 

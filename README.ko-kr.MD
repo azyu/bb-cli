@@ -145,9 +145,9 @@ bb project update APP --workspace acme --description "Mobile apps"
 
 #### 직접 부여한 권한
 
-관리자의 개인 API 토큰을 사용하세요. 로컬 저장소에서도 대상 저장소나 프로젝트를 직접 지정하세요. 목록을 조회할 때는 `--users`나 `--groups` 중 하나를 선택하세요. 사용자 1명의 권한을 조회하거나 변경할 때는 `--user`에 Atlassian 계정 ID 또는 중괄호로 감싼 UUID를 입력하세요. 그룹은 `--group`에 그룹 슬러그를 입력하세요.
+관리자의 개인 API 토큰을 사용하세요. 로컬 저장소에서도 대상 저장소나 프로젝트를 직접 지정하세요. 목록을 조회할 때는 `--users`나 `--groups` 중 하나를 선택하세요. 사용자 1명의 권한을 조회하거나 변경할 때는 `--user`에 Atlassian 계정 ID 또는 중괄호로 감싼 UUID를 입력하세요. 그룹은 `--group`에 그룹 슬러그를 입력하세요. admin.atlassian.com에서 사용자를 관리하는 워크스페이스에서는 중괄호를 뺀 그룹 UUID가 슬러그입니다.
 
-계정 ID는 대소문자를 구분합니다. 사용자명은 지원하지 않습니다. 계정 ID에 콜론이 없으면 프로젝트 권한을 변경하기 전에 `set`과 `remove`가 권한을 조회해 ID를 확인합니다. 이때 `read:project:bitbucket` 범위가 필요합니다. ID를 확인할 수 없으면 중괄호로 감싼 사용자 UUID를 입력하세요.
+계정 ID는 대소문자를 구분합니다. 사용자명은 지원하지 않습니다. 계정 ID에 콜론이 없으면 `set`과 `remove`가 권한을 변경하기 전에 권한을 조회해 ID를 확인합니다. 이때 `read:repository:bitbucket`이나 `read:project:bitbucket` 범위가 필요합니다. ID를 확인할 수 없으면 중괄호로 감싼 사용자 UUID를 입력하세요.
 
 ```bash
 bb repo permission list -R acme/widgets --users --all --output json
@@ -445,8 +445,8 @@ bb auth status --profile work
 | `bb project create/delete` | `admin:project:bitbucket` |
 | `bb project update` | `read:project:bitbucket`, `admin:project:bitbucket` |
 | `bb repo permission list/get` | `read:repository:bitbucket` |
-| `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket` |
-| `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket` |
+| `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:repository:bitbucket` 추가 |
+| `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:repository:bitbucket` 추가 |
 | `bb project permission list/get` | `read:project:bitbucket` |
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:project:bitbucket` 추가 |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:project:bitbucket` 추가 |
