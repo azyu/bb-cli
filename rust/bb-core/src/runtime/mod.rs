@@ -12,6 +12,7 @@ mod api;
 mod auth;
 mod commit;
 mod deployment;
+mod keys;
 mod permission;
 mod pipeline;
 mod pr;
@@ -93,6 +94,8 @@ fn dispatch<R: BufRead, O: Write, E: Write>(
         Request::Project(project) => project::handle_project(project, stdout)?,
         Request::PermissionHelp => write!(stdout, "{}", render::permission_usage())?,
         Request::Permission(request) => permission::handle_permission(request, stdout)?,
+        Request::KeyHelp => write!(stdout, "{}", render::key_usage())?,
+        Request::Key(request) => keys::handle_key(request, stdin, stdout)?,
         Request::WebhookHelp => write!(stdout, "{}", render::webhook_usage())?,
         Request::Webhook(req) => webhook::handle_webhook(req, stdout)?,
         Request::RefHelp(kind) => write!(stdout, "{}", render::ref_usage(*kind))?,
@@ -141,6 +144,7 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Repo(RepoRequest::Target(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Project(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Permission(req) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Key(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Webhook(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Ref(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Deployment(req) => req.output.trim().eq_ignore_ascii_case("json"),

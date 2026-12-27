@@ -168,6 +168,14 @@ pub(super) fn braced_uuid(value: &str) -> bool {
     value.starts_with('{') && bare_uuid(value).is_some()
 }
 
+pub(super) fn account_id(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value.bytes().any(|b| b.is_ascii_alphanumeric())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':'))
+}
+
 pub(super) fn validate_workspace(workspace: &str) -> Result<(), CliError> {
     if !crate::context::valid_workspace_id(workspace) && !braced_uuid(workspace) {
         return Err(CliError::InvalidInput(

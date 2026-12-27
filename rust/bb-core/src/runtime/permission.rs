@@ -4,7 +4,8 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::support::{
-    braced_uuid, parse_list_output, parse_write_output, profile_from_config, validate_workspace,
+    account_id, braced_uuid, parse_list_output, parse_write_output, profile_from_config,
+    validate_workspace,
 };
 use super::{project, repo};
 use crate::client::Client;
@@ -12,14 +13,6 @@ use crate::{
     CliError, ListOutput, PermissionAction, PermissionRequest, PermissionScope, PrincipalKind,
     WriteOutput, render,
 };
-
-fn account_id(value: &str) -> bool {
-    (1..=128).contains(&value.len())
-        && value.bytes().any(|b| b.is_ascii_alphanumeric())
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b':'))
-}
 
 fn slug(value: &str) -> bool {
     !matches!(value, "" | "." | "..")
@@ -86,23 +79,9 @@ impl PermissionRequest {
             }
             PermissionScope::Repo(Some(slug)) => {
                 value.get("project").is_none()
-                    && value.get("repository").is_none_or(|item| {
-                        let field = |id: &str| if braced_uuid(id) { "uuid" } else { "slug" };
-                        let matches_id = |record: &Value, id: &str| {
-                            record.get(field(id)).is_none_or(|s| {
-                                s.as_str().is_some_and(|s| s.eq_ignore_ascii_case(id))
-                            })
-                        };
-                        repo::is_repository(item, None, true)
-                            && matches_id(item, slug)
-                            && matches_id(&item["workspace"], workspace)
-                            && item["full_name"].as_str().is_none_or(|name| {
-                                name.split_once('/').is_some_and(|(ws, repo)| {
-                                    (braced_uuid(workspace) || ws.eq_ignore_ascii_case(workspace))
-                                        && (braced_uuid(slug) || repo.eq_ignore_ascii_case(slug))
-                                })
-                            })
-                    })
+                    && value
+                        .get("repository")
+                        .is_none_or(|item| repo::matches_target(item, workspace, slug))
             }
             PermissionScope::Repo(None) => false,
         }

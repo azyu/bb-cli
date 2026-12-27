@@ -12,8 +12,8 @@ use crate::{
 };
 
 use super::support::{
-    client_from_profile, collect_query, parse_json_fields, parse_list_output, parse_write_output,
-    print_json_list, print_json_object,
+    braced_uuid, client_from_profile, collect_query, parse_json_fields, parse_list_output,
+    parse_write_output, print_json_list, print_json_object,
 };
 
 const REPO_JSON_FIELDS: &[&str] = &[
@@ -151,6 +151,24 @@ pub(super) fn is_repository(value: &Value, expected: Option<&str>, partial: bool
         && value["workspace"].get("slug").is_none_or(|s| {
             s.as_str()
                 .is_some_and(|s| s.eq_ignore_ascii_case(workspace))
+        })
+}
+
+pub(super) fn matches_target(item: &Value, workspace: &str, slug: &str) -> bool {
+    let matches_id = |record: &Value, id: &str| {
+        let field = if braced_uuid(id) { "uuid" } else { "slug" };
+        record
+            .get(field)
+            .is_none_or(|s| s.as_str().is_some_and(|s| s.eq_ignore_ascii_case(id)))
+    };
+    is_repository(item, None, true)
+        && matches_id(item, slug)
+        && matches_id(&item["workspace"], workspace)
+        && item["full_name"].as_str().is_none_or(|name| {
+            name.split_once('/').is_some_and(|(ws, repo)| {
+                (braced_uuid(workspace) || ws.eq_ignore_ascii_case(workspace))
+                    && (braced_uuid(slug) || repo.eq_ignore_ascii_case(slug))
+            })
         })
 }
 

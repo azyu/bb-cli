@@ -1,6 +1,6 @@
 use bb_core::{
-    CommitRequest, PermissionRequest, PermissionScope, PipelineRequest, PrRequest, RepoRequest,
-    Request,
+    CommitRequest, KeyRequest, KeyTarget, PermissionRequest, PermissionScope, PipelineRequest,
+    PrRequest, RepoRequest, Request,
 };
 
 #[derive(Debug, Clone)]
@@ -32,6 +32,10 @@ pub(super) fn apply_repository_target(
     target: RepositoryTarget,
 ) -> Result<(), clap::Error> {
     match request {
+        Request::Key(KeyRequest {
+            target: KeyTarget::Repo { workspace, repo },
+            ..
+        }) => set_repository_target(workspace, repo, target),
         Request::Permission(PermissionRequest {
             workspace,
             scope: PermissionScope::Repo(repo),

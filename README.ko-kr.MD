@@ -10,7 +10,7 @@
 
 ## 특징
 
-- 저장소, 프로젝트, 웹훅, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 배포 이력과 환경, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
+- 저장소, 프로젝트, SSH 공개 키, 배포 키, 웹훅, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 배포 이력과 환경, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
 - 로컬 Bitbucket 저장소의 `remote.origin.url`에서 워크스페이스와 저장소 자동 추론
 - 터미널에서 읽기 편한 텍스트·테이블 출력과 자동화·에이전트용 JSON 출력 지원
 - bash, zsh, fish, PowerShell 자동완성 스크립트 생성
@@ -157,6 +157,23 @@ bb project permission remove --workspace acme --key APP --group devs --confirm p
 ```
 
 `set`에는 `read`, `write`, `admin`을 사용할 수 있습니다. 프로젝트에는 `create-repo`도 지정할 수 있습니다. 조회 결과가 `none`이면 직접 부여한 권한이 없습니다. 권한을 회수하려면 `--confirm`에 전체 대상을 다시 입력하세요. 추가 확인 없이 직접 부여한 권한을 회수합니다. 상속한 권한은 그대로 남을 수 있습니다.
+
+#### 사용자 SSH 공개 키와 배포 키
+
+명령을 실행할 때마다 사용자, 저장소, 프로젝트 중 하나를 지정하세요. 사용자 키를 관리하려면 `--user`에 Atlassian 계정 ID 또는 중괄호로 감싼 계정 UUID를 입력하세요. 키 하나를 지정할 때는 `list`에서 확인한 사용자 키 UUID나 배포 키 ID를 사용하세요.
+
+`--input FILE`로 파일을 지정하거나 `--input -`로 표준 입력에서 OpenSSH 공개 키 한 줄을 읽습니다. 개인 키는 입력하지 마세요. JSON 출력에는 공개 키가 포함될 수 있습니다.
+
+```bash
+bb ssh-key list --user 557058:abc123 --all
+bb ssh-key add --user 557058:abc123 --input laptop.pub --label Laptop
+cat build.pub | bb repo deploy-key add -R acme/widgets --input - --label CI
+bb repo deploy-key update 25 -R acme/widgets --comment "Build runner"
+bb project deploy-key list --workspace acme --key APP --output json
+bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25
+```
+
+사용자 키는 `--label`로 이름을 바꿀 수 있습니다. 저장소 배포 키는 `--comment`로 주석도 수정할 수 있습니다. 주석을 지우려면 `--comment ""`를 입력하세요. 프로젝트 배포 키는 수정할 수 없습니다. 삭제할 때는 대상을 다시 묻지 않으므로 소유자와 키 ID를 확인한 뒤 `--confirm`에 그대로 입력하세요.
 
 #### 브랜치와 태그
 
@@ -357,6 +374,8 @@ bb completion zsh
 | `bb repo fork` | `list`, `create` |
 | `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo permission`, `bb project permission` | `list`, `get`, `set`, `remove` |
+| `bb ssh-key`, `bb repo deploy-key` | `list`, `get` (`view`), `add`, `update` (`edit`), `delete` |
+| `bb project deploy-key` | `list`, `get` (`view`), `add`, `delete` |
 | `bb webhook` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
@@ -402,7 +421,7 @@ bb completion zsh
 
 `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
-`repo delete`, `repo permission remove`, `project permission remove`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`repo delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 GET 요청에 `--all`, `--limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
@@ -487,6 +506,15 @@ bb auth status --profile work
 | `bb project permission list/get` | `read:project:bitbucket` |
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:project:bitbucket` 추가 |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:project:bitbucket` 추가 |
+| `bb ssh-key list/get` | `read:ssh-key:bitbucket` |
+| `bb ssh-key add/update` | `read:ssh-key:bitbucket`, `write:ssh-key:bitbucket` |
+| `bb ssh-key delete` | `delete:ssh-key:bitbucket` |
+| `bb repo deploy-key list/get` | `admin:repository:bitbucket` |
+| `bb repo deploy-key add/update` | `admin:repository:bitbucket`, `write:ssh-key:bitbucket` |
+| `bb repo deploy-key delete` | `admin:repository:bitbucket`, `delete:ssh-key:bitbucket` |
+| `bb project deploy-key list/get` | `admin:project:bitbucket` |
+| `bb project deploy-key add` | `admin:project:bitbucket`, `write:ssh-key:bitbucket` |
+| `bb project deploy-key delete` | `admin:project:bitbucket`, `delete:ssh-key:bitbucket` |
 | `bb webhook list/get` | `read:webhook:bitbucket` |
 | `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket` |
 | `bb webhook delete` | `delete:webhook:bitbucket` |

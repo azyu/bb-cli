@@ -213,6 +213,50 @@ pub enum PermissionAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct KeyRequest {
+    pub target: KeyTarget,
+    pub action: KeyAction,
+    pub output: String,
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum KeyTarget {
+    User(String),
+    Repo {
+        workspace: Option<String>,
+        repo: Option<String>,
+    },
+    Project {
+        workspace: Option<String>,
+        key: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub enum KeyAction {
+    List {
+        all: bool,
+    },
+    Get {
+        id: String,
+    },
+    Add {
+        input: PathBuf,
+        label: Option<String>,
+    },
+    Update {
+        id: String,
+        label: Option<String>,
+        comment: Option<String>,
+    },
+    Delete {
+        id: String,
+        confirm: String,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct WebhookRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
@@ -1068,6 +1112,8 @@ pub enum Request {
     Project(ProjectRequest),
     PermissionHelp,
     Permission(PermissionRequest),
+    KeyHelp,
+    Key(KeyRequest),
     WebhookHelp,
     Webhook(WebhookRequest),
     RefHelp(RefKind),

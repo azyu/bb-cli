@@ -55,6 +55,7 @@ Observed patterns to reuse:
 Core API groups for CLI MVP:
 - Workspaces: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/
 - [Workspace projects](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-projects/)
+- [User SSH keys](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-ssh/) and [repository and project deploy keys](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-deployments/)
 - [Webhook event types](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-webhooks/)
 - Repositories: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/
 - [Repository branches and tags](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/)
@@ -74,6 +75,7 @@ Recommended top-level commands:
 - `bb auth`
 - `bb repo`
 - `bb project`
+- `bb ssh-key`
 - `bb webhook`
 - `bb branch`
 - `bb tag`
@@ -143,6 +145,12 @@ Operational UX:
   - Append a group slug or user ID for a single grant. The [Bitbucket privacy guide](https://developer.atlassian.com/cloud/bitbucket/user-privacy-developer-guide/) describes Atlassian account IDs, including `:`. Both resources accept brace-wrapped Bitbucket user UUIDs. The project path parameter also lists usernames. [Bitbucket removed usernames from returned user objects](https://developer.atlassian.com/cloud/bitbucket/bitbucket-api-changes-gdpr/). The [user lookup](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-users-selected-user-get) and workspace member paths in the [Cloud OpenAPI](https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json) document only account IDs and UUIDs. The CLI uses these stable identifiers for both resources.
   - An account ID without a colon can match a legacy username on a project path. Before a project user PUT or DELETE with such an ID, GET the same grant without redirects. Require an exact `user.account_id` match even when the permission is `none`. A brace-wrapped UUID avoids this lookup.
   - GET can return `none`. PUT sends only the `permission` field, for example `{"permission":"read"}`. Both scopes accept `read`, `write` and `admin`. Projects also accept `create-repo`. The selected user must belong to the workspace and cannot own it. GET and PUT return HTTP 200. DELETE returns HTTP 204. Removing a direct grant leaves inherited access unchanged.
+- [User SSH keys](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-ssh/) use `/users/{selected_user}/ssh-keys`. Select an Atlassian account ID or a brace-wrapped account UUID. Append the SSH key UUID for one key. POST takes `key` and an optional `label` and returns HTTP 201.
+  - The [user PUT description](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-ssh/#api-users-selected-user-ssh-keys-key-id-put) contradicts itself about editing comments. The request and response examples both show a label change. The CLI sends only `label` and requires the new label in the HTTP 200 response.
+- [Deploy keys](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-deployments/) use `/repositories/{workspace}/{repo_slug}/deploy-keys` or `/workspaces/{workspace}/projects/{project_key}/deploy-keys`. The path parameter `key_id` is a string. Response examples use numeric `id` values. Both POST operations take `key` and `label` in the examples and return HTTP 200.
+  - [Repository PUT](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-deployments/#api-repositories-workspace-repo-slug-deploy-keys-key-id-put) requires the original public key. Send the comment on the key line and a separate label. A direct GET supplies the original key and omitted settings. Check for concurrent edits before retrying. Project deploy keys have no PUT.
+  - All three resources return HTTP 200 for reads and HTTP 204 for DELETE. Lists use `next`. For a project key lookup, the operation schema specifies one `project_deploy_key` object despite a paginated example. The CLI expects the single object.
+- [Bitbucket Cloud key formats](https://support.atlassian.com/bitbucket-cloud/docs/supported-ssh-key-formats/) include Ed25519 (256 bits), ECDSA (at least 256), RSA (at least 2048) and DSA (at least 1024). The CLI checks the OpenSSH wire structure and size. Bitbucket checks key validity and acceptance. See [RFC 4253 section 6.6](https://www.rfc-editor.org/rfc/rfc4253#section-6.6), [RFC 5656 section 3.1](https://www.rfc-editor.org/rfc/rfc5656#section-3.1) and [RFC 8709 section 4](https://www.rfc-editor.org/rfc/rfc8709#section-4).
 - [Repository operations](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/) use `/repositories/{workspace}/{repo_slug}`.
   - GET returns HTTP 200 with the repository. [POST](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-post) returns HTTP 200. Send `scm: "git"` and `is_private`. Set `project.key` to choose a project. Otherwise Cloud uses the oldest project in the workspace.
   - [PUT](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-put) returns HTTP 200 for an update or HTTP 201 for creation. A rename can change the [repository slug](https://support.atlassian.com/bitbucket-cloud/kb/what-is-a-repository-slug/) and return `Location`. The CLI checks the target with GET and sends [`If-Match: *`](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) on PUT. Cloud does not document enforcement of this precondition. Concurrent deletion can still race the update.
@@ -272,6 +280,8 @@ The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-gr
 Add only when needed:
 - [Commit comments](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) use `read:repository:bitbucket` for all five operations. Approval requires both `read:repository:bitbucket` and `write:repository:bitbucket`. Withdrawal requires `write:repository:bitbucket`.
 - Project lists and lookups require `read:project:bitbucket`. Project creation, updates and deletion require `admin:project:bitbucket`. The update lookup also requires `read:project:bitbucket`.
+- User SSH key reads require `read:ssh-key:bitbucket`. POST and PUT also require `write:ssh-key:bitbucket`. DELETE requires `delete:ssh-key:bitbucket` alone.
+- Deploy key operations require `admin:repository:bitbucket` or `admin:project:bitbucket` for the owner. Add `write:ssh-key:bitbucket` for POST or PUT and `delete:ssh-key:bitbucket` for DELETE.
 - Direct grant reads require `read:repository:bitbucket` or `read:project:bitbucket`. The project account ID check also requires `read:project:bitbucket`. For PUT and DELETE, use the matching `admin:repository:bitbucket` or `admin:project:bitbucket` plus `write:permission:bitbucket` for PUT or `delete:permission:bitbucket` for DELETE.
   - The repository operation descriptions still mention app passwords. The [Cloud OpenAPI](https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json) lists only `api-token` in `x-atlassian-auth-types` for all 8 writes. Follow the [API token scope guidance](https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/). Use an administrator's personal API token. [Resource access tokens](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#access-tokens) cannot query or change permissions. HTTP 403 alone does not establish token expiry.
 - Repository lookup and fork listing require `read:repository:bitbucket`. Fork creation also requires `write:repository:bitbucket`.
@@ -307,6 +317,7 @@ Rust migration decisions:
   - `bb repo list|get|create|update|delete` and `bb repo fork list|create`
   - `bb project list|get|create|update|delete`
   - `bb repo permission list|get|set|remove` and `bb project permission list|get|set|remove`
+  - `bb ssh-key list|get|add|update|delete`, `bb repo deploy-key list|get|add|update|delete` and `bb project deploy-key list|get|add|delete`
   - `bb webhook list|get|create|update|delete`
   - `bb branch list|get|create|delete` and `bb tag list|get|create|delete`
   - `bb search code`

@@ -19,7 +19,7 @@
 
 ## Supported Scope
 - Bitbucket Cloud only.
-- Supported top-level command groups are `auth`, `api`, `repo`, `project`, `webhook`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `deployment`, `commit`, `completion`, `version`, and `skill`.
+- Supported top-level command groups are `auth`, `api`, `repo`, `project`, `ssh-key`, `webhook`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `deployment`, `commit`, `completion`, `version`, and `skill`.
 - Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 - Local Git workflow helpers such as `bb pr checkout` remain out of scope.
 - Detailed subcommand contracts live only in `docs/command-contracts.md`.
@@ -140,14 +140,14 @@
 - Require a direct HTTP 200 with a saved annotation for PUT or one returned object per submitted finding for POST. Preserve response order and additional fields in JSON. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
 
 ## Repositories and Forks
-- Require a workspace ID and repository slug for a single repository. Require both values explicitly for `repo create`, `repo delete` and `repo permission`. Before deletion, require `--confirm` to match the full target exactly. Never infer either component from Git for those commands.
+- Require a workspace ID and repository slug for a single repository. Require both values explicitly for `repo create`, `repo delete`, `repo permission` and `repo deploy-key`. Before deletion, require `--confirm` to match the full target exactly. Never infer either component from Git for those commands.
 - Require HTTP 200 on repository lookup and each fork page. Follow `next` for `repo fork list --all`. Do not filter returned forks by workspace. Partial reads may omit identity fields.
 - Create a Git repository with POST and require HTTP 200. Fork with POST on the parent’s `/forks` path and require HTTP 201. Send the parent workspace in `workspace.slug` and a different `name`. Both operations default to `is_private: true`.
 - Cloud PUT can create a repository. Confirm the target with a direct GET before PUT. Send `If-Match: *` and only the requested fields. Require HTTP 200 for an update. Report HTTP 201 as unexpected creation. Never attempt rollback.
 - Verify the returned repository identity. A rename or fork can return a new `Location`. Report a safe link without fetching it. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
 
 ## Workspace Projects
-- Infer the workspace from the Bitbucket origin when `--workspace` is omitted, except for `delete` and `permission`. Reject repository selectors.
+- Infer the workspace from the Bitbucket origin when `--workspace` is omitted, except for `delete`, `permission` and `deploy-key`. Reject repository selectors.
 - Select projects by key within a workspace. Never infer the key from a repository slug. Validate each key as a single path segment without trimming or rewriting it.
 - Require HTTP 200 for each list page and lookup. Follow the supplied `next` links. Reject conflicting identities. Partial reads may omit the key.
 - Create with POST and an explicit key and name. The CLI defaults to `is_private: true`. Require a direct HTTP 201 with the selected project.
@@ -162,6 +162,13 @@
 - Before project user PUT or DELETE with an account ID without a colon, validate all input first. Send one GET to the exact grant path without following redirects. Require HTTP 200 with a valid grant and the exact `user.account_id`. Accept `none` with that identity. On failure, stop before mutation and suggest the brace-wrapped user UUID. Skip this GET for every other selector.
 - Send one PUT with just `permission`. Accept `read`, `write` and `admin` for either scope. Only projects accept `create-repo`. Require HTTP 200 with the requested permission and principal. Reject conflicting resource or principal identities. Limit output to the permission, its type and selection identifiers.
 - Require an exact confirmation of the scope, workspace, resource, principal kind and identifier before a bodyless DELETE. Only HTTP 204 confirms removal. Never follow a write redirect or retry a write.
+
+## User SSH Keys and Deploy Keys
+- Require an explicit user, repository or project. Keep the account ID or brace-wrapped account UUID separate from the SSH key UUID. Treat deploy key IDs as opaque URL segments. Never infer a key owner from Git.
+- Accept one OpenSSH public key from a file or stdin. Check the Base64 payload, embedded algorithm, field lengths and key size before HTTP. Reject private keys and additional keys. Do not invoke SSH tools or inspect local SSH configuration.
+- Require HTTP 200 on each read. Follow same-origin `next` links with `--all`. Check returned IDs, types and owner identifiers. Exclude account details and links from output. Only JSON includes public key data. Omit server messages and input contents from errors.
+- POST sends `key` and an optional `label`. Require HTTP 201 for user keys or HTTP 200 for deploy keys. User PUT sends only `label`. Repository PUT requires the same key, so read it first and preserve any omitted label and comment. Both updates require HTTP 200. Project deploy keys have no update operation.
+- Require exact confirmation of the owner scope, target and key ID before a bodyless DELETE. Only HTTP 204 confirms deletion. Never follow redirects or retry writes.
 
 ## Repository Branches and Tags
 - Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.
