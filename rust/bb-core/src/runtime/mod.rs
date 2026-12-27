@@ -85,7 +85,7 @@ fn dispatch<R: BufRead, O: Write, E: Write>(
         Request::Repo(repo) => repo::handle_repo(repo, stdout)?,
         Request::Snippet(snippet) => snippet::handle_snippet(snippet, stdout)?,
         Request::Pr(pr) => pr::handle_pr(pr, stdout, stderr, stdout_is_tty, stderr_is_tty)?,
-        Request::Pipeline(pipeline) => pipeline::handle_pipeline(pipeline, stdout)?,
+        Request::Pipeline(pipeline) => pipeline::handle_pipeline(pipeline, stdin, stdout)?,
         Request::Commit(commit) => commit::handle_commit(commit, stdin, stdout)?,
     }
 

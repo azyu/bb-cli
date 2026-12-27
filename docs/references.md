@@ -157,6 +157,8 @@ Operational UX:
 - `GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/steps/{step_uuid}/log`
   - Observed (not an officially documented contract): the `{pipeline_uuid}` path segment also accepts a build number, and the pipelines list endpoint ignores `q=build_number=<n>` (it returns the whole collection). Build selectors (`--build <n>`, numeric positional) therefore resolve through `GET .../pipelines/{build_number}`; the server's own 404 detail (`Pipeline with build number '<n>' not found in repository ...`) confirms it treats the segment as a build number.
 - `POST /repositories/{workspace}/{repo_slug}/pipelines`
+  - The [Run a pipeline examples](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/#api-repositories-workspace-repo-slug-pipelines-post) specify the JSON body. A ref or commit target uses `commit: {type: "commit", hash}` when pinned. The PR example uses hash-only `commit` and `destination_commit` objects, a string `pullrequest.id` and a `pull-requests` selector. The published schema omits that target and selector type. Follow the operation example for PRs.
+  - Custom pipelines accept a top-level `variables` array. The optional boolean `secured` defaults to false. See [variable names and value limits](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/). A successful POST returns HTTP 201 with the created pipeline.
 - `POST /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}/stopPipeline`
 - `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
 - `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`
@@ -191,7 +193,7 @@ Add only when needed:
 - To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
 - To create or update snippets, include both `read:snippet:bitbucket` and `write:snippet:bitbucket`. The [API token permissions](https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/) list these separately.
 - PR create/update: `write:pullrequest:bitbucket`
-- Pipeline run/update: `write:pipeline:bitbucket`
+- Pipeline runs require both `read:pipeline:bitbucket` and `write:pipeline:bitbucket`. Pipeline updates require `write:pipeline:bitbucket`.
 - During development, run write-scope flows against a dedicated test repository/workspace first.
 
 Avoid by default:

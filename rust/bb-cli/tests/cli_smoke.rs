@@ -5094,6 +5094,444 @@ fn pipeline_run_blank_custom_fails_before_request() {
     run.assert_hits(0);
 }
 
+const PIPELINES_PATH: &str = "/2.0/repositories/acme/widgets/pipelines";
+
+#[test]
+fn pipeline_run_sends_exact_tag_commit_and_pinned_ref_targets() {
+    for (args, target) in [
+        (
+            &["--tag", "v1.0+rc&1"][..],
+            json!({"type":"pipeline_ref_target","ref_type":"tag","ref_name":"v1.0+rc&1"}),
+        ),
+        (
+            &["--commit", "a3c4e02", "--custom", " Deploy "],
+            json!({
+                "type":"pipeline_commit_target", "commit":{"type":"commit","hash":"a3c4e02"},
+                "selector":{"type":"custom","pattern":" Deploy "}
+            }),
+        ),
+        (
+            &["--branch", "main", "--commit", "Ce5b743"],
+            json!({
+                "type":"pipeline_ref_target", "ref_type":"branch", "ref_name":"main",
+                "commit":{"type":"commit","hash":"Ce5b743"}
+            }),
+        ),
+        (
+            &["--tag", "v1", "--commit", "ce5b743", "--custom", "Test"],
+            json!({
+                "type":"pipeline_ref_target", "ref_type":"tag", "ref_name":"v1",
+                "commit":{"type":"commit","hash":"ce5b743"},
+                "selector":{"type":"custom","pattern":"Test"}
+            }),
+        ),
+    ] {
+        let server = MockServer::start();
+        let pipeline = json!({"uuid":"{pipe-1}", "build_number":11, "target":target});
+        let post = server.mock(|when, then| {
+            when.method(POST)
+                .path(PIPELINES_PATH)
+                .header("content-type", "application/json")
+                .header("authorization", "Bearer token-123")
+                .matches(|req| req.query_params.as_ref().is_none_or(Vec::is_empty))
+                .json_body(json!({"target":target}));
+            then.status(201).json_body(pipeline.clone());
+        });
+        let mut command = vec!["pipeline", "run"];
+        command.extend_from_slice(args);
+        let output = run_write(&server, &command, "json");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            pipeline
+        );
+        post.assert();
+    }
+}
+
+const PR_RUN: &[&str] = &[
+    "pipeline",
+    "run",
+    "--pr",
+    "3",
+    "--source",
+    "feature/widgets",
+    "--commit",
+    "1a372fc",
+    "--destination",
+    "main",
+    "--destination-commit",
+    "9f848b7",
+];
+
+#[test]
+fn pipeline_run_sends_pr_branches_hashes_and_selector_without_a_lookup() {
+    for pattern in [None, Some(" feature/** ")] {
+        let server = MockServer::start();
+        let post = server.mock(|when, then| {
+            when.method(POST)
+                .path(PIPELINES_PATH)
+                .matches(|req| req.query_params.as_ref().is_none_or(Vec::is_empty))
+                .json_body(json!({"target":{
+                    "type":"pipeline_pullrequest_target", "pullrequest":{"id":"3"},
+                    "source":"feature/widgets", "destination":"main",
+                    "commit":{"hash":"1a372fc"}, "destination_commit":{"hash":"9f848b7"},
+                    "selector":{"type":"pull-requests","pattern":pattern.unwrap_or("**")}
+                }}));
+            then.status(201)
+                .json_body(json!({"uuid":"{pipe-3}","state":{"name":"PENDING"}}));
+        });
+        let unexpected = server.mock(|_, then| {
+            then.status(500);
+        });
+        let mut args = PR_RUN.to_vec();
+        if let Some(pattern) = pattern {
+            args.extend(["--selector-pattern", pattern]);
+        }
+        let output = run_write(&server, &args, "text");
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("Triggered pipeline {pipe-3}"));
+        assert!(stdout.contains("State: PENDING"));
+        post.assert();
+        unexpected.assert_hits(0);
+    }
+}
+
+#[test]
+fn pipeline_run_rejects_invalid_targets_before_any_request() {
+    let server = MockServer::start();
+    let unexpected = server.mock(|_, then| {
+        then.status(500);
+    });
+    for args in [
+        &[][..],
+        &["--custom", "build"],
+        &["--branch", ""],
+        &["--tag", " "],
+        &["--branch", "main", "--tag", "v1"],
+        &["--commit", "abc1234"],
+        &["--tag", "v1", "--commit", "HEAD"],
+        &["--commit", "", "--custom", "build"],
+        &["--pr", "3"],
+        &["--branch", "main", "--source", "topic"],
+        &["--tag", "v1", "--destination", "main"],
+        &["--branch", "main", "--destination-commit", "abc1234"],
+        &["--branch", "main", "--selector-pattern", "**"],
+        &["--branch", "main", "--variables", "-"],
+    ] {
+        let mut command = vec!["pipeline", "run"];
+        command.extend_from_slice(args);
+        assert!(
+            !run_write(&server, &command, "json").status.success(),
+            "{args:?}"
+        );
+    }
+    for extra in [
+        ["--branch", "main"],
+        ["--tag", "v1"],
+        ["--custom", "build"],
+        ["--selector-pattern", " "],
+    ] {
+        let mut command = PR_RUN.to_vec();
+        command.extend(extra);
+        assert!(
+            !run_write(&server, &command, "text").status.success(),
+            "{extra:?}"
+        );
+    }
+    for flag in [
+        "--pr",
+        "--source",
+        "--commit",
+        "--destination",
+        "--destination-commit",
+    ] {
+        let mut command = PR_RUN.to_vec();
+        let index = command.iter().position(|s| *s == flag).unwrap();
+        let invalid = match flag {
+            "--pr" => "0",
+            "--commit" | "--destination-commit" => "HEAD",
+            _ => "",
+        };
+        for bad in [" ", invalid] {
+            command[index + 1] = bad;
+            assert!(
+                !run_write(&server, &command, "json").status.success(),
+                "{flag}"
+            );
+        }
+        command.drain(index..=index + 1);
+        assert!(
+            !run_write(&server, &command, "json").status.success(),
+            "{flag}"
+        );
+    }
+    unexpected.assert_hits(0);
+}
+
+#[test]
+fn pipeline_run_rejects_mixed_pr_and_custom_inputs_even_with_valid_variables() {
+    let server = MockServer::start();
+    let unexpected = server.mock(|_, then| {
+        then.status(500);
+    });
+    let (_temp, config) = report_config(&server);
+    for extra in [None, Some("--branch"), Some("--tag"), Some("--custom")] {
+        let mut args = PR_RUN.to_vec();
+        if let Some(flag) = extra {
+            args[2] = flag;
+        } else {
+            args.extend(["--variables", "-"]);
+        }
+        let output = AssertCommand::from_std(bb_command())
+            .args(args)
+            .args(["-R", "acme/widgets"])
+            .env("BB_CONFIG_PATH", &config)
+            .write_stdin(r#"[{"key":"K","value":"example","secured":true}]"#)
+            .timeout(Duration::from_secs(30))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{extra:?}");
+    }
+    unexpected.assert_hits(0);
+}
+
+fn run_with_variables(
+    server: &MockServer,
+    mode: &str,
+    input: &str,
+    stdin: bool,
+) -> std::process::Output {
+    let (temp, config) = report_config(server);
+    let mut cmd = AssertCommand::from_std(bb_command());
+    cmd.args([
+        "pipeline",
+        "run",
+        "-R",
+        "acme/widgets",
+        "--branch",
+        "main",
+        "--custom",
+        "build",
+        "--output",
+        mode,
+        "--variables",
+    ])
+    .env("BB_CONFIG_PATH", config)
+    .timeout(Duration::from_secs(30));
+    if stdin {
+        cmd.arg("-").write_stdin(input.to_owned());
+    } else {
+        let file = temp.path().join("run variables.json");
+        fs::write(&file, input).unwrap();
+        cmd.arg(file);
+    }
+    cmd.output().unwrap()
+}
+
+#[test]
+fn pipeline_run_posts_file_and_stdin_variables_once_and_hides_echoes() {
+    let uuid = "{12345678-1234-1234-1234-1234567890ab}";
+    let variables = json!([
+        {"key":"REGION","value":"west-coast"},
+        {"key":"region","value":"","secured":false},
+        {"key":"DEPLOY","value":"1","secured":true},
+        {"key":"UNIT","value":"u"},
+        {"key":"_KEY2","value":"  quiet-canary  ","secured":true}
+    ]);
+    for (mode, stdin) in [("text", false), ("json", true)] {
+        let server = MockServer::start();
+        let post = server.mock(|when, then| {
+            when.method(POST).path(PIPELINES_PATH)
+                .header("content-type", "application/json")
+                .matches(|req| req.query_params.as_ref().is_none_or(Vec::is_empty))
+                .json_body(json!({
+                    "target":{"type":"pipeline_ref_target","ref_type":"branch","ref_name":"main",
+                              "selector":{"type":"custom","pattern":"build"}},
+                    "variables":variables
+                }));
+            then.status(201).json_body(json!({
+                "uuid":uuid, "build_number":11, "state":{"name":"PENDING","detail":"quiet-canary"},
+                "variables":variables, "links":{"html":{"href":"https://example.invalid/quiet-canary"}},
+                "detail":["west-coast", {"echo":"Input was quiet-canary."}],
+                "debug":"%71uiet-canary"
+            }));
+        });
+        let output = run_with_variables(&server, mode, &variables.to_string(), stdin);
+        assert!(output.status.success());
+        assert!(output.stderr.is_empty());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(!stdout.contains("quiet-canary"));
+        assert!(!stdout.contains("west-coast"));
+        if mode == "json" {
+            let body: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+            assert_eq!(
+                body,
+                json!({"uuid":uuid, "build_number":11, "state":{"name":"PENDING"}})
+            );
+        } else {
+            assert!(stdout.contains(&format!("Triggered pipeline {uuid}")));
+            assert!(stdout.contains("Build: 11"));
+        }
+        post.assert();
+    }
+}
+
+#[test]
+fn pipeline_run_rejects_malformed_and_duplicate_variables_without_echoing_input() {
+    let server = MockServer::start();
+    let unexpected = server.mock(|_, then| {
+        then.status(500);
+    });
+    for input in [
+        "",
+        "invalid",
+        "null",
+        "{}",
+        r#"[["K","quiet-canary",true]]"#,
+        r#"[{"key":"K","value":"quiet-canary""#,
+        r#"[{"key":"K","value":"quiet-canary","secured":"true"}]"#,
+        r#"[{"key":"K","value":"quiet-canary","secured":null}]"#,
+        r#"[{"key":"K","value":"quiet-canary","secured":true,"secured":false}]"#,
+        r#"[{"key":"K","value":"quiet-canary","secure":true}]"#,
+        r#"[{"key":"K","value":"quiet-canary"},{"key":"K","value":"other"}]"#,
+        r#"[{"key":"K","value":123}]"#,
+        r#"[{"value":"quiet-canary"}]"#,
+        r#"[{"key":"K"}]"#,
+        r#"[{"key":true,"value":"quiet-canary"}]"#,
+        r#"[{"key":" ","value":"quiet-canary"}]"#,
+        r#"[{"key":"1K","value":"quiet-canary"}]"#,
+        r#"[{"key":"bad-key","value":"quiet-canary"}]"#,
+    ] {
+        let output = run_with_variables(&server, "json", input, true);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stderr.is_empty());
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+        let message = body["error"]["message"].as_str().unwrap();
+        assert!(message.contains("--variables"));
+        assert!(!message.contains("quiet-canary"));
+    }
+    let oversized = json!([{"key":"K","value":"界".repeat(120_001)}]).to_string();
+    let output = run_with_variables(&server, "text", &oversized, false);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("120000"));
+    let temp = tempdir().unwrap();
+    let missing = temp.path().join("missing.json");
+    let output = run_write(
+        &server,
+        &[
+            "pipeline",
+            "run",
+            "--tag",
+            "v1",
+            "--custom",
+            "build",
+            "--variables",
+            missing.to_str().unwrap(),
+        ],
+        "json",
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "io_error");
+    unexpected.assert_hits(0);
+}
+
+#[test]
+fn pipeline_run_rejects_echoed_or_missing_identifiers_in_created_responses() {
+    for body in [
+        r#"{"uuid":"{quiet-canary}"}"#,
+        r#"{"uuid":"{echo-quiet-canary}"}"#,
+        r#"{"uuid":" "}"#,
+        r#"{"uuid":23}"#,
+        "quiet-canary",
+    ] {
+        let server = MockServer::start();
+        let post = server.mock(|when, then| {
+            when.method(POST).path(PIPELINES_PATH);
+            then.status(201).body(body);
+        });
+        let output = run_with_variables(
+            &server,
+            "json",
+            r#"[{"key":"K","value":"quiet-canary","secured":true}]"#,
+            true,
+        );
+        assert_write_error(&output, "json", 201);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("quiet-canary"));
+        post.assert();
+    }
+}
+
+#[test]
+fn pipeline_run_rejects_unconfirmed_writes_and_never_replays_or_echoes_variables() {
+    for status in [200, 201, 307, 308, 400, 429, 503] {
+        let server = MockServer::start();
+        let post = server.mock(|when, then| {
+            when.method(POST).path(PIPELINES_PATH);
+            then.status(status)
+                .header("location", "/retry")
+                .header("retry-after", "17")
+                .json_body(json!({"error":{"message":"Invalid value quiet-canary."}}));
+        });
+        let retry = server.mock(|when, then| {
+            when.path("/retry");
+            then.status(201).json_body(json!({"uuid":"{other}"}));
+        });
+        for mode in ["text", "json"] {
+            let output = run_with_variables(
+                &server,
+                mode,
+                r#"[{"key":"TOKEN","value":"quiet-canary","secured":true}]"#,
+                true,
+            );
+            assert_write_error(&output, mode, status);
+            let message = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+            assert!(!message.contains("quiet-canary"));
+            if status == 429 {
+                assert!(message.contains("17 seconds"));
+                assert!(message.contains("Check write status"));
+            }
+        }
+        post.assert_hits(2);
+        retry.assert_hits(0);
+    }
+}
+
+#[test]
+fn pipeline_run_help_and_completions_include_targets_and_variables() {
+    for args in [
+        &["pipeline", "run", "--help"][..],
+        &["completion", "bash"],
+        &["completion", "zsh"],
+        &["completion", "fish"],
+        &["completion", "powershell"],
+    ] {
+        let output = bb_command().args(args).output().unwrap();
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("-l ", "--");
+        for flag in [
+            "--branch",
+            "--tag",
+            "--commit",
+            "--custom",
+            "--pr",
+            "--source",
+            "--destination",
+            "--destination-commit",
+            "--selector-pattern",
+            "--variables",
+        ] {
+            assert!(text.contains(flag), "{args:?} missing {flag}");
+        }
+    }
+}
+
 #[test]
 fn pipeline_stop_uuid_text_posts_stop_pipeline() {
     let server = MockServer::start();

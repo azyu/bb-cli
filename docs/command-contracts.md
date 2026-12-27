@@ -648,20 +648,21 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Unsupported output -> non-zero exit
 
 ### `bb pipeline run`
-- Purpose: Trigger a pipeline by branch reference (`POST .../pipelines` with a `pipeline_ref_target`).
-- Required flags:
-  - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
-  - `--branch`
-- Optional flags:
-  - `--custom <PATTERN>`: run the custom pipeline `PATTERN` (`pipelines: custom:` in `bitbucket-pipelines.yml`) on the branch by adding `selector: {type: "custom", pattern: PATTERN}` to the target. Without it the request has no `selector` and Bitbucket picks the pipeline for the branch.
-  - `--output` (`text` default, `json`)
-- Output:
-  - `text`: triggered pipeline summary (`UUID`, state, ref)
-  - `json`: triggered pipeline object
-- Failure behavior:
-  - Missing required flags -> non-zero exit
-  - Blank `--custom` value -> non-zero exit before any API request
-  - Unsupported output -> non-zero exit
+
+Send one JSON `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WORKSPACE/REPO`, `--workspace` and `--repo`, or a Bitbucket Git origin. Choose one target.
+
+| Target | Flags | Selector |
+|---|---|---|
+| Branch or tag | `--branch NAME` or `--tag NAME`, optionally with `--commit SHA` | Bitbucket selects the pipeline unless `--custom PATTERN` names a custom pipeline. |
+| Commit without a ref | `--commit SHA --custom PATTERN` | `custom` |
+| Pull request | `--pr ID --source BRANCH --commit SHA --destination BRANCH --destination-commit SHA` | `pull-requests` with pattern `**`. Use `--selector-pattern PATTERN` to override it. |
+
+- Use hexadecimal hashes. A PR needs a positive numeric ID. With `--pr`, `--commit` is the source hash. Supply both hashes directly. The CLI does no PR lookup.
+- `--pr` conflicts with `--branch`, `--tag` and `--custom`. The PR branch flags, `--destination-commit` and `--selector-pattern` require `--pr`. Quote patterns to preserve spaces and wildcards. Blank names and patterns are invalid.
+- `--variables FILE` requires `--custom`. Use `--variables -` for stdin. Supply a JSON array such as `[{"key":"REGION","value":"west"},{"key":"PIN","value":"example","secured":true}]`. Each entry needs string `key` and `value` fields. Optional `secured` must be a boolean and defaults to false. Values retain whitespace and may be empty.
+- Keys are case-sensitive and unique. Use ASCII letters, digits and underscores. The first character cannot be a digit. The value limit is 120,000 characters. Reject unknown or duplicate fields, invalid types, unreadable input and incompatible flags before any request.
+- HTTP 201 with a pipeline UUID confirms creation. `--output text` (default) prints the UUID and state plus ref, build number and URL when available. `--output json` returns the pipeline object without `variables`.
+- With `--variables`, both output modes expose only `uuid`, `build_number` and `state.name` when available. HTTP failures omit server message text. Check the run status before retrying an unconfirmed submission.
 
 ### `bb pipeline stop`
 - Alias: `bb pipeline cancel`

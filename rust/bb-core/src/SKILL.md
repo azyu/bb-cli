@@ -42,7 +42,9 @@ bb version
 - `bb pipeline list` returns the first API page (typically 10 pipelines), newest first (`sort=-created_on`). Override the order with `--sort`. Use `--limit N` for up to N matches or `--all` for every page.
 - Combine `--status`, `--trigger-type`, `--commit <hex>` and `--selector-pattern` with either `--branch` or `--ref-name`. Quote selector patterns to preserve spaces and wildcards. The pipelines endpoint ignores `q`.
 - Raw `bb api repositories/<workspace>/<repo>/pipelines` calls do not inherit that default. Pass `--sort=-created_on` there when inspecting recent pipelines, and `--paginate` when the full history is required.
-- `bb pipeline run --branch <name>` sends no selector, so Bitbucket picks the pipeline for that branch. Add `--custom <name>` to run a `pipelines: custom:` entry instead (`bb pipeline run --branch main --custom renovate`); do not hand-build a `bb api` POST for it. Pipeline variables are not supported by the wrapped command.
+- `bb pipeline run` takes `--branch` or `--tag` with an optional `--commit <hex>`. Bitbucket picks the pipeline unless you add `--custom <name>`. Without a ref, use `--commit <hex> --custom <name>`. Quote selector patterns to preserve spaces and wildcards.
+- For PR runs use `--pr <id>` with `--source`, `--commit` (source hash), `--destination` and `--destination-commit`. The PR pattern defaults to `**`. Override it with `--selector-pattern`. Omit `--branch`, `--tag` and `--custom`.
+- Only `--custom` accepts `--variables <file>` or `--variables -` (stdin). Supply a JSON array with unique string keys, string values and an optional boolean `secured`. Set `secured` to `true` for secrets. Keep values out of command arguments. With variables, output includes only the pipeline UUID, build number and state name when available. Check pipeline status before retrying an unconfirmed run.
 - Use `bb pr comment --parent <comment-id>` for PR comment replies.
 - `bb pr comments <PR_ID>` without `--all` returns only the first API page (typically 10 comments), which on a long PR silently drops the newest review round. A full first page is the tell: pass `--all`, or use `bb pr activity <PR_ID>`, which lists the newest events first.
 - `bb pr statuses <PR_ID>` returning no rows means no pipeline or build has registered a status yet, not that checks passed. States are `INPROGRESS`, `SUCCESSFUL`, `FAILED`, `STOPPED`.
@@ -139,6 +141,7 @@ bb pr comment --help
 bb pr get --help
 bb pr comments --help
 bb pipeline log --help
+bb pipeline run --help
 bb pipeline stop --help
 bb commit report put --help
 bb commit status create --help
@@ -176,6 +179,9 @@ bb pr create --workspace acme --repo widgets --title "Add widget support" --sour
 bb pr comment 123 --workspace acme --repo widgets --content "Reply text" --parent 456
 bb pr comment-resolve 123 --comment-id 456 --workspace acme --repo widgets --output json
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main --description "$(cat ./pr-body.md)"
+bb pipeline run -R acme/widgets --tag v1.0 --commit ce5b743 --output json
+bb pipeline run -R acme/widgets --branch main --custom build --variables ./variables.json --output json
+bb pipeline run -R acme/widgets --pr 3 --source topic --commit 1a372fc --destination main --destination-commit 9f848b7
 bb pipeline stop 14588 --workspace acme --repo widgets --output json
 bb commit report put --workspace acme --repo widgets --commit 110daa97 --id mysystem-001 --input ./report.json
 bb commit status create --workspace acme --repo widgets --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123

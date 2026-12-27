@@ -87,7 +87,7 @@ pub fn pr_usage() -> &'static str {
 }
 
 pub fn pipeline_usage() -> &'static str {
-    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  log    Get a pipeline step log\n  run    Trigger a pipeline\n  stop   Stop a pipeline (alias: cancel)\n"
+    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  log    Get a pipeline step log\n  run    Run a pipeline for a branch, tag, commit or pull request\n  stop   Stop a pipeline (alias: cancel)\n"
 }
 
 pub fn commit_usage() -> &'static str {
@@ -121,6 +121,18 @@ pub fn bash_completion_script() -> &'static str {
       --status)       COMPREPLY=($(compgen -W "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN" -- "${cur}"));;
       --trigger-type) COMPREPLY=($(compgen -W "PUSH MANUAL SCHEDULED PARENT_STEP" -- "${cur}"));;
       *)              COMPREPLY=($(compgen -W "--status --commit --ref-name --selector-pattern --trigger-type --branch --all --limit --sort --fields --output --json-fields --workspace --repo --repository --profile --help" -- "${cur}"));;
+    esac
+    return
+  fi
+  if [[ "${cmd}" == pipeline && "${COMP_WORDS[2]}" == run && COMP_CWORD -ge 3 ]]; then
+    case "${prev}" in
+      --variables)
+        local file
+        COMPREPLY=()
+        while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "${cur}")
+        ;;
+      --output) COMPREPLY=($(compgen -W "text json" -- "${cur}"));;
+      *) COMPREPLY=($(compgen -W "--branch --tag --commit --custom --pr --source --destination --destination-commit --selector-pattern --variables --output --workspace --repo --repository --profile --help" -- "${cur}"));;
     esac
     return
   fi
@@ -183,6 +195,18 @@ _bb() {
       '--workspace:workspace:' '--repo:repo:' '--repository:workspace/repo:' '--profile:profile:' '--help'
     return
   fi
+  if [[ $words[2] == pipeline && $words[3] == run && CURRENT -gt 3 ]]; then
+    shift 2 words
+    (( CURRENT -= 2 ))
+    _arguments \
+      '(--pr --tag)--branch:branch:' '(--pr --branch)--tag:tag:' '--commit:commit hash:' \
+      '(--pr)--custom:custom pipeline:' '(--branch --tag --custom --variables)--pr:pull request ID:' \
+      '--source:source branch:' '--destination:destination branch:' \
+      '--destination-commit:destination commit hash:' '--selector-pattern:pull request pattern:' \
+      '(--pr)--variables:JSON file:_files' '--output:output:(text json)' \
+      '--workspace:workspace:' '--repo:repo:' '--repository:workspace/repo:' '--profile:profile:' '--help'
+    return
+  fi
   _arguments "1:command:($commands)" "*::arg:->args"
   case $words[1] in
     auth)       subcmds=(login status list switch logout);;
@@ -212,11 +236,15 @@ complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view fil
 complete -c bb -f -n '__fish_seen_subcommand_from pr' -a "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks mergeability activity"
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from list' -l state -x -a "OPEN MERGED DECLINED SUPERSEDED"
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from merge' -l strategy -x -a "merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge"
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list' -a "list get steps log run stop cancel"
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list run' -a "list get steps log run stop cancel"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l status -a "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l trigger-type -a "PUSH MANUAL SCHEDULED PARENT_STEP"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l commit -l ref-name -l selector-pattern -l branch -s L -l limit -l sort -l fields -l output -l json-fields -l workspace -l repo -l repository -l profile
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -l all -l help
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -x -l branch -l tag -l commit -l custom -l pr -l source -l destination -l destination-commit -l selector-pattern -l workspace -l repo -l repository -l profile
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -r -F -l variables
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -x -l output -a "text json"
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -l help
 complete -c bb -f -n '__fish_seen_subcommand_from commit; and not __fish_seen_subcommand_from report status' -a "report status"
 complete -c bb -f -n '__fish_seen_subcommand_from commit; and __fish_seen_subcommand_from report' -a "list get put delete"
 complete -c bb -f -n '__fish_seen_subcommand_from commit; and __fish_seen_subcommand_from status' -a "list get view create update edit"
@@ -248,6 +276,12 @@ pub fn powershell_completion_script() -> &'static str {
       '--status'       { 'PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN' -split ' ' }
       '--trigger-type' { 'PUSH MANUAL SCHEDULED PARENT_STEP' -split ' ' }
       default          { '--status --commit --ref-name --selector-pattern --trigger-type --branch --all --limit --sort --fields --output --json-fields --workspace --repo --repository --profile --help' -split ' ' }
+    }
+  } elseif ($tokens.Count -ge 3 -and $tokens[1] -eq 'pipeline' -and $tokens[2] -eq 'run') {
+    $choices = switch ($previous.Extent.Text) {
+      '--output'    { 'text','json' }
+      '--variables' { return }
+      default       { '--branch --tag --commit --custom --pr --source --destination --destination-commit --selector-pattern --variables --output --workspace --repo --repository --profile --help' -split ' ' }
     }
   } elseif ($prCommand -eq 'list' -and $previous.Extent.Text -eq '--state') {
     $choices = @('OPEN','MERGED','DECLINED','SUPERSEDED')

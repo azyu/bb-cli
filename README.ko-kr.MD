@@ -99,6 +99,20 @@ bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
 
+#### 파이프라인 실행
+
+브랜치나 태그를 지정하세요. 특정 커밋에서 실행하려면 `--commit`을 추가하세요. 브랜치나 태그 없이 커밋만 지정할 때는 사용자 지정 파이프라인 이름이 필요합니다. PR에서는 소스 브랜치와 대상 브랜치의 이름과 커밋 해시를 각각 지정하세요.
+
+```bash
+bb pipeline run --tag v1.0
+bb pipeline run --branch main --commit ce5b743
+bb pipeline run --commit a3c4e02 --custom build
+bb pipeline run --pr 3 --source topic --commit 1a372fc --destination main --destination-commit 9f848b7
+bb pipeline run --branch main --custom build --variables variables.json
+```
+
+사용자 지정 파이프라인의 변수는 `[{"key":"REGION","value":"west"}]` 같은 JSON 배열로 넘기세요. stdin에서 읽으려면 `--variables -`를 쓰세요. 비밀 값에는 `"secured":true`를 지정하세요. 변수를 넘기면 CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다.
+
 #### 워크스페이스 스니펫
 
 `list`는 기본으로 첫 페이지만 보여 줍니다. 모든 페이지를 가져오려면 `--all`을 추가하세요. `get`(별칭 `view`)으로 파일 이름을 확인한 뒤 `file`로 저장하세요. JSON과 바이너리 파일도 원본 바이트 그대로 저장됩니다.
@@ -146,7 +160,7 @@ bb completion zsh
 > [!NOTE]
 > - `bb pr list`는 기본적으로 열린 PR만 표시합니다. 여러 상태를 함께 조회하려면 `bb pr list --state MERGED --state SUPERSEDED`처럼 `--state`를 반복하세요. 모든 페이지를 조회하려면 `--all`을 추가하세요.
 > - `bb pr merge --help`에서 `--strategy`에 쓸 수 있는 값을 확인하세요. 이 옵션을 생략하면 Bitbucket의 기본 병합 전략을 사용합니다.
-> - 기존 PR을 대상으로 하는 명령은 PR ID를 위치 인자(`<id>`)나 `--id`로 넘길 수 있습니다. `bb pr comments 123`과 `bb pr comments --id 123`은 같게 동작합니다.
+> - `bb pr`에서 기존 PR ID는 위치 인자(`<id>`)나 `--id`로 넘길 수 있습니다. `bb pr comments 123`과 `bb pr comments --id 123`은 같게 동작합니다. `bb pipeline run`에서는 `--pr`을 쓰세요.
 > - `bb pr comments`, `comment-update`, `comment-resolve`, `comment-reopen`에서 특정 댓글을 고를 때는 `--comment-id`를 쓰세요. `--id`는 항상 PR ID입니다.
 > - 특정 파이프라인을 대상으로 하는 명령(`get`, `steps`, `log`, `stop`)은 위치 인자(빌드 번호 또는 `{uuid}`)나 `--build`/`--uuid`로 대상을 지정합니다.
 > - 스크립트나 에이전트가 응답의 일부 필드만 필요하다면 `--output json`과 `--json-fields`를 함께 쓰세요.

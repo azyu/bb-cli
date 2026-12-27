@@ -31,6 +31,7 @@ pub(crate) enum MergeResponse {
 
 enum RequestBody {
     Json(Value),
+    SensitiveJson(Value),
     Multipart(Form),
 }
 
@@ -262,6 +263,31 @@ impl Client {
         Ok(())
     }
 
+    pub(crate) fn run_pipeline(&self, path: &str, body: Value) -> Result<Value, CliError> {
+        let payload = if body.get("variables").is_some() {
+            RequestBody::SensitiveJson(body)
+        } else {
+            RequestBody::Json(body)
+        };
+        let response = self.send_request(Method::POST, path, &[], Some(payload))?;
+        let status = response.status();
+        let unconfirmed = || CliError::Api {
+            status: status.as_u16(),
+            body: "expected 201 Created with a pipeline UUID. Check the run before retrying".into(),
+        };
+        if status != StatusCode::CREATED {
+            return Err(unconfirmed());
+        }
+        let pipeline: Value = response.json().map_err(|_| unconfirmed())?;
+        if pipeline["uuid"]
+            .as_str()
+            .is_none_or(|uuid| uuid.trim().is_empty())
+        {
+            return Err(unconfirmed());
+        }
+        Ok(pipeline)
+    }
+
     pub(crate) fn merge_pull_request(
         &self,
         path: &str,
@@ -347,6 +373,8 @@ impl Client {
         mut url: Url,
         mut body: Option<RequestBody>,
     ) -> Result<Response, CliError> {
+        // Even a short error message can echo values from a sensitive request.
+        let allow_summary = !matches!(body, Some(RequestBody::SensitiveJson(_)));
         for _ in 0..=10 {
             if url.origin() != self.base_url.origin()
                 || !url.username().is_empty()
@@ -364,7 +392,9 @@ impl Client {
                 request = request.basic_auth(&self.username, Some(&self.token));
             }
             request = match body.take() {
-                Some(RequestBody::Json(payload)) => request.json(&payload),
+                Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
+                    request.json(&payload)
+                }
                 Some(RequestBody::Multipart(form)) => request.multipart(form),
                 None => request,
             };
@@ -395,7 +425,7 @@ impl Client {
                 url = next;
                 continue;
             }
-            return Err(response_error(response, &self.token));
+            return Err(response_error(response, &self.token, allow_summary));
         }
         Err(CliError::Api {
             status: 0,
@@ -419,7 +449,7 @@ fn copy_raw(mut source: impl Read, out: &mut impl Write) -> Result<(), CliError>
     Ok(())
 }
 
-fn response_error(response: Response, token: &str) -> CliError {
+fn response_error(response: Response, token: &str, allow_summary: bool) -> CliError {
     let status = response.status();
     let mut body = status
         .canonical_reason()
@@ -437,7 +467,7 @@ fn response_error(response: Response, token: &str) -> CliError {
             body.push_str(". Try again later");
         }
         body.push_str(". Check write status before retrying");
-    } else {
+    } else if allow_summary {
         let mime = response
             .headers()
             .get(header::CONTENT_TYPE)
