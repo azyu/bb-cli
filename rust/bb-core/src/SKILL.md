@@ -149,8 +149,8 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 - `approve` and `unapprove` affect only your approval of `--commit <hex>`. PR approvals are separate. Commit review writes reject redirects. Check the commit before retrying an unconfirmed write.
 - API tokens need `read:repository:bitbucket` for commit comments, `read:repository:bitbucket` and `write:repository:bitbucket` for approval, and `write:repository:bitbucket` to withdraw approval.
 - `report list`, `report get`, `report put`, `report delete` - Code Insights reports on a commit.
-- `report annotation list|get|put|bulk|delete` requires `--commit <hex>` and `--id <REPORT_ID>` for the existing report. Use `list --all` to find annotation IDs across pages. Pass `--annotation-id` for `get`, `put` and `delete`. Deletion needs no confirmation.
-- `put` reads one JSON object with `--input <file|->`. `bulk` reads a bare array of 1–100 objects with distinct `external_id` values. Each finding needs `annotation_type` and `summary`. Add a repository-relative `path` for a file and a positive `line` for a specific line. Check the report before retrying a failed write.
+- `report annotation list|get|put|bulk|delete` requires `--commit <hex>` and `--id <REPORT_ID>` for the existing report. Use `list --all` to find annotation IDs across pages. Pass `--annotation-id` for `get`, `put` and `delete`. Use the external ID, or a UUID in braces. Deletion needs no confirmation and also succeeds for an unknown ID.
+- `put` reads one JSON object with `--input <file|->`. `bulk` reads a bare array of 1–100 objects with distinct `external_id` values. Each finding needs `annotation_type` and `summary`. Add a repository-relative `path` for a file and a positive `line` for a specific line. Check the report before retrying a failed write. New annotations can take a few seconds to appear in `list`.
 - `status list`, `status get` (alias: `view`), `status create`, `status update` (alias: `edit`) - Build statuses on a commit.
 
 ### api

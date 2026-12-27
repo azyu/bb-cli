@@ -119,7 +119,7 @@
 - Send no body for approval, approval removal or comment deletion. Require HTTP 200 with `approved: true` for approval and HTTP 204 for both deletes. Never follow a redirect or retry a commit review write.
 
 ## Code Insights Annotations
-- Scope annotations to an existing report on an explicit commit SHA-1 or prefix. Validate the report and annotation IDs as separate URL segments. Follow `next` for `list --all`. Require HTTP 200 for each page or detail. Allow identity fields to be omitted in partial responses.
+- Scope annotations to an existing report on an explicit commit SHA-1 or prefix. Validate the report and annotation IDs as separate URL segments. Follow `next` for `list --all`. Correct the `/commits/{sha}/reports` path in `next` links for reports and annotations to `/commit/{sha}/reports` and restore `fields`. Require HTTP 200 for each page or detail. Allow identity fields to be omitted in partial responses.
 - Read one JSON object for PUT or an array of 1–100 objects for POST. Validate every finding before sending a request. Require unique `external_id` values within a batch. Leave the report-wide limit to Bitbucket.
 - Require a direct HTTP 200 with a saved annotation for PUT or one returned object per submitted finding for POST. Preserve response order and additional fields in JSON. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
 

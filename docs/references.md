@@ -205,6 +205,9 @@ Operational UX:
   - The published OpenAPI lists only `read:repository:bitbucket` for all four operations, including `PUT` and `DELETE`.
 - [Report annotations](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/) use `/repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}/annotations`. All five endpoints list `read:repository:bitbucket` for API tokens.
   - GET returns HTTP 200 with a page of findings. POST accepts an array of 1–100 objects with distinct `external_id` values and returns an array with HTTP 200. Bitbucket allows up to 1,000 annotations per report.
+  - The live `next` links for reports and annotations use `/commits/{sha}/reports`, which returns HTTP 404. These links also drop `fields`. The CLI requests the same page under `/commit/{sha}/reports` and restores `fields` (checked 2026-12-27).
+  - New annotations can take a few seconds to appear in the list. DELETE returns HTTP 204 for an unknown annotation ID (checked 2026-12-27).
+  - A UUID selector needs braces. PUT with a UUID also needs `external_id` in the body. PUT treats a UUID without braces as a new external ID (checked 2026-12-27).
   - Append `/{annotationId}` for one finding. GET and PUT return an object with HTTP 200. DELETE returns HTTP 204. Both the report and annotation accept external IDs or generated UUIDs.
   - The [Code Insights guide](https://support.atlassian.com/bitbucket-cloud/docs/code-insights/) requires `annotation_type` and `summary`. The schema allows an optional repository-relative `path` and sets a minimum of 1 for an explicit `line`. The operation examples include `title`. Pass additional fields through to Cloud.
 - `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/statuses`

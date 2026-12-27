@@ -863,20 +863,20 @@ Shared flags for every `bb commit report` subcommand:
 
 ### `bb commit report annotation`
 
-Every command requires `--commit <SHA>` (1–40 hexadecimal characters) and `--id <REPORT_ID>` for the existing report. Use `--annotation-id <ANNOTATION_ID>` for one finding. Each ID can be an external ID or a UUID. The report ID character rules also apply to annotation IDs and input `external_id` values.
+Every command requires `--commit <SHA>` (1–40 hexadecimal characters) and `--id <REPORT_ID>` for the existing report. Use `--annotation-id <ANNOTATION_ID>` for one finding. Each ID can be an external ID or a UUID in braces. Bitbucket treats a UUID without braces as an external ID. The report ID character rules also apply to annotation IDs and input `external_id` values.
 
 | Command | Request and output |
 |---|---|
 | `list` | Fetch the first page or use `--all` to follow `next`. The default table shows `ID`, `TYPE`, `SEVERITY`, `RESULT`, `LOCATION` and `SUMMARY`. JSON returns an array. |
 | `get --annotation-id <ID>` | Show the finding and its location, when present. JSON returns the annotation object. |
-| `put --annotation-id <ID> --input <FILE>` | Create or update one annotation from a JSON object. A supplied external ID must agree with an external ID selector. JSON returns the saved object. |
+| `put --annotation-id <ID> --input <FILE>` | Create or update one annotation from a JSON object. A supplied external ID must agree with an external ID selector. A UUID selector requires `external_id` in the JSON. JSON returns the saved object. |
 | `bulk --input <FILE>` | Send one POST with a bare JSON array of 1–100 annotations. Each needs a distinct `external_id`. Text reports the count. JSON returns the saved array in server order. |
-| `delete --annotation-id <ID>` | Delete one annotation without prompting. Only HTTP 204 confirms deletion. JSON returns `{"commit":"110daa97","id":"lint","annotation_id":"lint-42","action":"deleted","ok":true}` for those IDs. |
+| `delete --annotation-id <ID>` | Delete one annotation without prompting. Only HTTP 204 confirms deletion. Bitbucket also returns HTTP 204 for an unknown annotation ID. JSON returns `{"commit":"110daa97","id":"lint","annotation_id":"lint-42","action":"deleted","ok":true}` for those IDs. |
 
 - `list` accepts `--output table|json`. The other commands accept `--output text|json`. The first format is the default. Use `--fields` on `list` or `get` for a partial API response. Include `next` with `--all`.
 - `--input -` reads JSON from stdin. Require a nonblank `summary` and an `annotation_type` of `VULNERABILITY`, `CODE_SMELL` or `BUG`. Optional `severity` accepts `CRITICAL`, `HIGH`, `MEDIUM` or `LOW`. Optional `result` accepts `PASSED`, `FAILED`, `IGNORED` or `SKIPPED`.
 - Omit `path` for a report-wide finding. Supply a repository-relative `path` for a file. An explicit `line` must be a positive integer. The table shows `path:line` for a line finding and `path` for a file finding. The ID column prefers `external_id` over `uuid`.
-- Missing required flags or an option on the wrong command exit 2. Invalid values and malformed input exit 1 before any request. Failed reads emit no partial results. Writes reject redirects. Check the report before retrying an unconfirmed write.
+- Missing required flags or an option on the wrong command exit 2. Invalid values and malformed input exit 1 before any request. Failed reads emit no partial results. Writes reject redirects. Check the report before retrying an unconfirmed write. New annotations can take a few seconds to appear in `list`.
 
 ### `bb commit status`
 
