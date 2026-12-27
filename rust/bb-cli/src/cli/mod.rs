@@ -82,7 +82,7 @@ enum Commands {
     Project(project::ProjectArgs),
     /// Manage repository or workspace webhooks on Bitbucket Cloud
     #[command(
-        after_help = "Select a repository with -R WORKSPACE/REPO or both --workspace and --repo.\nUse --workspace alone for the entire workspace. Git inference is disabled.\nThe CLI never displays or visits the callback URL.\n\nExamples:\n  bb webhook list -R acme/widgets --all\n  bb webhook list --workspace acme --output json\n  bb webhook create -R acme/widgets --url https://example.org/events --description Builds --active false --event repo:push"
+        after_help = "Select a repository with -R WORKSPACE/REPO or both --workspace and --repo.\nUse --workspace alone for the entire workspace. Git inference is disabled.\nCommand output never includes the callback URL. The CLI never visits it.\n\nExamples:\n  bb webhook list -R acme/widgets --all\n  bb webhook list --workspace acme --output json\n  bb webhook create -R acme/widgets --url https://example.org/events --description Builds --active false --event repo:push"
     )]
     Webhook(webhook::WebhookArgs),
     /// Manage repository branches on Bitbucket Cloud

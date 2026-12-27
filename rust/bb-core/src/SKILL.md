@@ -116,7 +116,7 @@ bb version
 - `list` returns the first page unless you pass `--all`. For `get UUID` (alias `view`), use a hyphenated webhook UUID with or without braces. Both output modes omit callback URLs, signing keys and links.
 - The CLI displays `[redacted]` for descriptions that expose callback details or credentials, including percent-encoded values. Omit `--description` to keep the original description on update.
 - `create` requires `--url`, `--description`, `--active true|false` and at least one `--event`. Use a public HTTP(S) URL without credentials or a fragment. The CLI creates a hook without a signing key. Keep secrets out of command arguments.
-- `update UUID` (alias `edit`) takes one or more of the same settings. Repeat `--event` for every event you want to keep. Omit `--event` to preserve the whole list. A partial update reads current settings first. The signing key stays unchanged.
+- `update UUID` (alias `edit`) takes one or more of the same settings. Repeat `--event` for every event you want to keep. Omit `--event` to preserve the whole list, including event keys that the CLI does not accept as input. A partial update reads current settings first. The signing key stays unchanged.
 - `delete UUID` requires `--confirm WORKSPACE/UUID` or `--confirm WORKSPACE/REPO/UUID`, including any braces in your arguments. Verify the exact target first. No prompt follows.
 
 ### search

@@ -53,6 +53,15 @@ fn valid_events(events: &[String]) -> bool {
             .all(|(i, event)| EVENTS.contains(&event.as_str()) && !events[..i].contains(event))
 }
 
+/// Bitbucket can add event keys, so a response is not limited to `EVENTS`.
+fn is_event_key(event: &str) -> bool {
+    event.split_once(':').is_some_and(|(subject, action)| {
+        [subject, action].iter().all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        })
+    })
+}
+
 fn callback_url(raw: &str, existing: bool) -> Option<Url> {
     let (scheme, authority) = raw.split_once("://")?;
     let url = Url::parse(raw).ok()?;
@@ -105,7 +114,7 @@ fn echoes_callback(label: &str, raw: &str) -> bool {
 struct Hook {
     uuid: String,
     active: bool,
-    description: String,
+    description: Option<String>,
     events: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     subject_type: Option<String>,
@@ -131,7 +140,8 @@ impl Hook {
                 .subject_type
                 .as_deref()
                 .is_some_and(|kind| kind != subject)
-            || !valid_events(&hook.events)
+            || hook.events.is_empty()
+            || !hook.events.iter().all(|event| is_event_key(event))
         {
             return Err(invalid());
         }
@@ -154,11 +164,12 @@ impl Hook {
                 || exposes(self)
                 || previous.is_some_and(exposes)
         };
-        let label = &self.description;
-        if sensitive(label)
-            || (label.contains('%') && sensitive(&percent_decode_str(label).decode_utf8_lossy()))
-        {
-            self.description = "[redacted]".into();
+        if self.description.as_deref().is_some_and(|label| {
+            sensitive(label)
+                || (label.contains('%')
+                    && sensitive(&percent_decode_str(label).decode_utf8_lossy()))
+        }) {
+            self.description = Some("[redacted]".into());
         }
     }
 }
@@ -218,7 +229,10 @@ pub(super) fn handle_webhook(
                             hook.uuid.clone(),
                             hook.active.to_string(),
                             hook.events.join(", "),
-                            render::compact_text(&hook.description, 80),
+                            render::compact_text(
+                                hook.description.as_deref().unwrap_or_default(),
+                                80,
+                            ),
                         ]
                     })
                     .collect::<Vec<_>>();
@@ -266,13 +280,23 @@ pub(super) fn handle_webhook(
             } else {
                 (Method::POST, StatusCode::CREATED, "Created webhook")
             };
-            let value = client.request_object(method, &path, &[], Some(body.clone()), status)?;
             let unconfirmed = || CliError::Api {
                 status: status.as_u16(),
                 body: "unexpected webhook response. Check the webhook before retrying".into(),
             };
+            let value = client
+                .request_object(method, &path, &[], Some(body.clone()), status)
+                .map_err(|error| match error {
+                    // Bitbucket has already accepted the write when only its body is unusable.
+                    CliError::Internal(_) => unconfirmed(),
+                    other => other,
+                })?;
             let mut hook = Hook::parse(value, subject, selected).map_err(|_| unconfirmed())?;
-            if body["description"] != hook.description
+            // Bitbucket can trim the description or return null for an empty one.
+            let trimmed = |text: Option<&str>| text.unwrap_or_default().trim().to_owned();
+            if body
+                .get("description")
+                .is_some_and(|sent| trimmed(sent.as_str()) != trimmed(hook.description.as_deref()))
                 || body["active"] != hook.active
                 || previous
                     .as_ref()
@@ -299,7 +323,11 @@ pub(super) fn handle_webhook(
         WriteOutput::Json => render::print_json(stdout, &hook),
         WriteOutput::Text => {
             writeln!(stdout, "{title} {target}/{}", hook.uuid)?;
-            writeln!(stdout, "Description: {}", hook.description)?;
+            writeln!(
+                stdout,
+                "Description: {}",
+                hook.description.as_deref().unwrap_or_default()
+            )?;
             writeln!(stdout, "Active: {}", hook.active)?;
             writeln!(stdout, "Events: {}", hook.events.join(", "))?;
             Ok(())
@@ -341,7 +369,8 @@ fn settings(
         && !valid_events(events)
     {
         return Err(CliError::InvalidInput(
-            "use one --event per distinct Bitbucket Cloud event, such as repo:push".into(),
+            "pass each --event once, with an event key that this CLI version supports, such as repo:push"
+                .into(),
         ));
     }
     if url.is_none() && description.is_none() && active.is_none() && events.is_empty() {
@@ -363,11 +392,13 @@ fn settings(
         .or(current.url.as_ref())
         .filter(|s| callback_url(s, true).is_some())
         .ok_or_else(|| CliError::Internal("could not preserve the webhook callback URL".into()))?;
-    let body = json!({
+    let mut body = json!({
         "url": url,
-        "description": description.unwrap_or(&current.description),
         "active": active.unwrap_or(current.active),
         "events": if events.is_empty() { &current.events } else { events },
     });
+    if let Some(description) = description.or(current.description.as_ref()) {
+        body["description"] = json!(description);
+    }
     Ok((body, Some(current)))
 }

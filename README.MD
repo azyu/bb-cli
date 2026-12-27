@@ -470,7 +470,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
 | `bb webhook list/get` | `read:webhook:bitbucket` |
-| `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket` |
+| `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket`, plus the read scopes of the subscribed events |
 | `bb webhook delete` | `delete:webhook:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |

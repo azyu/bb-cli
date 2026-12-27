@@ -470,7 +470,7 @@ bb auth status --profile work
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:project:bitbucket` 추가 |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:project:bitbucket` 추가 |
 | `bb webhook list/get` | `read:webhook:bitbucket` |
-| `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket` |
+| `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket`, 구독할 이벤트의 읽기 범위 |
 | `bb webhook delete` | `delete:webhook:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |

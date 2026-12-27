@@ -167,10 +167,11 @@
 ## Repository and Workspace Webhooks
 - Require an explicit target on every command. Use `-R WORKSPACE/REPO` or both `--workspace` and `--repo` for a repository. A lone `--workspace` selects the workspace. Never infer either component from Git.
 - Address one hook by a hyphenated UUID. Accept optional braces and send the brace-wrapped UUID in one path segment. Reject a mismatched UUID or subject type.
+- Accept a missing or null description in responses. Accept event keys outside the documented list if they have the form `subject:action` with lowercase letters and underscores. Such a hook must not hide the other hooks in a list. Limit only `--event` input to the documented keys.
 - Require HTTP 200 on every GET. Follow the supplied `next` links only with `--all`. Do not follow redirects, replay writes, visit callbacks or send test notifications.
 - Create with an explicit URL, nonblank description, boolean active state and one or more distinct Cloud event keys. Require HTTP 201. An update replaces the selected events as a set and requires HTTP 200. Preserve the request order when sending events.
-- For a partial update, GET the selected hook first. Keep omitted values verbatim, including `active: false`. Send only `url`, `description`, `active` and `events` on POST or PUT. Omit `secret` even if a read returns it. Cloud leaves a signing key unchanged when PUT omits the field.
-- Reject conflicting returned settings, including a change to `secret_set` when both the lookup and update return it. Event order alone does not indicate a change.
+- For a partial update, GET the selected hook first. Keep omitted values verbatim, including `active: false`. Leave out `description` if the lookup has none. Send only `url`, `description`, `active` and `events` on POST or PUT. Omit `secret` even if a read returns it. Cloud leaves a signing key unchanged when PUT omits the field.
+- Ignore surrounding whitespace when comparing the returned description. Reject conflicting returned settings, including a change to `secret_set` when both the lookup and update return it. Event order alone does not indicate a change.
 - Restrict output to webhook metadata. Exclude URLs, links, secrets and server error details. Require exact target and UUID confirmation plus a direct HTTP 204 for deletion.
 - Redact descriptions in both output modes when the original or once-decoded text exposes a token, signing key or callback component. Check the submitted and returned settings and any existing partial-update lookup. Never change the request body or fetch a hook solely for redaction.
 
