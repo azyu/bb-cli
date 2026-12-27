@@ -126,11 +126,13 @@ Operational UX:
 - `POST /snippets/{workspace}`
 - `PUT /snippets/{workspace}/{encoded_id}`
 - `DELETE /snippets/{workspace}/{encoded_id}`
-- `GET /repositories/{workspace}/{repo_slug}/pullrequests`
+- [`GET /repositories/{workspace}/{repo_slug}/pullrequests`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-get)
+  - Bitbucket returns open PRs by default. Repeat `state` to match any of `OPEN`, `MERGED`, `DECLINED` and `SUPERSEDED`, for example `?state=MERGED&state=SUPERSEDED`.
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
 - `PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
-- `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/merge`
+- [`POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/merge`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-merge-post)
+  - The OpenAPI schema for `merge_strategy` lists `merge_commit`, `squash`, `fast_forward`, `squash_fast_forward`, `rebase_fast_forward` and `rebase_merge`. An active merge queue accepts only `merge_commit`, `squash` and `rebase_merge`. The queue uses its own default when the request omits the field.
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/approve`
 - `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/approve`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/request-changes`

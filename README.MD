@@ -146,6 +146,8 @@ bb completion zsh
 | `bb skill` | Agent skill (Markdown) for coding agents, matching this `bb` version |
 
 > [!NOTE]
+> - `bb pr list` shows open PRs by default. Repeat `--state` to include multiple states, as in `bb pr list --state MERGED --state SUPERSEDED`. Add `--all` for every page.
+> - Run `bb pr merge --help` for the available `--strategy` values. Omit the flag to use Bitbucket's default.
 > - Commands targeting an existing PR accept the ID positionally or with `--id` (`bb pr comments 123` and `bb pr comments --id 123` are equivalent).
 > - In `bb pr comments`, `comment-update`, `comment-resolve`, and `comment-reopen`, pass `--comment-id` to select a comment. `--id` always refers to the pull request.
 > - Pipeline commands targeting a run (`get`, `steps`, `log`, `stop`) accept a positional build number or `{uuid}`, or `--build`/`--uuid`.

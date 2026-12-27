@@ -37,6 +37,7 @@ pub enum PrState {
     Open,
     Merged,
     Declined,
+    Superseded,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +45,9 @@ pub enum MergeStrategy {
     MergeCommit,
     Squash,
     FastForward,
+    SquashFastForward,
+    RebaseFastForward,
+    RebaseMerge,
 }
 
 #[derive(Debug, Clone)]
@@ -108,7 +112,7 @@ pub struct PrListRequest {
     pub all: bool,
     pub limit: Option<usize>,
     pub profile: Option<String>,
-    pub state: Option<String>,
+    pub states: Vec<String>,
     pub q: Option<String>,
     pub sort: Option<String>,
     pub fields: Option<String>,
