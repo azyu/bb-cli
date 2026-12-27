@@ -103,6 +103,7 @@
 ## Build and Release
 - Cargo is the primary build surface.
 - CI and release workflows build Rust artifacts named `bb`.
+- Each CI and release runner sets `BB_BUILD_DATE` to the current UTC time immediately before `cargo build`. The workflow checks that `bb version` reports that RFC 3339 timestamp in `built:`.
 - Release workflow runs on version tag pushes matching `v*.*.*` and also supports manual `workflow_dispatch` with an explicit release tag.
 - Release workflow publishes:
   - `linux_amd64` as `.tar.gz`

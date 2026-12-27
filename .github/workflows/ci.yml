@@ -32,7 +32,12 @@ jobs:
         run: cargo test --manifest-path rust/Cargo.toml
 
       - name: Build
+        shell: bash
         env:
           BB_BUILD_COMMIT: ${{ github.sha }}
-          BB_BUILD_DATE: ${{ github.event.head_commit.timestamp || '' }}
-        run: cargo build --manifest-path rust/Cargo.toml -p bb-cli --bin bb --release
+        run: |
+          set -euo pipefail
+          BUILD_STARTED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          BB_BUILD_DATE="${BUILD_STARTED_AT}" \
+            cargo build --manifest-path rust/Cargo.toml -p bb-cli --bin bb --release
+          rust/target/release/bb version | grep -Fx "built: ${BUILD_STARTED_AT}"

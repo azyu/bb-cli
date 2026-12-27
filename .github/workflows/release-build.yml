@@ -83,15 +83,16 @@ jobs:
 
       - name: Build binary
         shell: bash
-        env:
-          BB_BUILD_DATE: ${{ github.event.repository.updated_at }}
         run: |
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
+          BUILD_STARTED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
           # github.sha is the dispatching branch head on workflow_dispatch; stamp the tag's commit.
           BB_BUILD_COMMIT="$(git rev-parse HEAD)" \
           BB_BUILD_VERSION="${VERSION}" \
+          BB_BUILD_DATE="${BUILD_STARTED_AT}" \
             cargo build --manifest-path rust/Cargo.toml -p bb-cli --bin bb --release --target "${{ matrix.target }}"
+          "rust/target/${{ matrix.target }}/release/${{ matrix.binary_name }}" version | grep -Fx "built: ${BUILD_STARTED_AT}"
 
       - name: Package archive (unix)
         if: runner.os != 'Windows'
