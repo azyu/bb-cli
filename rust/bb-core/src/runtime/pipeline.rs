@@ -7,7 +7,7 @@ use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::client::{Client, LogRange};
+use crate::client::{Client, LogRange, valid_page_fields};
 use crate::context;
 use crate::error::CliError;
 use crate::render;
@@ -106,12 +106,22 @@ fn handle_pipeline_list<O: Write>(
         }
     }
     if let Some(commit) = &request.commit {
-        commit_hash("--commit", commit)?;
+        if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(CliError::InvalidInput(
+                "--commit requires a full commit hash (40 hexadecimal characters)".into(),
+            ));
+        }
+        if let Some(fields) = &request.fields
+            && !valid_page_fields(fields, &["values.target.commit.hash", "next"])
+        {
+            return Err(CliError::InvalidInput(
+                "with --commit, omit --fields or include values.target.commit.hash and next without exclusions".into(),
+            ));
+        }
     }
     let mut query = collect_query([
         ("target.branch", request.branch.as_deref()),
         ("status", request.status.as_deref()),
-        ("target.commit.hash", request.commit.as_deref()),
         ("target.ref_name", request.ref_name.as_deref()),
         ("trigger_type", request.trigger_type.as_deref()),
         ("sort", request.sort.as_deref()),
@@ -125,7 +135,15 @@ fn handle_pipeline_list<O: Write>(
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let client = client_from_profile(request.profile.as_deref())?;
     let path = format!("/repositories/{workspace}/{repo}/pipelines");
-    let values = if request.all {
+    let values = if let Some(commit) = &request.commit {
+        // Cloud's exact hash filter splits builds of the same commit by letter case.
+        let limit = (!request.all).then_some(request.limit.unwrap_or(10));
+        client.get_matching_values(&path, &query, limit, |pipeline| {
+            pipeline["target"]["commit"]["hash"]
+                .as_str()
+                .is_some_and(|hash| hash.eq_ignore_ascii_case(commit))
+        })?
+    } else if request.all {
         client.get_all_values(&path, &query)?
     } else if let Some(limit) = request.limit {
         client.get_values_up_to(&path, &query, limit)?

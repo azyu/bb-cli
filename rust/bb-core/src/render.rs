@@ -134,7 +134,7 @@ pub fn merge_queue_entry_usage() -> &'static str {
 }
 
 pub fn pipeline_usage() -> &'static str {
-    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  runner Manage repository and workspace runners\n  log    Read a step or container log, optionally by byte range\n  run    Run a pipeline from the repository or supply YAML with --yaml\n  stop   Stop a pipeline (alias: cancel)\n"
+    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines by branch, status, commit or trigger\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  runner Manage repository and workspace runners\n  log    Read a step or container log, optionally by byte range\n  run    Run a pipeline from the repository or supply YAML with --yaml\n  stop   Stop a pipeline (alias: cancel)\n"
 }
 
 pub fn pipeline_runner_usage() -> &'static str {
@@ -841,7 +841,7 @@ _bb() {
     _arguments \
       '--status:status:(PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN)' \
       '--trigger-type:trigger type:(PUSH MANUAL SCHEDULED PARENT_STEP)' \
-      '--commit:commit hash:' '--selector-pattern:pattern:' \
+      '--commit:full 40-character commit hash:' '--selector-pattern:pattern:' \
       '(--ref-name)--branch:branch:' '(--branch)--ref-name:ref name:' \
       '(-L --limit)--all' '(--all -L --limit)'{-L,--limit}':limit:' \
       '--sort:sort:' '--fields:fields:' '--output:output:(table json)' '--json-fields:fields:' \

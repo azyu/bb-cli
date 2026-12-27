@@ -2093,6 +2093,9 @@ fn pipeline_list_help_documents_newest_first_sort_default() {
     assert!(stdout.contains("Fetch all pages"));
     assert!(stdout.contains("first API page"));
     assert!(stdout.contains("typically 10 pipelines"));
+    assert!(stdout.contains("40 hexadecimal characters"));
+    assert!(stdout.contains("10 matches"));
+    assert!(stdout.contains("values.target.commit.hash"));
 }
 
 #[test]
@@ -2297,8 +2300,179 @@ fn run_pipeline_list(server: &MockServer, args: &[&str]) -> std::process::Output
         .unwrap()
 }
 
+const PIPELINE_HASH: &str = "a1b2c3d4e5f6789012345678901234567890abcd";
+
+fn pipeline_for_commit(build: u64, hash: &str) -> serde_json::Value {
+    json!({"build_number": build, "target": {"commit": {"hash": hash}}})
+}
+
+#[test]
+fn pipeline_list_commit_requires_a_full_hash_before_http() {
+    let server = MockServer::start();
+    let unexpected = server.mock(|_, then| {
+        then.json_body(json!({"values": []}));
+    });
+    for hash in [
+        "a1b2c3d",
+        &PIPELINE_HASH[..39],
+        &format!("{PIPELINE_HASH}0"),
+        &format!("{}g", &PIPELINE_HASH[..39]),
+        &format!(" {PIPELINE_HASH}"),
+    ] {
+        let output = run_pipeline_list(&server, &["--commit", hash]);
+        assert_eq!(output.status.code(), Some(1), "{hash}: {output:?}");
+        assert!(output.stderr.is_empty());
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+        let message = body["error"]["message"].as_str().unwrap();
+        assert!(message.contains("--commit") && message.contains("40"));
+    }
+    unexpected.assert_hits(0);
+}
+
+#[test]
+fn pipeline_list_commit_finds_mixed_case_matches_after_a_sparse_page() {
+    let server = MockServer::start();
+    let fields = "values.build_number,values.target.commit.hash,next";
+    let first = server.mock(|when, then| {
+        when.method(GET)
+            .path(PIPELINES_PATH)
+            .query_param("fields", fields)
+            .query_param("sort", "-created_on")
+            .query_param("pagelen", "10")
+            .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(3));
+        then.json_body(json!({
+            "values": [
+                {}, {"target": null}, {"target": {"commit": {"hash": null}}},
+                {"target": {"commit": {"hash": "f".repeat(40)}}}
+            ],
+            "next": "/sparse"
+        }));
+    });
+    let upper = PIPELINE_HASH.to_ascii_uppercase();
+    let mixed = "A1b2C3d4e5F6789012345678901234567890AbCd";
+    let matches = json!([
+        pipeline_for_commit(8, &upper),
+        pipeline_for_commit(7, PIPELINE_HASH),
+        pipeline_for_commit(6, mixed),
+    ]);
+    let second = server.mock(|when, then| {
+        when.method(GET).path("/sparse");
+        then.json_body(json!({"values": matches}));
+    });
+    for hash in [PIPELINE_HASH, &upper, mixed] {
+        let output = run_pipeline_list(&server, &["--commit", hash, "--fields", fields]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            matches
+        );
+    }
+    first.assert_hits(3);
+    second.assert_hits(3);
+}
+
+#[test]
+fn pipeline_list_commit_counts_matches_and_stops_at_the_requested_limit() {
+    let rows: Vec<_> = (1..=13)
+        .map(|n| pipeline_for_commit(n, PIPELINE_HASH))
+        .collect();
+    for (flags, expected) in [(&[][..], 10), (&["--limit", "11"], 11), (&["--all"], 13)] {
+        let server = MockServer::start();
+        let first = server.mock(|when, then| {
+            when.method(GET)
+                .path(PIPELINES_PATH)
+                .query_param("target.branch", "main")
+                .query_param("sort", "created_on");
+            then.json_body(json!({
+                "values": [rows[0], {"build_number": 0}, rows[1]], "next": "/more"
+            }));
+        });
+        let second = server.mock(|when, then| {
+            when.method(GET).path("/more");
+            then.json_body(json!({"values": rows[2..12], "next": "/last"}));
+        });
+        let last = server.mock(|when, then| {
+            when.method(GET).path("/last");
+            then.json_body(json!({"values": rows[12..]}));
+        });
+        let mut args = vec![
+            "--commit",
+            PIPELINE_HASH,
+            "--branch",
+            "main",
+            "--sort=created_on",
+        ];
+        args.extend_from_slice(flags);
+        let output = run_pipeline_list(&server, &args);
+        assert!(output.status.success(), "{output:?}");
+        let values: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(values, &rows[..expected]);
+        first.assert();
+        second.assert();
+        last.assert_hits(usize::from(expected == 13));
+    }
+}
+
+#[test]
+fn pipeline_list_commit_requires_fields_for_filtering_and_pagination() {
+    let server = MockServer::start();
+    let unexpected = server.mock(|_, then| {
+        then.json_body(json!({"values": []}));
+    });
+    for fields in [
+        "values.build_number,next",
+        "values.target.commit.hash",
+        "values.target.commit.hash_extra,next",
+        "values.target.commit.hash,next,-values.target",
+    ] {
+        let output = run_pipeline_list(&server, &["--commit", PIPELINE_HASH, "--fields", fields]);
+        assert_eq!(output.status.code(), Some(1), "{fields}: {output:?}");
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+        let message = body["error"]["message"].as_str().unwrap();
+        for required in ["--fields", "values.target.commit.hash", "next"] {
+            assert!(message.contains(required), "{fields}: {message}");
+        }
+    }
+    unexpected.assert_hits(0);
+}
+
+#[test]
+fn pipeline_list_sends_every_supported_status_and_trigger_in_uppercase() {
+    for (flag, key, choices) in [
+        (
+            "--status",
+            "status",
+            &[
+                "PARSING", "PENDING", "PAUSED", "HALTED", "BUILDING", "ERROR", "PASSED", "FAILED",
+                "STOPPED", "UNKNOWN",
+            ][..],
+        ),
+        (
+            "--trigger-type",
+            "trigger_type",
+            &["PUSH", "MANUAL", "SCHEDULED", "PARENT_STEP"],
+        ),
+    ] {
+        let server = MockServer::start();
+        for &choice in choices {
+            let request = server.mock(|when, then| {
+                when.method(GET)
+                    .path(PIPELINES_PATH)
+                    .query_param(key, choice);
+                then.json_body(json!({"values": []}));
+            });
+            let output = run_pipeline_list(&server, &[flag, &choice.to_ascii_lowercase()]);
+            assert!(output.status.success(), "{flag} {choice}: {output:?}");
+            request.assert();
+        }
+    }
+}
+
 #[test]
 fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
+    let fields = "values.build_number,values.target.commit.hash,next";
     for (flags, pagelen, count) in [
         (&["--limit", "1"][..], "10", 1),
         (&["-L", "2"], "10", 2),
@@ -2309,16 +2483,18 @@ fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
             when.method(GET)
                 .path("/2.0/repositories/acme/widgets/pipelines")
                 .query_param("status", "FAILED")
-                .query_param("target.commit.hash", "a1b2c3d")
                 .query_param("target.ref_name", "v1.0+rc&1")
                 .query_param("target.selector.pattern", " deploy/한글 +*&x=1#% ")
                 .query_param("trigger_type", "MANUAL")
                 .query_param("sort", "-created_on")
-                .query_param("fields", "values.build_number,values.uuid,next")
+                .query_param("fields", fields)
                 .query_param("pagelen", pagelen)
-                .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(8));
+                .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(7));
             then.json_body(json!({
-                "values": [{"build_number": 9, "uuid": "{p9}"}],
+                "values": [
+                    pipeline_for_commit(10, "a1b2c3d4e5f6789012345678901234567890abce"),
+                    pipeline_for_commit(9, PIPELINE_HASH)
+                ],
                 "next": format!("{}/opaque?cursor=a%2Bb%3D", server.base_url())
             }));
         });
@@ -2328,15 +2504,15 @@ fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
                 .query_param("cursor", "a+b=")
                 .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(1));
             then.json_body(json!({"values": [
-                {"build_number": 8, "uuid": "{p8}"},
-                {"build_number": 7, "uuid": "{p7}"}
+                pipeline_for_commit(8, &PIPELINE_HASH.to_ascii_uppercase()),
+                pipeline_for_commit(7, PIPELINE_HASH)
             ]}));
         });
         let mut args = vec![
             "--status",
             "failed",
             "--commit",
-            "a1b2c3d",
+            PIPELINE_HASH,
             "--ref-name",
             "v1.0+rc&1",
             "--selector-pattern",
@@ -2344,7 +2520,7 @@ fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
             "--trigger-type",
             "manual",
             "--fields",
-            "values.build_number,values.uuid,next",
+            fields,
             "--json-fields",
             "build_number",
         ];
@@ -2402,28 +2578,27 @@ fn pipeline_list_reports_filtered_api_failures_without_partial_results() {
             .path("/2.0/repositories/acme/widgets/pipelines")
             .query_param("status", "BUILDING")
             .query_param("trigger_type", "PARENT_STEP");
-        then.json_body(json!({"values": [{"build_number": 5}], "next": "/more"}));
+        then.json_body(json!({"values": [pipeline_for_commit(5, PIPELINE_HASH)], "next": "/more"}));
     });
     let second = server.mock(|when, then| {
         when.method(GET).path("/more");
-        then.status(403);
+        then.status(403)
+            .json_body(json!({"error": {"message": "token-123"}}));
     });
-    let output = run_pipeline_list(
-        &server,
-        &[
-            "--status",
-            "BUILDING",
-            "--trigger-type",
-            "PARENT_STEP",
-            "--all",
-        ],
-    );
-    assert_eq!(output.status.code(), Some(1));
-    let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(body["error"]["code"], "api_error");
-    assert!(body["error"]["message"].as_str().unwrap().contains("403"));
-    first.assert();
-    second.assert();
+    for flags in [&["--all"][..], &["--commit", PIPELINE_HASH]] {
+        let mut args = vec!["--status", "BUILDING", "--trigger-type", "PARENT_STEP"];
+        args.extend_from_slice(flags);
+        let output = run_pipeline_list(&server, &args);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stderr.is_empty());
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "api_error");
+        assert!(body["error"]["message"].as_str().unwrap().contains("403"));
+        assert!(!body.to_string().contains("token-123"));
+        assert!(!body.to_string().contains(PIPELINE_HASH));
+    }
+    first.assert_hits(2);
+    second.assert_hits(2);
 }
 
 #[test]

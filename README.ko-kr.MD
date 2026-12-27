@@ -249,6 +249,16 @@ bb commit report annotation bulk --commit 110daa97 --id lint --input ./findings.
 
 `bulk`에는 객체 1~100개를 담은 JSON 배열을 전달하세요. 객체마다 `annotation_type`과 `summary`가 필요합니다. `external_id`는 객체마다 다른 값을 지정하세요. 파일 전체에 주석을 달려면 `line`을 생략하세요. 리포트 전체에 주석을 달려면 `path`와 `line`을 모두 생략하세요. `annotation delete`는 선택한 주석만 삭제합니다.
 
+#### 특정 커밋의 파이프라인 조회
+
+`bb pipeline list --commit`에는 40자리 16진수 해시를 지정하세요. CLI는 로컬에서 대소문자를 구분하지 않고 해시를 비교합니다. 기본으로 일치하는 파이프라인을 최대 10개까지 표시합니다. 일치하는 파이프라인이 적으면 모든 페이지를 조회할 수 있습니다. 최대 N개만 보려면 `--limit N`을 쓰세요. 모두 보려면 `--all`을 쓰세요.
+
+```bash
+bb pipeline list --commit "$(git rev-parse HEAD)" --limit 5 --output json --json-fields build_number,state
+```
+
+`--commit`과 함께 `--fields`를 쓸 때는 제외 항목 없이 `values.target.commit.hash`와 `next`를 포함하세요. 필터링 후 JSON에 표시할 필드는 `--json-fields`로 선택하세요.
+
 #### 파이프라인 단계 조회와 재개
 
 `steps`로 단계 UUID를 확인하세요. 실패한 테스트 케이스의 UUID는 `test-cases --all`로 찾을 수 있습니다.

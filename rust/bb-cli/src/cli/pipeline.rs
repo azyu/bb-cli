@@ -9,7 +9,11 @@ mod runner;
 
 #[derive(Debug, Subcommand)]
 pub(super) enum PipelineCommands {
-    /// List pipelines with optional server-side filters
+    /// List pipelines by branch, status, commit or trigger
+    #[command(after_help = "\
+With --commit, bb compares hashes locally without regard to case. It may read
+every page to find enough matches. Other filters narrow the search on Bitbucket.
+If you also use --fields, include values.target.commit.hash and next without exclusions.")]
     List(PipelineListArgs),
     /// Get a pipeline
     Get(PipelineGetArgs),
@@ -86,7 +90,7 @@ pub(super) struct PipelineListArgs {
     pub(super) output: String,
     #[arg(
         long,
-        help = "Fetch all pages; by default only the first API page (typically 10 pipelines) is returned"
+        help = "Fetch all pages. The default is the first API page (typically 10 pipelines) or up to 10 matches with --commit"
     )]
     pub(super) all: bool,
     /// Maximum number of matching pipelines to return (conflicts with --all)
@@ -105,7 +109,7 @@ pub(super) struct PipelineListArgs {
         ]
     )]
     pub(super) status: Option<String>,
-    /// Filter by hexadecimal commit hash
+    /// Match a full commit hash (40 hexadecimal characters)
     #[arg(long, value_name = "SHA")]
     pub(super) commit: Option<String>,
     /// Filter by reference name (conflicts with --branch)
@@ -123,7 +127,7 @@ pub(super) struct PipelineListArgs {
         help = "Sort expression passed to the API (default: newest-first by creation time)"
     )]
     pub(super) sort: Option<String>,
-    /// Bitbucket Cloud API partial-response fields (include next with --all or --limit)
+    /// Bitbucket Cloud API partial-response fields (include next with --all, --limit or --commit)
     #[arg(long)]
     pub(super) fields: Option<String>,
     /// Comma-separated fields to include in JSON output
