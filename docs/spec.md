@@ -19,7 +19,7 @@
 
 ## Supported Scope
 - Bitbucket Cloud only.
-- Supported top-level command groups are `auth`, `api`, `repo`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
+- Supported top-level command groups are `auth`, `api`, `repo`, `search`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
 - Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 - Local Git workflow helpers such as `bb pr checkout` remain out of scope.
 - Detailed subcommand contracts live only in `docs/command-contracts.md`.
@@ -88,9 +88,9 @@
 ## Bitbucket Client Rules
 - `bb pr list` sends one uppercase `state` parameter per `--state` in input order. Omit `state` by default. `--all` controls pagination only.
 - Interactive `bb pr list --all` writes page progress to stderr only when stderr is a TTY; piped and captured executions remain quiet.
-- Each list page must be a JSON object with a `values` array. Follow opaque `next` links without reapplying the initial query.
+- Each GET list page must be a JSON object with a `values` array. Follow opaque `next` links without reapplying the initial query.
 - Multi-page requests with `fields` require an explicit `next` selector and no exclusions. Reject incompatible projections before sending the request.
-- Bounded list requests use Bitbucket's `pagelen` range (`10..=100`), follow opaque `next` links as needed, and stop fetching as soon as the requested item limit is reached.
+- Bounded GET list requests use Bitbucket's `pagelen` range (`10..=100`), follow opaque `next` links as needed, and stop fetching as soon as the requested item limit is reached.
 - Support relative API paths and absolute URLs. Check scheme, host and effective port against the configured origin before authenticating each request, including pagination and redirects. Never replay writes.
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
@@ -111,6 +111,12 @@
 - Start a step with one bodyless POST. Only a direct HTTP 202 confirms acceptance. Return the pipeline and step UUIDs, HTTP status and optional `Location` without following redirects, polling or retrying. Bitbucket checks whether the step can start.
 - `bb pipeline run` submits one JSON POST after local validation. Branches and tags use `pipeline_ref_target` with an optional commit. A revision without a ref uses `pipeline_commit_target` with a custom selector. A PR uses `pipeline_pullrequest_target` with explicit source and destination branches and hashes. Preserve nonblank selector patterns verbatim.
 - Read custom pipeline variables only from a JSON file or stdin. Never put values in a URL or diagnostic. For variable-bearing requests, omit server error details and limit success output to the pipeline UUID, build number and state name. Only HTTP 201 with a pipeline UUID confirms creation.
+
+## Code Search
+- `bb search code` uses `--workspace` or infers the workspace from the local Bitbucket origin. Search all accessible repositories in that workspace unless filters narrow the search.
+- Send JSON to `POST /workspaces/{workspace}/codesearch`. Require a direct HTTP 200 with a `matched_files` array of objects. Keep the search term and the order of `and` and `or` arrays unchanged across pages.
+- Return the first page by default. For a positive limit, set `config.max_results` to the remaining file count capped at 100. Stop at the limit or when `pagination.has_more` is false. Empty pages and `metadata.total_count` do not indicate completion.
+- To continue, send the previous `id` as `request_id` and copy `pagination.next_cursor` verbatim. Reject missing or blank continuation values and repeated cursors before the next POST. A failed search emits no partial results. Keep `bb api --paginate` GET-only.
 
 ## Build and Release
 - Cargo is the primary build surface.

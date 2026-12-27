@@ -10,6 +10,7 @@ mod pipeline;
 mod pr;
 mod repo;
 mod repository;
+mod search;
 mod snippet;
 
 #[cfg(test)]
@@ -62,6 +63,11 @@ enum Commands {
     Repo {
         #[command(subcommand)]
         command: Option<repo::RepoCommands>,
+    },
+    /// Search a Bitbucket workspace
+    Search {
+        #[command(subcommand)]
+        command: Option<search::SearchCommands>,
     },
     /// Work with workspace snippets
     Snippet(snippet::SnippetArgs),
@@ -136,6 +142,10 @@ fn normalize_args(args: Vec<OsString>) -> Vec<OsString> {
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
+        if index > 0 && arg == "--" {
+            out.extend_from_slice(&args[index..]);
+            break;
+        }
         if index > 0 && arg.to_string_lossy() == "--token" {
             let next_is_value = args
                 .get(index + 1)
@@ -183,6 +193,7 @@ fn map_request(cli: Cli) -> Request {
         Some(Commands::Auth { command }) => auth::map_request(command, profile),
         Some(Commands::Api(args)) => api::map_request(args, profile),
         Some(Commands::Repo { command }) => repo::map_request(command, profile),
+        Some(Commands::Search { command }) => search::map_request(command, profile),
         Some(Commands::Snippet(args)) => snippet::map_request(args, profile),
         Some(Commands::Pr { command }) => pr::map_request(command, profile),
         Some(Commands::Pipeline { command }) => pipeline::map_request(command, profile),

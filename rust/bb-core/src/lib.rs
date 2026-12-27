@@ -533,6 +533,23 @@ pub enum RepoRequest {
 }
 
 #[derive(Debug, Clone)]
+pub enum SearchRequest {
+    Help,
+    Code(SearchCodeRequest),
+}
+
+#[derive(Debug, Clone)]
+pub struct SearchCodeRequest {
+    pub term: String,
+    pub workspace: Option<String>,
+    pub filters: Option<String>,
+    pub all: bool,
+    pub limit: Option<std::num::NonZeroUsize>,
+    pub output: String,
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct SnippetRequest {
     pub workspace: Option<String>,
     pub profile: Option<String>,
@@ -695,6 +712,7 @@ pub enum Request {
     Auth(AuthRequest),
     Api(ApiRequest),
     Repo(RepoRequest),
+    Search(SearchRequest),
     Snippet(SnippetRequest),
     Pr(PrRequest),
     Pipeline(PipelineRequest),

@@ -799,6 +799,9 @@ fn help_contract_examples_parse_with_the_real_parser() {
     for help in [
         root,
         parse_from(["bb", "api", "--help"]).unwrap_err().to_string(),
+        parse_from(["bb", "search", "code", "--help"])
+            .unwrap_err()
+            .to_string(),
         parse_from(["bb", "pr", "create", "--help"])
             .unwrap_err()
             .to_string(),

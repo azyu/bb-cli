@@ -411,6 +411,9 @@ fn repo_list_json_fields_projects_requested_keys() {
     repos.assert();
 }
 
+#[path = "cli_smoke/search.rs"]
+mod search;
+
 fn run_snippet(server: &MockServer, args: &[&str]) -> std::process::Output {
     let (_temp, config) = report_config(server);
     bb_command()
