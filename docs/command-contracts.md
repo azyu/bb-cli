@@ -944,14 +944,14 @@ Specify a hexadecimal SHA-1 or prefix with `--commit <SHA>`. A comment ID is a p
 - For `create` and `update`, pass either `--content <TEXT>` (alias `--body`) or `--input <FILE>`. Use `--input -` for stdin. The input is plain UTF-8 text. The CLI rejects blank text and preserves all other whitespace, including trailing newlines.
 - `list` defaults to `--output table` with `ID`, `PARENT`, `AUTHOR` and `CONTENT`. `--output json` returns an array, including `[]` for an empty page. Other commands default to `--output text`. `get` shows the full text or `[deleted]`. Its JSON output preserves the API object.
 - Each read requires HTTP 200. A partial response can omit the ID. A conflicting ID, a different resource type or a malformed page fails without partial output. If a comment includes `commit.hash`, the hash must start with the requested SHA, ignoring case.
-- Both `create` and `update` require HTTP 201. Text identifies the commit and shows the comment ID and `Location` when available. JSON preserves a returned comment object with a positive ID. An update must match the requested ID. With an empty body, JSON returns `{"commit":"110daa97","action":"created","ok":true,"location":"/comments/7"}` for a creation. An update uses `"action":"updated"` and adds the numeric `comment_id`. The CLI never fetches `Location`. A missing or invalid link, embedded credentials or a link containing the configured token produces `null`.
+- `create` requires HTTP 201. `update` requires HTTP 200 with the saved comment. Text identifies the commit and shows the comment ID and `Location` when available. JSON preserves a returned comment object with a positive ID. An update must match the requested ID. If a creation returns an empty body, JSON returns `{"commit":"110daa97","action":"created","ok":true,"location":"/comments/7"}`. The CLI never fetches `Location`. A missing or invalid link, embedded credentials or a link containing the configured token produces `null`.
 - `delete` requires HTTP 204. Text identifies the deleted comment and commit. JSON returns `{"commit":"110daa97","comment_id":7,"action":"deleted","ok":true}`.
 
 ### `bb commit approve` and `bb commit unapprove`
 
 Use the same repository selectors and `--commit <SHA>` as for comments. These commands affect only the authenticated user's approval of the selected commit. Bitbucket requires explicit repository access.
 
-- `approve` sends a bodyless POST. HTTP 200 must return a participant with `approved: true`. The default text confirms the commit hash. `--output json` returns the participant.
+- `approve` sends a bodyless POST. HTTP 200 must return a participant with `approved: true`. Its `state` is usually `null`. The default text confirms the commit hash. `--output json` returns the participant.
 - `unapprove` sends a bodyless DELETE. Only HTTP 204 confirms removal. Text names the commit. JSON returns `{"commit":"110daa97","action":"unapproved","ok":true}`.
 - For all commit reviews, missing or invalid identifiers, blank messages, unreadable input and unsupported output modes exit 1 before HTTP. Incompatible flags exit 2. API errors and unexpected responses exit 1. Writes never follow redirects or retry. Check the commit before resubmitting an unconfirmed write.
 
