@@ -290,6 +290,91 @@ fn unconfirmed_writes_do_not_report_success() {
 }
 
 #[test]
+fn review_writes_reject_redirects_without_following_them() {
+    let cases: [(&[&str], _, _, _); 5] = [
+        (
+            &["pr", "comment", "42", "--content=Fix", "--path=a"],
+            "POST",
+            COMMENTS.to_owned(),
+            201,
+        ),
+        (
+            &["pr", "task", "create", "42", "--content=Fix"],
+            "POST",
+            TASKS.to_owned(),
+            201,
+        ),
+        (
+            &[
+                "pr",
+                "task",
+                "update",
+                "42",
+                "--task-id=91",
+                "--state=RESOLVED",
+            ],
+            "PUT",
+            format!("{TASKS}/91"),
+            200,
+        ),
+        (
+            &["pr", "comment-delete", "42", "--comment-id=7"],
+            "DELETE",
+            format!("{COMMENTS}/7"),
+            204,
+        ),
+        (
+            &["pr", "task", "delete", "42", "--task-id=91"],
+            "DELETE",
+            format!("{TASKS}/91"),
+            204,
+        ),
+    ];
+    for (args, method, path, target_status) in cases {
+        for status in [301, 302, 303, 307, 308] {
+            for mode in ["text", "json"] {
+                let server = MockServer::start();
+                let original = server.mock(|when, then| {
+                    when.method(method).path(&path);
+                    then.status(status).header("location", "/unrelated");
+                });
+                let unexpected = server.mock(|_, then| {
+                    let then = then.status(target_status);
+                    if target_status != 204 {
+                        then.json_body(json!({"id":91, "state":"UNRESOLVED"}));
+                    }
+                });
+                let output = run_write(&server, args, mode);
+                assert_write_error(&output, mode, status);
+                original.assert();
+                unexpected.assert_hits(0);
+            }
+        }
+    }
+}
+
+#[test]
+fn task_get_follows_same_origin_redirects() {
+    let server = MockServer::start();
+    let redirect = server.mock(|when, then| {
+        when.method(GET).path(format!("{TASKS}/91"));
+        then.status(303).header("location", "/task");
+    });
+    let task = json!({"id":91, "state":"UNRESOLVED"});
+    let target = server.mock(|when, then| {
+        when.method(GET).path("/task");
+        then.json_body(task.clone());
+    });
+    let output = success(
+        &server,
+        &["task", "get", "42", "--task-id=91", "--output=json"],
+    );
+    assert_eq!(serde_json::from_str::<Value>(&output).unwrap(), task);
+    redirect.assert();
+    target.assert();
+}
+
+#[test]
 fn deletion_reports_the_pr_and_nested_id() {
     for (args, path, text, envelope) in [
         (
@@ -451,7 +536,7 @@ fn rejects_invalid_review_inputs_before_http() {
 
 #[test]
 fn rejects_unexpected_statuses_and_reports_http_failures() {
-    let cases: [(&[&str], _, _, _); 6] = [
+    let cases: [(&[&str], _, _, _); 8] = [
         (
             &["pr", "comment", "42", "--content", "x", "--path", "a"],
             POST,
@@ -484,6 +569,18 @@ fn rejects_unexpected_statuses_and_reports_http_failures() {
             PUT,
             "tasks/91",
             202,
+        ),
+        (
+            &["pr", "task", "delete", "42", "--task-id", "91"],
+            DELETE,
+            "tasks/91",
+            200,
+        ),
+        (
+            &["pr", "comment-delete", "42", "--comment-id", "7"],
+            DELETE,
+            "comments/7",
+            200,
         ),
         (
             &["pr", "task", "delete", "42", "--task-id", "91"],

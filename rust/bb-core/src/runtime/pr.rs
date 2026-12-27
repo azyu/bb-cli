@@ -711,11 +711,9 @@ fn handle_pr_comment_delete<O: Write>(
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let client = client_from_profile(request.profile.as_deref())?;
-    client.request_no_content(
-        Method::DELETE,
-        &format!("/repositories/{workspace}/{repo}/pullrequests/{pr_id}/comments/{comment_id}"),
-        &[],
-    )?;
+    client.delete_without_redirects(&format!(
+        "/repositories/{workspace}/{repo}/pullrequests/{pr_id}/comments/{comment_id}"
+    ))?;
     match output {
         WriteOutput::Text => {
             writeln!(stdout, "Deleted comment #{comment_id} on PR #{pr_id}").map_err(CliError::from)
@@ -950,7 +948,7 @@ fn handle_pr_task<O: Write>(request: &PrTaskRequest, stdout: &mut O) -> Result<(
         PrTaskAction::Delete { task_id } => {
             let output = parse_write_output(&request.output)?;
             let id = review_id("--task-id", task_id.as_deref())?;
-            client()?.request_no_content(Method::DELETE, &format!("{base}/{id}"), &[])?;
+            client()?.delete_without_redirects(&format!("{base}/{id}"))?;
             match output {
                 WriteOutput::Text => {
                     writeln!(stdout, "Deleted task #{id} on PR #{pr_id}").map_err(CliError::from)

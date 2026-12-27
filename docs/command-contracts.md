@@ -395,6 +395,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Missing `--content` -> non-zero exit
   - The PR and parent IDs must be positive integers. Blank or unsafe paths fail before the request.
   - A line without a path, a nonpositive line, both line flags or a reply with a location exits 2 before the request.
+  - If the comment POST returns a redirect, the CLI exits 1 without following it.
   - Passing both `<id>` and `--id` -> non-zero exit
   - Unsupported output -> non-zero exit
 
@@ -424,7 +425,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 
 Delete one comment without prompting. Pass positive integers for both IDs. The positional ID or `--id` always identifies the PR. Use `comment-resolve` or `comment-reopen` to change the thread status.
 
-- `DELETE .../pullrequests/{id}/comments/{comment_id}` must return HTTP 204. Any other status exits 1.
+- `DELETE .../pullrequests/{id}/comments/{comment_id}` must return HTTP 204. Any other status exits 1. The CLI does not follow redirects for this request.
 - `--output text` (default) prints `Deleted comment #7 on PR #42`. JSON returns `{"id":42,"comment_id":7,"action":"Deleted comment","ok":true}` for that example.
 
 ### `bb pr comment-resolve`
@@ -496,6 +497,7 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
 | `update` (`edit`) | Require `--task-id` and at least one of `--content` or `--state RESOLVED\|UNRESOLVED`. Send only the supplied fields. HTTP 200 must return the requested task ID. |
 | `delete` | Require `--task-id`. Delete without prompting. Only HTTP 204 confirms deletion. |
 
+- `create`, `update` and `delete` exit 1 on a redirect without following it. `list` and `get` can follow same-origin redirects.
 - `--body` is an alias for `--content`. Task content retains whitespace. A blank value fails even if the update includes a state. State names are case-insensitive.
 - `list` defaults to `--output table` with `ID`, `STATE`, `COMMENT` and `CONTENT`. JSON returns an array. Missing fields display as `-` in the table.
 - Other commands default to `--output text`. The summary identifies the task and PR. The CLI also shows state, linked comment ID, URL and full content when available.

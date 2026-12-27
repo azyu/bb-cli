@@ -96,6 +96,7 @@ Required client capabilities:
 - Pagination support (`values`, `next`, `pagelen` model)
 - Follow server-provided `next` link, not manual page URL construction
 - Keep authenticated requests on the configured API origin, including redirects and pagination
+- Check the original response for PR comment creation and deletion and for all PR task writes. A redirected GET cannot confirm a write.
 - Use the same client for JSON requests and multipart snippet uploads
 - Require `next` in partial responses for multi-page reads and validate each page's `values` array
 - Common query parameters support (`q`, `sort`, `fields`)

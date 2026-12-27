@@ -3996,14 +3996,6 @@ fn write_outcome_delete_requires_204() {
             "pullrequests/42/comments/7/resolve",
         ),
         (
-            &["pr", "comment-delete", "42", "--comment-id", "7"],
-            "pullrequests/42/comments/7",
-        ),
-        (
-            &["pr", "task", "delete", "42", "--task-id", "91"],
-            "pullrequests/42/tasks/91",
-        ),
-        (
             &[
                 "commit", "report", "delete", "--commit", "110daa97", "--id", "ci",
             ],

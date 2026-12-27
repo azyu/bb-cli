@@ -198,14 +198,15 @@ impl Client {
         body: Option<Value>,
         expected: StatusCode,
     ) -> Result<Value, CliError> {
-        let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
-        if response.status() != expected {
-            return Err(CliError::Api {
-                status: response.status().as_u16(),
-                body: format!("expected {expected}"),
-            });
-        }
-        let value: Value = decode_json(response)?;
+        // A redirect target cannot confirm the outcome of a write.
+        let follow_redirects = matches!(method, Method::GET | Method::HEAD);
+        let response = self.send_url_with_redirects(
+            method,
+            self.request_url(path, query)?,
+            body.map(RequestBody::Json),
+            follow_redirects,
+        )?;
+        let value: Value = decode_json(expect_status(response, expected)?)?;
         if !value.is_object() {
             return Err(CliError::Internal("expected a JSON object".into()));
         }
@@ -275,13 +276,18 @@ impl Client {
         query: &[(String, String)],
     ) -> Result<(), CliError> {
         let response = self.send_request(method, path, query, None)?;
-        let status = response.status();
-        if status != reqwest::StatusCode::NO_CONTENT {
-            return Err(CliError::Api {
-                status: status.as_u16(),
-                body: "expected 204 No Content".to_string(),
-            });
-        }
+        expect_status(response, StatusCode::NO_CONTENT)?;
+        Ok(())
+    }
+
+    pub(crate) fn delete_without_redirects(&self, path: &str) -> Result<(), CliError> {
+        let response = self.send_url_with_redirects(
+            Method::DELETE,
+            self.request_url(path, &[])?,
+            None,
+            false,
+        )?;
+        expect_status(response, StatusCode::NO_CONTENT)?;
         Ok(())
     }
 
@@ -391,9 +397,19 @@ impl Client {
 
     fn send_url(
         &self,
+        method: Method,
+        url: Url,
+        body: Option<RequestBody>,
+    ) -> Result<Response, CliError> {
+        self.send_url_with_redirects(method, url, body, true)
+    }
+
+    fn send_url_with_redirects(
+        &self,
         mut method: Method,
         mut url: Url,
         mut body: Option<RequestBody>,
+        follow_redirects: bool,
     ) -> Result<Response, CliError> {
         // Even a short error message can echo values from a sensitive request.
         let allow_summary = !matches!(body, Some(RequestBody::SensitiveJson(_)));
@@ -436,7 +452,8 @@ impl Client {
                 }
                 _ => {}
             }
-            if matches!(method, Method::GET | Method::HEAD)
+            if follow_redirects
+                && matches!(method, Method::GET | Method::HEAD)
                 && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
                 && let Some(next) = response
                     .headers()
@@ -454,6 +471,16 @@ impl Client {
             body: "too many redirects".to_string(),
         })
     }
+}
+
+fn expect_status(response: Response, expected: StatusCode) -> Result<Response, CliError> {
+    if response.status() != expected {
+        return Err(CliError::Api {
+            status: response.status().as_u16(),
+            body: format!("expected {expected}"),
+        });
+    }
+    Ok(response)
 }
 
 fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T, CliError> {
