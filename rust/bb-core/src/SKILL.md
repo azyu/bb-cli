@@ -23,7 +23,7 @@ bb version
 
 - Prefer `--output json` for automation.
 - Use `--json-fields` only on commands that explicitly support it.
-- For `branch`, `tag`, `pr`, `pipeline` and `commit` outside a Bitbucket clone, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. Only these groups accept `-R`. Use `--workspace` alone for `repo list` and `snippet`.
+- For a single repository, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. This applies to `repo`, `branch`, `tag`, `pr`, `pipeline` and `commit`. Use `--workspace` alone for `repo list` and `snippet`.
 - Before any write operation, inspect the exact subcommand help in the current session and use only documented flags.
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
@@ -54,7 +54,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `repo delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -68,7 +68,12 @@ bb version
 
 ### repo
 
-- `list` - List repositories in a workspace.
+- `list` takes only a workspace. `get` (alias `view`) reads one repository. `fork list` lists the selected repository’s forks. Both lists return the first page unless you pass `--all`.
+- `create` requires an explicit target. New Git repositories and forks default to private. Use `--public` only if anyone should be able to read the repository. Set `--project-key` to choose a project.
+- `update` (alias `edit`) checks the target before PUT. Supply only the changes you intend. Use `--name SLUG` to rename, `--description ""` to clear the description and `--private` to restrict access. A rename changes the URL. If PUT returns HTTP 201, Bitbucket created a repository unexpectedly. Inspect the result before taking further action.
+- `delete` is irreversible. Get explicit approval first. Supply the full target and repeat it with `--confirm WORKSPACE/REPO`. The CLI never infers a deletion target or prompts for confirmation. It reads the target first and deletes it by UUID, so the token needs `read:repository:bitbucket` and `delete:repository:bitbucket`.
+- `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent.
+- HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` appears as `location` in JSON. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
 
 ### branch
 
@@ -178,11 +183,16 @@ Before calling a subcommand, inspect it:
 bb --help
 
 # Group help
+bb repo --help
 bb pr --help
 bb pipeline --help
 
 # Exact flags and positional arguments
 bb api --help
+bb repo create --help
+bb repo update --help
+bb repo delete --help
+bb repo fork create --help
 bb search code --help
 bb snippet create --help
 bb snippet update --help
@@ -220,6 +230,8 @@ printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --with-token --username you@exa
 
 # Read operations
 bb repo list --workspace acme --output json
+bb repo get -R acme/widgets --output json
+bb repo fork list -R acme/widgets --all --output json
 bb branch list -R acme/widgets --all --output json
 bb branch get feature/one -R acme/widgets --output json
 bb tag list -R acme/widgets --sort name --output json
@@ -256,12 +268,15 @@ bb commit comment list -R acme/widgets --commit 110daa97 --all --output json
 bb commit comment get -R acme/widgets --commit 110daa97 --comment-id 7 --output json
 
 # Write operations
+bb repo create -R acme/widgets --project-key APP --output json
+bb repo update -R acme/widgets --description "Widget library" --output json
+bb repo fork create -R acme/widgets --name widgets-fork --output json
 bb branch create feature/one -R acme/widgets --target main
 bb tag create v1.0 -R acme/widgets --target 1234abcd --message "Release 1.0"
 bb snippet create --workspace acme --title "Notes" --file notes.txt --output json
 bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log --output json
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main
-bb pr create -R acme/widgets --source-repo dev/widgets --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70 --output json
+bb pr create -R acme/widgets --source-repo acme/widgets-fork --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70 --output json
 bb pr comment 123 --workspace acme --repo widgets --content "Reply text" --parent 456
 bb pr comment 123 -R acme/widgets --path src/lib.rs --to 17 --content "Check this condition" --output json
 bb pr task create 123 -R acme/widgets --comment-id 456 --content "Test empty input" --output json

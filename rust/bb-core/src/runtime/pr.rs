@@ -305,13 +305,8 @@ fn handle_pr_create<O: Write>(request: &PrCreateRequest, stdout: &mut O) -> Resu
 }
 
 fn validate_source_repo(full_name: &str) -> Result<(), CliError> {
-    let name_char = |ch: u8| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_');
     if !full_name.split_once('/').is_some_and(|(workspace, slug)| {
-        !workspace.is_empty()
-            && workspace.bytes().all(name_char)
-            && !matches!(slug, "" | "." | "..")
-            && slug.len() <= 62
-            && slug.bytes().all(|ch| name_char(ch) || ch == b'.')
+        context::valid_workspace_id(workspace) && context::valid_repo_slug(slug)
     }) {
         return Err(CliError::InvalidInput(
             "--source-repo must be WORKSPACE/REPO with a valid workspace ID and repository slug"

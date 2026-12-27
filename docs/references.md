@@ -127,6 +127,12 @@ Operational UX:
 ## 5) Suggested MVP Endpoint Mapping
 - `GET /user/workspaces`
 - `GET /repositories/{workspace}`
+- [Repository operations](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/) use `/repositories/{workspace}/{repo_slug}`.
+  - GET returns HTTP 200 with the repository. [POST](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-post) returns HTTP 200. Send `scm: "git"` and `is_private`. Set `project.key` to choose a project. Otherwise Cloud uses the oldest project in the workspace.
+  - [PUT](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-put) returns HTTP 200 for an update or HTTP 201 for creation. A rename can change the [repository slug](https://support.atlassian.com/bitbucket-cloud/kb/what-is-a-repository-slug/) and return `Location`. The CLI checks the target with GET and sends [`If-Match: *`](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) on PUT. Cloud does not document enforcement of this precondition. Concurrent deletion can still race the update.
+  - DELETE returns HTTP 204. Deletion leaves forks intact. A DELETE for `NAME.git` [removes `NAME`](https://jira.atlassian.com/browse/BCLOUD-23982). Atlassian recommends the repository UUID in the path. A lookup of `NAME.git` also returned `NAME` in a live check on 2026-12-27.
+- [Repository forks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-forks-post) use `/repositories/{workspace}/{repo_slug}/forks` on the parent. GET returns HTTP 200 with a paginated list. POST accepts `workspace.slug`, a distinct `name` and optional settings. HTTP 201 returns the fork and can include `Location`.
+  - [Atlassian restricts new forks to the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/) from July 1, 2026. Cloud detaches cross-workspace forks. Existing PRs remain viewable and mergeable, but a detached fork cannot open a new PR against its former parent. The CLI explicitly requests a private fork by default because Cloud otherwise inherits the parent’s visibility.
 - [Branches and tags](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/) use separate collections at `/repositories/{workspace}/{repo_slug}/refs/branches` and `/repositories/{workspace}/{repo_slug}/refs/tags`.
   - GET returns HTTP 200. Both lists accept `q` and `sort`. Append one encoded [Git ref name](https://git-scm.com/docs/git-check-ref-format) for a single GET or DELETE.
   - POST sends `name` and `target.hash` as JSON. The [branch example](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/#api-repositories-workspace-repo-slug-refs-branches-post) uses a named revision. Prefer a full commit hash to avoid an ambiguous prefix. [Tag creation](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/#api-repositories-workspace-repo-slug-refs-tags-post) accepts an optional `message`. HTTP 201 returns the created ref.
@@ -239,6 +245,7 @@ The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-gr
 
 Add only when needed:
 - [Commit comments](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) use `read:repository:bitbucket` for all five operations. Approval requires both `read:repository:bitbucket` and `write:repository:bitbucket`. Withdrawal requires `write:repository:bitbucket`.
+- Repository lookup and fork listing require `read:repository:bitbucket`. Fork creation also requires `write:repository:bitbucket`.
 - Branch and tag reads require `read:repository:bitbucket`. Creation also requires `write:repository:bitbucket`. Deletion requires `write:repository:bitbucket`.
 - To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
 - To create or update snippets, include both `read:snippet:bitbucket` and `write:snippet:bitbucket`. The [API token permissions](https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/) list these separately.
@@ -247,8 +254,8 @@ Add only when needed:
 - During development, run write-scope flows against a dedicated test repository/workspace first.
 
 Avoid by default:
-- `admin:*`
-- `delete:*`. Add `delete:snippet:bitbucket` only to delete snippets.
+- `admin:*`. Repository creation and updates require `admin:repository:bitbucket`. The update lookup also requires `read:repository:bitbucket`.
+- `delete:*`. Grant `delete:repository:bitbucket` only for repository deletion, which also requires `read:repository:bitbucket` for the lookup, and `delete:snippet:bitbucket` only for snippet deletion.
 - `write:permission:bitbucket` unless explicitly required
 
 ## 8) Implementation Status (2026-03-08)
@@ -264,7 +271,7 @@ Rust migration decisions:
 - Implemented command surface:
   - `bb auth login|status|list|switch|logout`
   - `bb api`
-  - `bb repo list`
+  - `bb repo list|get|create|update|delete` and `bb repo fork list|create`
   - `bb branch list|get|create|delete` and `bb tag list|get|create|delete`
   - `bb search code`
   - `bb snippet list|get|file|create|update|delete`

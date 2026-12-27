@@ -79,6 +79,21 @@ pub(crate) fn validate_target_segment(flag_name: &str, value: &str) -> Result<()
     Ok(())
 }
 
+pub(crate) fn valid_workspace_id(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_'))
+}
+
+pub(crate) fn valid_repo_slug(value: &str) -> bool {
+    !matches!(value, "" | "." | "..")
+        && value.len() <= 62
+        && value
+            .bytes()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_' | b'.'))
+}
+
 pub fn infer_bitbucket_repo_from_git(dir: Option<&Path>) -> Result<(String, String), CliError> {
     let remote = run_git(dir, ["config", "--get", "remote.origin.url"])?;
     let remote = remote.trim();

@@ -511,6 +511,9 @@ fn repo_list_json_fields_projects_requested_keys() {
     repos.assert();
 }
 
+#[path = "cli_smoke/repositories.rs"]
+mod repositories;
+
 #[path = "cli_smoke/refs.rs"]
 mod refs;
 
@@ -1342,6 +1345,12 @@ fn help_contract_limits_repository_to_supported_groups() {
         (&["api"][..], false),
         (&["auth", "switch"], false),
         (&["repo", "list"], false),
+        (&["repo", "get"], true),
+        (&["repo", "create"], true),
+        (&["repo", "update"], true),
+        (&["repo", "delete"], true),
+        (&["repo", "fork", "create"], true),
+        (&["repo", "fork", "list"], true),
         (&["branch", "get"], true),
         (&["tag", "delete"], true),
         (&["completion"], false),

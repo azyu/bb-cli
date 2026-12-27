@@ -61,6 +61,9 @@ enum Commands {
     )]
     Api(api::ApiArgs),
     /// Work with Bitbucket repositories
+    #[command(
+        after_help = "Use --workspace alone for list. Select one repository with -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create and repo delete.\n\nExamples:\n  bb repo list --workspace acme\n  bb repo create -R acme/widgets --project-key APP\n  bb repo get -R acme/widgets\n  bb repo update -R acme/widgets --description \"Widget library\"\n  bb repo fork create -R acme/widgets --name widgets-fork\n  bb repo fork list -R acme/widgets --all"
+    )]
     Repo {
         #[command(subcommand)]
         command: Option<repo::RepoCommands>,
@@ -134,6 +137,7 @@ where
         .hide(true);
     let mut matches = command
         .mut_subcommands(|group| match group.get_name() {
+            "repo" => group.mut_subcommand("list", |list| list.arg(hidden_repository.clone())),
             "branch" | "tag" | "pr" | "pipeline" | "commit" => group,
             _ => group.arg(hidden_repository.clone()),
         })

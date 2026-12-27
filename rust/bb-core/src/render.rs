@@ -66,7 +66,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO with branch, tag, pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, branch, tag, pr, pipeline or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
         version::display_version()
     )
 }
@@ -76,7 +76,11 @@ pub fn auth_usage() -> &'static str {
 }
 
 pub fn repo_usage() -> &'static str {
-    "Repository operations\n\nUsage:\n  bb repo <command>\n\nCommands:\n  list   List repositories in a workspace\n"
+    "Repository operations\n\nUsage:\n  bb repo <command> [options]\n\nCommands:\n  list            List repositories in a workspace\n  get (view)      Show one repository\n  create          Create a private Git repository unless --public is set\n  update (edit)   Change only the supplied settings\n  delete          Permanently delete an explicit target with --confirm WORKSPACE/REPO\n  fork            List forks or create a fork in the parent workspace\n\nUse --workspace for list. For one repository, use -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create and repo delete.\n"
+}
+
+pub fn repo_fork_usage() -> &'static str {
+    "Repository forks\n\nUsage:\n  bb repo fork <command> [options]\n\nCommands:\n  list [--all]          List forks of the selected repository\n  create --name SLUG    Create a fork in the parent workspace (private by default)\n\nExample:\n  bb repo fork create -R acme/widgets --name widgets-fork\n"
 }
 
 pub fn ref_usage(kind: RefKind) -> String {
@@ -185,8 +189,26 @@ pub fn bash_completion_script() -> &'static str {
     if [[ "$action" == report && "${COMP_WORDS[i]}" == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n "$action" ]]; then sub="${COMP_WORDS[i]}"; break; fi
     action="${COMP_WORDS[i]}"
-    [[ "$group" == commit && ( "$action" == comment || "$action" == report ) ]] || break
+    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork ]] || break
   done
+  if [[ "$group" == repo ]]; then
+    [[ "$action" == fork ]] && action="fork:$sub"
+    choices="--workspace --output --profile --help"
+    [[ "$action" == list ]] || choices+=" --repo -R --repository"
+    case "$action:$prev" in
+      list:--output|fork:list:--output) choices="table json";;
+      *:--output) choices="text json";;
+      list:*|fork:list:*) choices+=" --all --q --sort --fields --json-fields";;
+      get:*|view:*) choices+=" --fields --json-fields";;
+      create:*) choices+=" --description --project-key --public --private";;
+      update:*|edit:*|fork:create:*) choices+=" --name --description --project-key --public --private";;
+      delete:*) choices+=" --confirm";;
+      fork:*) choices="list create";;
+      *) choices="list get view create update edit delete fork";;
+    esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
+    return
+  fi
   if [[ "$group" == commit ]]; then
     choices="--workspace --repo -R --repository --profile --help"
     case "$action:$prev" in
@@ -324,7 +346,6 @@ pub fn bash_completion_script() -> &'static str {
   done
   case "${prev}" in
     auth)       COMPREPLY=($(compgen -W "login status list switch logout" -- "${cur}")); return;;
-    repo)       COMPREPLY=($(compgen -W "list" -- "${cur}")); return;;
     search)     COMPREPLY=($(compgen -W "code" -- "$cur")); return;;
     snippet)    COMPREPLY=($(compgen -W "list get view file create update edit delete" -- "${cur}")); return;;
     pr)         COMPREPLY=($(compgen -W "list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity" -- "${cur}")); return;;
@@ -351,8 +372,26 @@ _bb() {
     if [[ $action == report && $words[i] == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n $action ]]; then sub=$words[i]; break; fi
     action=$words[i]
-    [[ $group == commit && ( $action == comment || $action == report ) ]] || break
+    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork ]] || break
   done
+  if [[ $group == repo ]]; then
+    [[ $action == fork ]] && action="fork:$sub"
+    subcmds=(--workspace --output --profile --help)
+    [[ $action == list ]] || subcmds+=(--repo -R --repository)
+    case "$action:${words[CURRENT-1]}" in
+      list:--output|fork:list:--output) subcmds=(table json);;
+      *:--output) subcmds=(text json);;
+      list:*|fork:list:*) subcmds+=(--all --q --sort --fields --json-fields);;
+      get:*|view:*) subcmds+=(--fields --json-fields);;
+      create:*) subcmds+=(--description --project-key --public --private);;
+      update:*|edit:*|fork:create:*) subcmds+=(--name --description --project-key --public --private);;
+      delete:*) subcmds+=(--confirm);;
+      fork:*) subcmds=(list create);;
+      *) subcmds=(list get view create update edit delete fork);;
+    esac
+    compadd -- $subcmds
+    return
+  fi
   if [[ $group == commit ]]; then
     subcmds=(--workspace --repo -R --repository --profile --help)
     case "$action:${words[CURRENT-1]}" in
@@ -513,7 +552,6 @@ _bb() {
   _arguments "1:command:($commands)" "*::arg:->args"
   case $words[1] in
     auth)       subcmds=(login status list switch logout);;
-    repo)       subcmds=(list);;
     search)     subcmds=(code);;
     snippet)    subcmds=(list get view file create update edit delete);;
     pr)         subcmds=(list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity);;
@@ -528,7 +566,6 @@ compdef _bb bb"#
 pub fn fish_completion_script() -> &'static str {
     r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo branch tag search snippet pr pipeline commit completion version skill help"
 complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list switch logout"
-complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
 # A ref named "tag" or "create" must not select a different command's flags.
 function __bb_repo_at
     set -l groups (string split , -- $argv[1])
@@ -542,7 +579,7 @@ function __bb_repo_at
     argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
     if not set -q argv[1]
         contains -- group $wanted
-    else if test "$kind" = commit; and contains -- "$argv[1]" comment report
+    else if contains -- "$kind:$argv[1]" commit:comment commit:report repo:fork
         set -l resource $argv[1]
         argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
         set -l operation $argv[1]
@@ -560,6 +597,21 @@ function __bb_repo_at
         contains -- $argv[1] $wanted; or contains -- "$kind:$argv[1]" $wanted
     end
 end
+complete -c bb -f -n '__bb_repo_at repo group' -a "list get view create update edit delete fork"
+complete -c bb -f -n '__bb_repo_at repo fork' -a "list create"
+complete -c bb -f -n '__bb_repo_at repo' -l help
+complete -c bb -n '__bb_repo_at repo' -x -l profile
+complete -c bb -n '__bb_repo_at repo list' -x -l workspace
+complete -c bb -n '__bb_repo_at repo get view create update edit delete fork:list fork:create' -x -s R -l workspace -l repo -l repository
+complete -c bb -n '__bb_repo_at repo list fork:list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at repo get view create update edit delete fork:create' -x -l output -a "text json"
+complete -c bb -f -n '__bb_repo_at repo list fork:list' -l all
+complete -c bb -n '__bb_repo_at repo list fork:list' -x -l q -l sort
+complete -c bb -n '__bb_repo_at repo list get view fork:list' -x -l fields -l json-fields
+complete -c bb -n '__bb_repo_at repo create update edit fork:create' -x -l description -l project-key
+complete -c bb -f -n '__bb_repo_at repo create update edit fork:create' -l public -l private
+complete -c bb -n '__bb_repo_at repo update edit fork:create' -x -l name
+complete -c bb -n '__bb_repo_at repo delete' -x -l confirm
 complete -c bb -f -n '__bb_repo_at branch,tag group' -a "list get view create delete"
 complete -c bb -n '__bb_repo_at branch,tag' -x -s R -l workspace -l repo -l repository -l profile
 complete -c bb -f -n '__bb_repo_at branch,tag' -l help
@@ -661,7 +713,7 @@ pub fn powershell_completion_script() -> &'static str {
   $tokens = $commandAst.ToString() -split '\s+'
   $subcmds = @{
     'auth'       = @('login','status','list','switch','logout')
-    'repo'       = @('list')
+    'repo'       = @('list','get','view','create','update','edit','delete','fork')
     'search'     = @('code')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','merge-status','merge-queue','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
@@ -687,9 +739,29 @@ pub fn powershell_completion_script() -> &'static str {
     if ($action -eq 'report' -and $tokens[$i] -eq 'annotation') { $action = 'report:annotation'; continue }
     if ($action) { $sub = $tokens[$i]; break }
     $action = $tokens[$i]
-    if ($group -ne 'commit' -or $action -notin 'comment','report') { break }
+    if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork') { break }
   }
-  if ($group -eq 'commit') {
+  if ($group -eq 'repo') {
+    if ($action -eq 'fork') { $action = "fork:$sub" }
+    $choices = '--workspace --output --profile --help' -split ' '
+    if ($action -ne 'list') { $choices += '--repo','-R','--repository' }
+    if ($previous.Extent.Text -eq '--output') {
+      $choices = if ($action -in 'list','fork:list') { 'table','json' } else { 'text','json' }
+    } elseif ($action -in 'list','fork:list') {
+      $choices += '--all','--q','--sort','--fields','--json-fields'
+    } elseif ($action -in 'get','view') {
+      $choices += '--fields','--json-fields'
+    } elseif ($action -in 'create','update','edit','fork:create') {
+      $choices += '--description','--project-key','--public','--private'
+      if ($action -ne 'create') { $choices += '--name' }
+    } elseif ($action -eq 'delete') {
+      $choices += '--confirm'
+    } elseif ($action -like 'fork:*') {
+      $choices = 'list','create'
+    } else {
+      $choices = $subcmds['repo']
+    }
+  } elseif ($group -eq 'commit') {
     if ($action -in 'report','status') {
       $choices = $commitSubcmds[$action]
     } elseif ($previous.Extent.Text -eq '--topic') {

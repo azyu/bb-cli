@@ -78,7 +78,7 @@ bb auth status
 `bb` recognizes SSH remotes on `ssh.bitbucket.org` and `bitbucket.org`, and HTTPS remotes on `bitbucket.org`.
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
-Use `-R <workspace>/<repo>` with `pr`, `pipeline` or `commit` commands to select a repository explicitly. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
+Use `-R <workspace>/<repo>` to select one repository for `repo`, `branch`, `tag`, `pr`, `pipeline` or `commit` commands. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
 
 ```bash
 bb pr list
@@ -92,7 +92,7 @@ bb pr task create 123 --comment-id 456 --content "Test empty input"
 bb pr task list 123 --all
 bb pr task update 123 --task-id 789 --state RESOLVED
 bb pr create --title "My PR" --source feature --destination main
-bb pr create -R acme/widgets --source-repo dev/widgets --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70
+bb pr create -R acme/widgets --source-repo acme/widgets-fork --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
 bb pipeline list
 bb pipeline list --status FAILED --trigger-type MANUAL --limit 5
@@ -105,6 +105,23 @@ bb commit report delete --commit 110daa97 --id mysystem-001
 bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
+
+#### Repositories and forks
+
+New repositories and forks are private by default. Use `--public` to let anyone read them. Specify the full target for `repo create`. `repo update` checks that the repository exists and changes only the settings you supply.
+
+```bash
+bb repo list --workspace acme
+bb repo create -R acme/widgets --project-key APP
+bb repo get -R acme/widgets --output json
+bb repo update -R acme/widgets --description "Widget library"
+bb repo fork create -R acme/widgets --name widgets-fork
+bb repo fork list -R acme/widgets --all
+```
+
+Since July 1, 2026, [new forks must stay in the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/). Select the parent with `-R` and give the fork a distinct slug with `--name`.
+
+**Deletion is irreversible.** `bb repo delete` never infers the target from Git. Specify the target explicitly, for example `-R acme/obsolete`. Repeating it with `--confirm acme/obsolete` deletes the repository without another prompt.
 
 #### Branches and tags
 
@@ -237,7 +254,8 @@ bb completion zsh
 | Group | Subcommands |
 |-------|-------------|
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
-| `bb repo` | `list` |
+| `bb repo` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
+| `bb repo fork` | `list`, `create` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
@@ -280,7 +298,7 @@ After a pending merge, pass the last path segment of `status_url` to `bb pr merg
 
 Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
-`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+`repo delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
@@ -350,7 +368,11 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 
 | Command | Required scopes |
 |---------|-----------------|
-| `bb repo list` | `read:repository` |
+| `bb repo list/get`, `bb repo fork list` | `read:repository:bitbucket` |
+| `bb repo create` | `admin:repository:bitbucket` |
+| `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |
+| `bb repo delete` | `read:repository:bitbucket`, `delete:repository:bitbucket` |
+| `bb repo fork create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |
