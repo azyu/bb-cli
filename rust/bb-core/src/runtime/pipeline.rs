@@ -677,7 +677,8 @@ fn run_summary(value: &Value, uuid: &str) -> Value {
     if let Some(number) = value["build_number"].as_u64() {
         summary["build_number"] = json!(number);
     }
-    if let Some(name @ ("PENDING" | "IN_PROGRESS" | "COMPLETED")) = value["state"]["name"].as_str()
+    if let Some(name @ ("PARSING" | "PENDING" | "IN_PROGRESS" | "COMPLETED")) =
+        value["state"]["name"].as_str()
     {
         summary["state"] = json!({"name":name});
     }

@@ -221,7 +221,7 @@ bb pipeline run --branch main --yaml build.yml
 cat build.yml | bb pipeline run --branch main --custom test --yaml -
 ```
 
-`--yaml`과 함께 `--tag`, `--commit`, `--pr`, `--variables`를 쓸 수 없습니다. CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다.
+`--yaml`과 함께 `--tag`, `--commit`, `--pr`, `--variables`를 쓸 수 없습니다. CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다. Bitbucket은 실행 요청을 접수한 뒤에 YAML 구조를 검사합니다. 결과는 `bb pipeline get`으로 확인하세요.
 
 #### 워크스페이스 코드 검색
 

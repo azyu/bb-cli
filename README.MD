@@ -221,7 +221,7 @@ bb pipeline run --branch main --yaml build.yml
 cat build.yml | bb pipeline run --branch main --custom test --yaml -
 ```
 
-With `--yaml`, omit `--tag`, `--commit`, `--pr` and `--variables`. Output is limited to the pipeline UUID, build number and state.
+With `--yaml`, omit `--tag`, `--commit`, `--pr` and `--variables`. Output is limited to the pipeline UUID, build number and state. Bitbucket checks the structure of the YAML after it accepts the run. Use `bb pipeline get` to check the result.
 
 #### Search workspace code
 
