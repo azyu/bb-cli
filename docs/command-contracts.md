@@ -791,7 +791,7 @@ Use `bb pipeline steps <selector>` to find the step UUID. Each command below req
 
 ### `bb pipeline run`
 
-Send one JSON `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WORKSPACE/REPO`, `--workspace` and `--repo`, or a Bitbucket Git origin. Choose one target.
+Send one `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WORKSPACE/REPO`, `--workspace` and `--repo`, or a Bitbucket Git origin. By default the CLI sends JSON for one of these targets.
 
 | Target | Flags | Selector |
 |---|---|---|
@@ -803,8 +803,18 @@ Send one JSON `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WO
 - `--pr` conflicts with `--branch`, `--tag` and `--custom`. The PR branch flags, `--destination-commit` and `--selector-pattern` require `--pr`. Quote patterns to preserve spaces and wildcards. Blank names and patterns are invalid.
 - `--variables FILE` requires `--custom`. Use `--variables -` for stdin. Supply a JSON array such as `[{"key":"REGION","value":"west"},{"key":"PIN","value":"example","secured":true}]`. Each entry needs string `key` and `value` fields. Optional `secured` must be a boolean and defaults to false. Values retain whitespace and may be empty.
 - Keys are case-sensitive and unique. Use ASCII letters, digits and underscores. The first character cannot be a digit. The value limit is 120,000 characters. Reject unknown or duplicate fields, invalid types, unreadable input and incompatible flags before any request.
+
+For an on-demand run, use `--branch NAME --yaml FILE` or `--branch NAME --yaml -` (stdin). Bitbucket uses the supplied configuration for this run only.
+
+- Supply the short name of an existing branch. Add `--custom PATTERN` to select a definition from the supplied YAML. The CLI sends the original bytes as `application/yaml`, including CRLF and any final newline.
+- A missing `--branch`, repeated `--yaml`, or a conflict with `--tag`, `--commit`, PR flags or `--variables` exits 2. An invalid branch name, blank selector, unreadable file, or empty or whitespace-only input exits 1. These failures send no request.
+- Only a direct HTTP 201 with a pipeline object and a valid UUID confirms an on-demand run. The CLI ignores `Location` and never follows redirects or retries the POST.
+- Exit 0 means that Bitbucket accepted the run. It does not mean that the definition is valid. Bitbucket rejects a YAML syntax error with HTTP 400. It accepts other mistakes, such as an unknown step key or a `--custom` name that the YAML does not define. The state is then `PARSING` at first, and the pipeline fails later. Check the result with `bb pipeline get`.
+
+Output and errors
+
 - HTTP 201 with a pipeline UUID confirms creation. `--output text` (default) prints the UUID and state plus ref, build number and URL when available. `--output json` returns the pipeline object without `variables`.
-- With `--variables`, both output modes expose only `uuid`, `build_number` and `state.name` when available. HTTP failures omit server message text. Check the run status before retrying an unconfirmed submission.
+- With `--variables` or `--yaml`, both output modes expose only `uuid`, `build_number` and `state.name` when available. HTTP failures omit server messages and request URLs. Check the run status before retrying an unconfirmed submission.
 
 ### `bb pipeline stop`
 - Alias: `bb pipeline cancel`

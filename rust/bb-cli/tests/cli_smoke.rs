@@ -5493,6 +5493,9 @@ fn pipeline_run_blank_custom_fails_before_request() {
 
 const PIPELINES_PATH: &str = "/2.0/repositories/acme/widgets/pipelines";
 
+#[path = "cli_smoke/pipeline_run_yaml.rs"]
+mod pipeline_run_yaml;
+
 #[test]
 fn pipeline_run_sends_exact_tag_commit_and_pinned_ref_targets() {
     for (args, target) in [
@@ -5899,9 +5902,10 @@ fn pipeline_run_rejects_unconfirmed_writes_and_never_replays_or_echoes_variables
 }
 
 #[test]
-fn pipeline_run_help_and_completions_include_targets_and_variables() {
+fn pipeline_run_help_and_completions_include_targets_and_inputs() {
     for args in [
         &["pipeline", "run", "--help"][..],
+        &["skill"],
         &["completion", "bash"],
         &["completion", "zsh"],
         &["completion", "fish"],
@@ -5923,6 +5927,7 @@ fn pipeline_run_help_and_completions_include_targets_and_variables() {
             "--destination-commit",
             "--selector-pattern",
             "--variables",
+            "--yaml",
         ] {
             assert!(text.contains(flag), "{args:?} missing {flag}");
         }

@@ -34,6 +34,7 @@ enum RequestBody {
     Json(Value),
     RepositoryUpdate(Value),
     SensitiveJson(Value),
+    Yaml(Vec<u8>),
     Multipart(Form),
 }
 
@@ -536,6 +537,25 @@ impl Client {
             RequestBody::Json(body)
         };
         let response = self.send_request(Method::POST, path, &[], Some(payload))?;
+        Self::created_pipeline(response)
+    }
+
+    pub(crate) fn run_yaml_pipeline(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        yaml: Vec<u8>,
+    ) -> Result<Value, CliError> {
+        let response = self.send_url_with_redirects(
+            Method::POST,
+            self.request_url(path, query)?,
+            Some(RequestBody::Yaml(yaml)),
+            false,
+        )?;
+        Self::created_pipeline(response)
+    }
+
+    fn created_pipeline(response: Response) -> Result<Value, CliError> {
         let status = response.status();
         let unconfirmed = || CliError::Api {
             status: status.as_u16(),
@@ -692,7 +712,10 @@ impl Client {
     ) -> Result<Response, CliError> {
         let upload = matches!(body, Some(RequestBody::Multipart(_)));
         // Even a short error message can echo values from a sensitive request.
-        let allow_summary = !matches!(body, Some(RequestBody::SensitiveJson(_)));
+        let allow_summary = !matches!(
+            body,
+            Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_))
+        );
         for _ in 0..=10 {
             let request = self.authenticated_request(method.clone(), url)?;
             let request = match body.take() {
@@ -702,6 +725,9 @@ impl Client {
                 Some(RequestBody::RepositoryUpdate(payload)) => {
                     request.header(header::IF_MATCH, "*").json(&payload)
                 }
+                Some(RequestBody::Yaml(bytes)) => request
+                    .header(header::CONTENT_TYPE, "application/yaml")
+                    .body(bytes),
                 Some(RequestBody::Multipart(form)) => request.multipart(form),
                 None => request,
             };

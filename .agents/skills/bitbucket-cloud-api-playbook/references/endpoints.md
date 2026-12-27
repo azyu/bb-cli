@@ -52,7 +52,7 @@
 - Read case output with `GET .../steps/{step_uuid}/test_reports/test_cases/{test_case_uuid}/test_case_reasons`.
 - Request a start with `POST .../steps/{step_uuid}/start` without a body. Only HTTP 202 confirms acceptance. Preserve `Location` when present.
 - Pipeline log: `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps/{step_uuid}/log`
-- Pipeline run: `POST /repositories/{workspace}/{repo_slug}/pipelines`
+- Run a pipeline with `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use JSON by default. For on-demand branch runs, send the original bytes as `application/yaml` with `target.type=pipeline_ref_target`, `target.ref_type=branch` and `target.ref_name` in the query. An optional custom selector adds `target.selector.type=custom` and `target.selector.pattern`. Require a direct HTTP 201 with the pipeline. Never send variable values in the query or request branch creation.
 - Pipeline stop: `POST /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/stopPipeline`
 - Read history with `GET /repositories/{workspace}/{repo_slug}/commits` or `.../commits/{revision}`. Read one SHA with `GET .../commit/{commit}`.
 - Compare one revision or `SOURCE..DESTINATION` with `GET .../diff/{spec}`, `.../diffstat/{spec}` or `.../patch/{spec}`. Encode the whole spec as one segment. Follow `next` for history and diffstat. Preserve the raw bytes of diffs and patches.

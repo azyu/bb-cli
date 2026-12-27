@@ -579,6 +579,7 @@ pub struct PipelineRunRequest {
     pub destination_commit: Option<String>,
     pub selector_pattern: Option<String>,
     pub variables: Option<String>,
+    pub yaml: Option<PathBuf>,
     pub profile: Option<String>,
     pub output: String,
 }
