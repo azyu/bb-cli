@@ -198,6 +198,13 @@ bb pipeline step test-cases 123 --step "{step-uuid}" --all
 bb pipeline step test-case-reasons 123 --step "{step-uuid}" --test-case "{case-uuid}"
 ```
 
+Read the first 4096 bytes of the step log or the last 4096 bytes of a service log. Omit `--range` for the whole log.
+
+```bash
+bb pipeline log 123 --step "{step-uuid}" --range 0-4095
+bb pipeline log 123 --step "{step-uuid}" --log-uuid "{service-uuid}" --range=-4096
+```
+
 For a `PENDING` step at stage `PAUSED` or `HALTED`, use `bb pipeline step start 123 --step "{step-uuid}"`. HTTP 202 means Bitbucket accepted the request. Check progress with `step get`.
 
 #### Run a pipeline

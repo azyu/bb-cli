@@ -767,21 +767,14 @@ Use `bb pipeline steps <selector>` to find the step UUID. Each command below req
 - Any other start response exits 1, including permission denial (403), a missing step (404), an invalid state (409) or another 2xx status. Invalid identifiers and unsupported output formats exit 1 before any request. Conflicting pipeline selectors or flags on the wrong command exit 2.
 
 ### `bb pipeline log`
-- Purpose: Get the raw log for a pipeline step on a pipeline selected by UUID or build number.
-- Required flags:
-  - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
-  - exactly one of positional `<selector>` (build number or brace-wrapped UUID), `--uuid`, or `--build`
-  - `--step`
-- Optional flags:
-  - `--output` (`text` default, `json`)
-- Output:
-  - `text`: raw pipeline step log payload
-  - `json`: object with `pipeline_uuid`, `step_uuid`, and `log`
-- Failure behavior:
-  - Missing required flags -> non-zero exit
-  - Passing positional `<selector>` together with `--uuid` or `--build` -> non-zero exit
-  - Invalid positional `<selector>`, `--uuid`, `--build`, or `--step` value -> non-zero exit
-  - Unsupported output -> non-zero exit
+
+Read the whole step log by default. Supply `--step <UUID>` and one pipeline selector. Pass a positive build number or `{pipeline-uuid}` positionally, or use `--build <number>` or `--uuid <UUID>`. Use `-R <workspace>/<repo>` or `--workspace` and `--repo` to override the Bitbucket Git origin.
+
+- `--log-uuid <UUID>` selects a container log. Use the step UUID for the build container or the service container UUID for a service.
+- `--range` accepts one byte range. Offsets start at zero and include both ends. `--range 0-4095` reads up to 4096 bytes. `--range 4096-` reads from byte 4096 to the end. `--range=-4096` reads the last 4096 bytes or the entire log if shorter.
+- `--output text` (default) preserves range bytes even if a boundary splits a UTF-8 character. `--output json` returns `pipeline_uuid`, `step_uuid` and `log`. An explicit container adds `log_uuid`. JSON requires a valid UTF-8 range.
+- Conflicting selectors and repeated options exit 2. Invalid identifiers, ranges and output formats exit 1 before any request.
+- A missing log (404), unsatisfiable range (416), ignored range (200), inconsistent partial response or redirect to another origin exits 1 without printing log data. The CLI never retries a range as a whole-log request.
 
 ### `bb pipeline run`
 

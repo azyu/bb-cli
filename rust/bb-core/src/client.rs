@@ -9,6 +9,9 @@ use serde_json::Value;
 use crate::config::Profile;
 use crate::error::CliError;
 
+mod log_range;
+pub(crate) use log_range::LogRange;
+
 #[derive(Debug, Deserialize)]
 struct ListPage {
     values: Vec<Value>,
@@ -694,10 +697,21 @@ impl Client {
 
     fn send_url_with_redirects(
         &self,
+        method: Method,
+        url: Url,
+        body: Option<RequestBody>,
+        follow_redirects: bool,
+    ) -> Result<Response, CliError> {
+        self.send(method, url, body, follow_redirects, None)
+    }
+
+    fn send(
+        &self,
         mut method: Method,
         mut url: Url,
         mut body: Option<RequestBody>,
         follow_redirects: bool,
+        range: Option<&str>,
     ) -> Result<Response, CliError> {
         // Even a short error message can echo values from a sensitive request.
         let allow_summary = !matches!(
@@ -705,7 +719,12 @@ impl Client {
             Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_))
         );
         for _ in 0..=10 {
-            let request = self.authenticated_request(method.clone(), url)?;
+            let mut request = self.authenticated_request(method.clone(), url)?;
+            if let Some(range) = range {
+                request = request
+                    .header(header::RANGE, range)
+                    .header(header::ACCEPT_ENCODING, "identity");
+            }
             let request = match body.take() {
                 Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
                     request.json(&payload)

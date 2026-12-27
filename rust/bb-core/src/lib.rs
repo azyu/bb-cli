@@ -561,6 +561,8 @@ pub struct PipelineLogRequest {
     pub build: Option<String>,
     pub positional_selector: Option<String>,
     pub step: Option<String>,
+    pub log_uuid: Option<String>,
+    pub range: Option<String>,
     pub profile: Option<String>,
     pub output: String,
 }
