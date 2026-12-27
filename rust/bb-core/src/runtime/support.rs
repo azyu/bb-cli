@@ -152,6 +152,15 @@ pub(super) fn optional_trimmed(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
+pub(super) fn review_id(name: &str, value: Option<&str>) -> Result<u64, CliError> {
+    let value = required_string(&format!("{name} is required"), value)?;
+    value
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id > 0 && value.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or_else(|| CliError::InvalidInput(format!("{name} must be a positive integer")))
+}
+
 pub(super) fn is_relative_file_path(path: &str) -> bool {
     !path.contains('\\')
         && !path.chars().any(char::is_control)

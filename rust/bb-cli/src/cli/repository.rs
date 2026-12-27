@@ -131,8 +131,12 @@ pub(super) fn apply_repository_target(
             }
         },
         Request::Commit(request) => match request {
-            CommitRequest::Help | CommitRequest::ReportHelp | CommitRequest::StatusHelp => {
-                unsupported_repository_target()
+            CommitRequest::Help
+            | CommitRequest::CommentHelp
+            | CommitRequest::ReportHelp
+            | CommitRequest::StatusHelp => unsupported_repository_target(),
+            CommitRequest::Review(request) => {
+                set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
             CommitRequest::Read(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)

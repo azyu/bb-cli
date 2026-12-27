@@ -60,7 +60,7 @@ Core API groups for CLI MVP:
 - Pull Requests: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/
 - [Merge queues](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-merge-queues/)
 - Pipelines: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/
-- [Commits and comparisons](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/)
+- [Commit history, comparisons and reviews](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/)
 - Reports (Code Insights): https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/
 - Issues and Wiki: no longer applicable. Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58. Announcement: https://community.atlassian.com/forums/Bitbucket-articles/Announcing-sunset-of-Bitbucket-Issues-and-Wikis/ba-p/3193882
 
@@ -194,6 +194,12 @@ Operational UX:
 - [`GET /repositories/{workspace}/{repo_slug}/commits`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-commits-get) covers all branches and tags. Append `/{revision}` for history from a hash or ref. Follow the iterator's `next` link. Singular `GET /repositories/{workspace}/{repo_slug}/commit/{commit}` takes a SHA-1. These reads and the comparisons below require `read:repository:bitbucket`.
 - [`GET /repositories/{workspace}/{repo_slug}/diff/{spec}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-diff-spec-get) returns raw bytes. `GET /repositories/{workspace}/{repo_slug}/diffstat/{spec}` returns a paginated JSON list. One commit compares against its first parent. For `SOURCE..DESTINATION`, `topic=true` compares the source to the merge base and `topic=false` compares it to the destination. Only the diff parameter description specifies `true` as the default.
 - [`GET /repositories/{workspace}/{repo_slug}/patch/{spec}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-patch-spec-get) returns one patch or a source-side series with commit headers. All three comparison endpoints document HTTP 555 for timeouts.
+- [`GET|POST /repositories/{workspace}/{repo_slug}/commit/{commit}/comments`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-commit-commit-comments-get)
+  - GET returns HTTP 200 with a page of general and inline comments. The default order is oldest first. Bitbucket accepts `q` and `sort`.
+  - [POST](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-commit-commit-comments-post) takes `content.raw` and an optional `parent.id` for a reply.
+- [`GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/comments/{comment_id}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-commit-commit-comments-comment-id-put)
+  - GET returns HTTP 200. PUT changes only `content.raw`. Both POST and PUT document HTTP 201 with a `Location` header and no response body schema. DELETE returns HTTP 204. Bitbucket retains a deleted parent with visible replies.
+- [`POST|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/approve`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/#api-repositories-workspace-repo-slug-commit-commit-approve-post) requires explicit repository access. Neither request takes a body. POST returns HTTP 200 with the participant. DELETE returns HTTP 204.
 - `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
 - `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`
   - The published OpenAPI lists only `read:repository:bitbucket` for all four operations, including `PUT` and `DELETE`.
@@ -224,6 +230,7 @@ General developer preset (recommended):
 The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) and [update comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) endpoints each list `read:pullrequest:bitbucket` for API tokens. Comment deletion and all five PR task operations list the same scope.
 
 Add only when needed:
+- [Commit comments](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) use `read:repository:bitbucket` for all five operations. Approval requires both `read:repository:bitbucket` and `write:repository:bitbucket`. Withdrawal requires `write:repository:bitbucket`.
 - Branch and tag reads require `read:repository:bitbucket`. Creation also requires `write:repository:bitbucket`. Deletion requires `write:repository:bitbucket`.
 - To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
 - To create or update snippets, include both `read:snippet:bitbucket` and `write:snippet:bitbucket`. The [API token permissions](https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/) list these separately.
@@ -260,6 +267,7 @@ Rust migration decisions:
   - `bb pipeline step get|test-report|test-cases|test-case-reasons|start`
   - `bb commit list|get|diff|diffstat|patch`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`
+  - `bb commit comment list|get|create|update|delete`, `bb commit approve|unapprove`
   - `bb completion`
   - `bb version`
   - `bb skill`

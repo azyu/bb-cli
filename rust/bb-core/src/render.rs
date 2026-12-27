@@ -66,7 +66,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO with branch, tag, pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO with branch, tag, pr, pipeline and commit commands. Inside a Bitbucket clone, bb can infer the repository.\n",
         version::display_version()
     )
 }
@@ -122,7 +122,11 @@ pub fn pipeline_step_usage() -> &'static str {
 }
 
 pub fn commit_usage() -> &'static str {
-    "Commit operations\n\nUsage:\n  bb commit <command>\n\nCommands:\n  list      List history across all refs or from --revision\n  get       Show a commit by hash (alias: view)\n  diff      Write raw diff bytes\n  diffstat  List changed files and line counts\n  patch     Write raw patch bytes or a patch series\n  report    Manage Code Insights reports on a commit\n  status    Manage build statuses on a commit\n\nCompare one revision with its first parent or pass SOURCE..DESTINATION (source first).\n"
+    "Commit operations\n\nUsage:\n  bb commit <command>\n\nCommands:\n  list       List history across all refs or from --revision\n  get        Show a commit by hash (alias: view)\n  diff       Write raw diff bytes\n  diffstat   List changed files and line counts\n  patch      Write raw patch bytes or a patch series\n  comment    Manage comments on a specific commit\n  approve    Approve a commit with --commit <SHA>\n  unapprove  Withdraw your approval with --commit <SHA>\n  report     Manage Code Insights reports on a commit\n  status     Manage build statuses on a commit\n\nCompare one revision with its first parent or pass SOURCE..DESTINATION (source first).\n"
+}
+
+pub fn commit_comment_usage() -> &'static str {
+    "Commit comments\n\nUsage:\n  bb commit comment <command> --commit <SHA> [options]\n\nCommands:\n  list [--all]                            List comments, oldest first by default\n  get --comment-id <ID>                   Show one comment (alias: view)\n  create [--parent <ID>]                  Post a comment or reply\n  update --comment-id <ID>                Replace comment text (alias: edit)\n  delete --comment-id <ID>                Delete a comment without prompting\n\nFor create and update, use --content <TEXT> or --input <FILE> (- for stdin).\n"
 }
 
 pub fn commit_report_usage() -> &'static str {
@@ -167,13 +171,16 @@ pub fn bash_completion_script() -> &'static str {
     esac
     return
   fi
-  local i choices group="" action=""
+  local i choices group="" action="" sub=""
   for ((i=1; i<COMP_CWORD; i++)); do
     case "${COMP_WORDS[i]}" in
       -R|--repository|--profile|--workspace|--repo) ((i+=1)); continue;;
       --*=*|-R?*) continue;;
     esac
-    if [[ -z "$group" ]]; then group="${COMP_WORDS[i]}"; else action="${COMP_WORDS[i]}"; break; fi
+    if [[ -z "$group" ]]; then group="${COMP_WORDS[i]}"; continue; fi
+    if [[ -n "$action" ]]; then sub="${COMP_WORDS[i]}"; break; fi
+    action="${COMP_WORDS[i]}"
+    [[ "$group" == commit && "$action" == comment ]] || break
   done
   if [[ "$group" == commit ]]; then
     choices="--workspace --repo -R --repository --profile --help"
@@ -186,9 +193,28 @@ pub fn bash_completion_script() -> &'static str {
       diff:*)     choices+=" --topic";;
       diffstat:*) choices+=" --topic --all -L --limit --fields --json-fields --output";;
       patch:*)    ;;
+      comment:*|approve:*|unapprove:*)
+        choices+=" --commit --output"
+        case "$sub:$prev" in
+          list:--output) choices="table json";;
+          *:--output)    choices="text json";;
+          *:--input)
+            local file
+            COMPREPLY=()
+            while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
+            return
+            ;;
+          list:*)          choices+=" --all --q --sort --fields";;
+          get:*|view:*)    choices+=" --comment-id --fields";;
+          create:*)        choices+=" --content --body --input --parent";;
+          update:*|edit:*) choices+=" --comment-id --content --body --input";;
+          delete:*)        choices+=" --comment-id";;
+          *) [[ "$action" == comment ]] && choices="list get view create update edit delete";;
+        esac
+        ;;
       report:*)   choices="list get put delete";;
       status:*)   choices="list get view create update edit";;
-      *)          choices="list get view diff diffstat patch report status";;
+      *)          choices="list get view diff diffstat patch report status comment approve unapprove";;
     esac
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
@@ -291,13 +317,16 @@ pub fn zsh_completion_script() -> &'static str {
     r#"#compdef bb
 _bb() {
   local -a commands subcmds
-  local group="" action="" i
+  local group="" action="" sub="" i
   for ((i=2; i<CURRENT; i++)); do
     case "$words[i]" in
       -R|--repository|--profile|--workspace|--repo) ((i+=1)); continue;;
       --*=*|-R?*) continue;;
     esac
-    if [[ -z "$group" ]]; then group="$words[i]"; else action="$words[i]"; break; fi
+    if [[ -z $group ]]; then group=$words[i]; continue; fi
+    if [[ -n $action ]]; then sub=$words[i]; break; fi
+    action=$words[i]
+    [[ $group == commit && $action == comment ]] || break
   done
   if [[ $group == commit ]]; then
     subcmds=(--workspace --repo -R --repository --profile --help)
@@ -310,9 +339,23 @@ _bb() {
       diff:*)     subcmds+=(--topic);;
       diffstat:*) subcmds+=(--topic --all -L --limit --fields --json-fields --output);;
       patch:*)    ;;
+      comment:*|approve:*|unapprove:*)
+        subcmds+=(--commit --output)
+        case "$sub:${words[CURRENT-1]}" in
+          list:--output) subcmds=(table json);;
+          *:--output)    subcmds=(text json);;
+          *:--input)     _files; return;;
+          list:*)          subcmds+=(--all --q --sort --fields);;
+          get:*|view:*)    subcmds+=(--comment-id --fields);;
+          create:*)        subcmds+=(--content --body --input --parent);;
+          update:*|edit:*) subcmds+=(--comment-id --content --body --input);;
+          delete:*)        subcmds+=(--comment-id);;
+          *) [[ $action == comment ]] && subcmds=(list get view create update edit delete);;
+        esac
+        ;;
       report:*)   subcmds=(list get put delete);;
       status:*)   subcmds=(list get view create update edit);;
-      *)          subcmds=(list get view diff diffstat patch report status);;
+      *)          subcmds=(list get view diff diffstat patch report status comment approve unapprove);;
     esac
     compadd -- $subcmds
     return
@@ -460,6 +503,13 @@ function __bb_repo_at
     argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
     if not set -q argv[1]
         contains -- group $wanted
+    else if test "$kind" = commit; and test "$argv[1]" = comment
+        argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
+        if set -q argv[1]
+            contains -- "comment:$argv[1]" $wanted
+        else
+            contains -- comment $wanted
+        end
     else
         contains -- $argv[1] $wanted; or contains -- "$kind:$argv[1]" $wanted
     end
@@ -523,7 +573,7 @@ complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcomm
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -r -F -l variables
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -x -l output -a "text json"
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -l help
-complete -c bb -f -n '__bb_repo_at commit group' -a "list get view diff diffstat patch report status"
+complete -c bb -f -n '__bb_repo_at commit group' -a "list get view diff diffstat patch report status comment approve unapprove"
 complete -c bb -f -n '__bb_repo_at commit report' -a "list get put delete"
 complete -c bb -f -n '__bb_repo_at commit status' -a "list get view create update edit"
 complete -c bb -n '__bb_repo_at commit list get view diff diffstat patch' -x -s R -l workspace -l repo -l repository -l profile
@@ -535,6 +585,18 @@ complete -c bb -n '__bb_repo_at commit list get view diffstat' -x -l fields -l j
 complete -c bb -n '__bb_repo_at commit list diffstat' -x -l output -a "table json"
 complete -c bb -n '__bb_repo_at commit get view' -x -l output -a "text json"
 complete -c bb -n '__bb_repo_at commit diff diffstat' -x -l topic -a "true false"
+complete -c bb -f -n '__bb_repo_at commit comment' -a "list get view create update edit delete"
+complete -c bb -n '__bb_repo_at commit comment:list comment:get comment:view comment:create comment:update comment:edit comment:delete approve unapprove' -x -l commit -l workspace -l repo -s R -l repository -l profile
+complete -c bb -f -n '__bb_repo_at commit comment:list comment:get comment:view comment:create comment:update comment:edit comment:delete approve unapprove' -l help
+complete -c bb -n '__bb_repo_at commit comment:list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at commit comment:get comment:view comment:create comment:update comment:edit comment:delete approve unapprove' -x -l output -a "text json"
+complete -c bb -f -n '__bb_repo_at commit comment:list' -l all
+complete -c bb -n '__bb_repo_at commit comment:list' -x -l q -l sort
+complete -c bb -n '__bb_repo_at commit comment:list comment:get comment:view' -x -l fields
+complete -c bb -n '__bb_repo_at commit comment:get comment:view comment:update comment:edit comment:delete' -x -l comment-id
+complete -c bb -n '__bb_repo_at commit comment:create comment:update comment:edit' -x -l content -l body
+complete -c bb -n '__bb_repo_at commit comment:create comment:update comment:edit' -r -F -l input
+complete -c bb -n '__bb_repo_at commit comment:create' -x -l parent
 complete -c bb -f -n '__fish_seen_subcommand_from completion' -a "bash zsh fish powershell""#
 }
 
@@ -549,7 +611,7 @@ pub fn powershell_completion_script() -> &'static str {
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','merge-status','merge-queue','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
     'pipeline'   = @('list','get','steps','step','log','run','stop','cancel')
-    'commit'     = @('list','get','view','diff','diffstat','patch','report','status')
+    'commit'     = @('list','get','view','diff','diffstat','patch','report','status','comment','approve','unapprove')
     'completion' = @('bash','zsh','fish','powershell')
   }
   $commitSubcmds = @{
@@ -562,10 +624,14 @@ pub fn powershell_completion_script() -> &'static str {
   $previous = if ($wordToComplete) { $commandAst.CommandElements[-2] } else { $commandAst.CommandElements[-1] }
   $group = $null
   $action = $null
+  $sub = $null
   for ($i = 1; $i -lt $tokens.Count; $i++) {
     if ($tokens[$i] -in '-R','--repository','--profile','--workspace','--repo') { $i++; continue }
     if ($tokens[$i] -match '^--.+=' -or $tokens[$i] -like '-R?*') { continue }
-    if (!$group) { $group = $tokens[$i] } else { $action = $tokens[$i]; break }
+    if (!$group) { $group = $tokens[$i]; continue }
+    if ($action) { $sub = $tokens[$i]; break }
+    $action = $tokens[$i]
+    if ($group -ne 'commit' -or $action -ne 'comment') { break }
   }
   if ($group -eq 'commit') {
     if ($action -in 'report','status') {
@@ -573,7 +639,20 @@ pub fn powershell_completion_script() -> &'static str {
     } elseif ($previous.Extent.Text -eq '--topic') {
       $choices = 'true','false'
     } elseif ($previous.Extent.Text -eq '--output') {
-      $choices = if ($action -in 'list','diffstat') { 'table','json' } else { 'text','json' }
+      $choices = if ($action -in 'list','diffstat' -or $sub -eq 'list') { 'table','json' } else { 'text','json' }
+    } elseif ($action -eq 'comment' -and $previous.Extent.Text -eq '--input') {
+      return
+    } elseif ($action -eq 'comment' -and (!$sub -or $sub -eq $wordToComplete)) {
+      $choices = 'list','get','view','create','update','edit','delete'
+    } elseif ($action -in 'comment','approve','unapprove') {
+      $choices = '--commit --output --workspace --repo -R --repository --profile --help' -split ' '
+      $choices += switch ($sub) {
+        'list' { '--all','--q','--sort','--fields' }
+        { $_ -in 'get','view' } { '--comment-id','--fields' }
+        'create' { '--content','--body','--input','--parent' }
+        { $_ -in 'update','edit' } { '--comment-id','--content','--body','--input' }
+        'delete' { '--comment-id' }
+      }
     } elseif ($action -in 'list','get','view','diff','diffstat','patch') {
       $choices = '--workspace --repo -R --repository --profile --help' -split ' '
       if ($action -eq 'list') { $choices += '--revision' }
@@ -1326,6 +1405,37 @@ pub(crate) fn write_commit(
         }
     }
     Ok(())
+}
+
+pub(crate) fn commit_comment_content(value: &Value) -> &str {
+    if value["deleted"] == true {
+        "[deleted]"
+    } else {
+        value["content"]["raw"].as_str().unwrap_or("-")
+    }
+}
+
+pub(crate) fn commit_comments_table(values: &[Value]) -> String {
+    let id = |v: &Value| {
+        v.as_u64()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "-".into())
+    };
+    let rows = values
+        .iter()
+        .map(|value| {
+            vec![
+                id(&value["id"]),
+                id(&value["parent"]["id"]),
+                value["user"]["display_name"]
+                    .as_str()
+                    .unwrap_or("-")
+                    .to_string(),
+                compact_text(commit_comment_content(value), 60),
+            ]
+        })
+        .collect::<Vec<_>>();
+    render_table(&["ID", "PARENT", "AUTHOR", "CONTENT"], &rows)
 }
 
 pub fn render_commit_report_table(values: &[Value]) -> String {

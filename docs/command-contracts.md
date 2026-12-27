@@ -779,7 +779,7 @@ Send one JSON `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WO
 
 ## `bb commit`
 
-Use `-R WORKSPACE/REPO`, `--workspace` and `--repo`, or the local Bitbucket origin. `bb commit`, `bb commit report` and `bb commit status` without a subcommand print their usage.
+Use `-R WORKSPACE/REPO`, `--workspace` and `--repo`, or the local Bitbucket origin. `bb commit`, `bb commit comment`, `bb commit report` and `bb commit status` without a subcommand print their usage.
 
 `list` and `diffstat` return the first page by default. Use `--all` for every page or `-L, --limit <N>` for up to N items. Empty JSON lists return `[]`. A nonpositive limit or combining the two flags exits 2.
 
@@ -928,6 +928,32 @@ Shared flags for every `bb commit status` subcommand:
 - Failure behavior:
   - Combining `--input` with any body field flag (`--state`, `--url`, `--name`, `--description`, `--refname`) -> non-zero exit before any request
   - Missing or invalid `--commit`, `--key`, `--state`, no update field provided, or invalid/non-object JSON body -> non-zero exit before any request
+
+### `bb commit comment`
+
+Specify a hexadecimal SHA-1 or prefix with `--commit <SHA>`. A comment ID is a positive integer from the selected commit. These commands do not use a PR ID.
+
+| Command after `bb commit comment` | Behavior |
+|---|---|
+| `list` | List general and inline comments, oldest first by default. Pass `--q`, `--sort` and `--fields` to Bitbucket. Use `--all` to follow every `next` link. Include `next` when combining `--fields` with `--all`. |
+| `get` (alias `view`) | Read one comment by `--comment-id <ID>`. Use `--fields` for a partial response. |
+| `create` | Post a new comment. Add `--parent <ID>` to reply to a comment on the same commit. |
+| `update` (alias `edit`) | Replace only the text of `--comment-id <ID>`. |
+| `delete` | Delete `--comment-id <ID>` without prompting. A deleted parent can remain visible with `deleted: true` and blank content. |
+
+- For `create` and `update`, pass either `--content <TEXT>` (alias `--body`) or `--input <FILE>`. Use `--input -` for stdin. The input is plain UTF-8 text. The CLI rejects blank text and preserves all other whitespace, including trailing newlines.
+- `list` defaults to `--output table` with `ID`, `PARENT`, `AUTHOR` and `CONTENT`. `--output json` returns an array, including `[]` for an empty page. Other commands default to `--output text`. `get` shows the full text or `[deleted]`. Its JSON output preserves the API object.
+- Each read requires HTTP 200. A partial response can omit the ID. A conflicting ID, a different resource type or a malformed page fails without partial output. If a comment includes `commit.hash`, the hash must start with the requested SHA, ignoring case.
+- Both `create` and `update` require HTTP 201. Text identifies the commit and shows the comment ID and `Location` when available. JSON preserves a returned comment object with a positive ID. An update must match the requested ID. With an empty body, JSON returns `{"commit":"110daa97","action":"created","ok":true,"location":"/comments/7"}` for a creation. An update uses `"action":"updated"` and adds the numeric `comment_id`. The CLI never fetches `Location`. A missing or invalid link, embedded credentials or a link containing the configured token produces `null`.
+- `delete` requires HTTP 204. Text identifies the deleted comment and commit. JSON returns `{"commit":"110daa97","comment_id":7,"action":"deleted","ok":true}`.
+
+### `bb commit approve` and `bb commit unapprove`
+
+Use the same repository selectors and `--commit <SHA>` as for comments. These commands affect only the authenticated user's approval of the selected commit. Bitbucket requires explicit repository access.
+
+- `approve` sends a bodyless POST. HTTP 200 must return a participant with `approved: true`. The default text confirms the commit hash. `--output json` returns the participant.
+- `unapprove` sends a bodyless DELETE. Only HTTP 204 confirms removal. Text names the commit. JSON returns `{"commit":"110daa97","action":"unapproved","ok":true}`.
+- For all commit reviews, missing or invalid identifiers, blank messages, unreadable input and unsupported output modes exit 1 before HTTP. Incompatible flags exit 2. API errors and unexpected responses exit 1. Writes never follow redirects or retry. Check the commit before resubmitting an unconfirmed write.
 
 ## `bb completion`
 

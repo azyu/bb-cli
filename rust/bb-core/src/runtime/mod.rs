@@ -192,6 +192,9 @@ fn wants_json_errors(request: &Request) -> bool {
             CommitReadAction::Get { output, .. } => output.trim().eq_ignore_ascii_case("json"),
             CommitReadAction::Diff { .. } | CommitReadAction::Patch { .. } => false,
         },
+        Request::Commit(CommitRequest::Review(req)) => {
+            req.output.trim().eq_ignore_ascii_case("json")
+        }
         Request::Commit(CommitRequest::Report(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")
         }
