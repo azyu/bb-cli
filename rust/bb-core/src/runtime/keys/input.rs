@@ -51,18 +51,24 @@ pub(super) fn valid_comment(text: &str) -> bool {
         })
 }
 
-// Bitbucket can return the comment separately from the public key.
 pub(super) fn parse_key(line: &str) -> Option<(&str, &str)> {
+    let (material, comment) = split_key(line)?;
+    let (kind, encoded) = material.split_once([' ', '\t'])?;
+    let blob = STANDARD.decode(encoded.trim_start()).ok()?;
+    (valid_comment(comment) && valid_blob(kind, &blob)).then_some((material, comment))
+}
+
+// Bitbucket can store keys that `--input` rejects, such as a short RSA key or an sk- key.
+// Only check that the line is a public key, and leave its size and comment to the caller.
+pub(super) fn split_key(line: &str) -> Option<(&str, &str)> {
     let line = line.trim_matches([' ', '\t']);
     let (kind, rest) = line.split_once([' ', '\t'])?;
     let rest = rest.trim_start_matches([' ', '\t']);
     let encoded = rest.split([' ', '\t']).next()?;
     let material = &line[..line.len() - rest.len() + encoded.len()];
     let comment = rest[encoded.len()..].trim_start_matches([' ', '\t']);
-    if !valid_comment(comment) || !valid_blob(kind, &STANDARD.decode(encoded).ok()?) {
-        return None;
-    }
-    Some((material, comment))
+    let blob = STANDARD.decode(encoded).ok()?;
+    (field(&mut blob.as_slice()) == Some(kind.as_bytes())).then_some((material, comment))
 }
 
 // SSH strings and mpints have a four-byte, big-endian length prefix.
