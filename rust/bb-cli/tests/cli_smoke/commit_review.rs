@@ -136,7 +136,7 @@ fn get_preserves_inline_details_and_allows_partial_fields() {
 }
 
 #[test]
-fn create_and_update_accept_empty_201_without_fetching_location() {
+fn create_accepts_an_empty_201_without_fetching_location() {
     let server = MockServer::start();
     let content = "  첫 줄\r\n  second line  \n";
     let create = server.mock(|when, then| {
@@ -148,42 +148,19 @@ fn create_and_update_accept_empty_201_without_fetching_location() {
             .json_body(json!({"content":{"raw":content},"parent":{"id":3}}));
         then.status(201).header("location", COMMENT);
     });
-    let update = server.mock(|when, then| {
-        when.method(PUT)
-            .path(COMMENT)
-            .matches(|req| query_is(req, &[]))
-            .json_body(json!({"content":{"raw":content}}));
-        then.status(201).header("location", server.url(COMMENT));
-    });
     let other = server.mock(|_, then| {
         then.status(500);
     });
     let reply = ["comment", "create", "--body", content, "--parent", "3"];
-    let edit = [
-        "comment",
-        "update",
-        "--comment-id",
-        "7",
-        "--content",
-        content,
-    ];
     assert_eq!(
         as_json(&server, &reply),
         json!({"commit":"110daa97","action":"created","ok":true,"location":COMMENT})
     );
     assert_eq!(
-        as_json(&server, &edit),
-        json!({"commit":"110daa97","comment_id":7,"action":"updated","ok":true,"location":server.url(COMMENT)})
+        success(&server, &reply, "text"),
+        format!("Created comment on commit 110daa97\nLocation: {COMMENT}\n")
     );
-    assert_eq!(
-        success(&server, &edit, "text"),
-        format!(
-            "Updated comment #7 on commit 110daa97\nLocation: {}\n",
-            server.url(COMMENT)
-        )
-    );
-    create.assert();
-    update.assert_hits(2);
+    create.assert_hits(2);
     other.assert_hits(0);
 }
 
@@ -195,16 +172,16 @@ fn plain_text_stdin_and_file_preserve_whitespace_and_return_saved_objects() {
     let content = "  # Review\n\n\t한글  \r\n";
     fs::write(&file, content).unwrap();
     let item = json!({"type":"commit_comment","id":7,"content":{"raw":content},"extra":true});
-    for (method, path, action, input) in [
-        (POST, COMMENTS, "create", "-"),
-        (PUT, COMMENT, "edit", file.to_str().unwrap()),
+    for (method, path, status, action, input) in [
+        (POST, COMMENTS, 201, "create", "-"),
+        (PUT, COMMENT, 200, "edit", file.to_str().unwrap()),
     ] {
         let write = server.mock(|when, then| {
             when.method(method)
                 .path(path)
                 .matches(|req| query_is(req, &[]))
                 .json_body(json!({"content":{"raw":content}}));
-            then.status(201).json_body(item.clone());
+            then.status(status).json_body(item.clone());
         });
         let mut cmd = AssertCommand::from_std(bb_command());
         cmd.env("BB_CONFIG_PATH", &config).args([
@@ -238,7 +215,8 @@ fn plain_text_stdin_and_file_preserve_whitespace_and_return_saved_objects() {
 #[test]
 fn approvals_and_comment_deletion_use_bodyless_commit_endpoints() {
     let server = MockServer::start();
-    let participant = json!({"type":"participant","user":{"display_name":"Ana"},"approved":true,"state":"approved"});
+    let participant =
+        json!({"type":"participant","user":{"display_name":"Ana"},"approved":true,"state":null});
     let approve = server.mock(|when, then| {
         when.method(POST).path(APPROVE).matches(no_query_or_body);
         then.json_body(participant.clone());
@@ -295,7 +273,7 @@ fn writes_require_the_original_status_and_never_retry_or_follow_redirects() {
     ] {
         for (args, method, path, expected) in [
             (CREATE, POST, COMMENTS, 201),
-            (UPDATE, PUT, COMMENT, 201),
+            (UPDATE, PUT, COMMENT, 200),
             (
                 &["comment", "delete", "--comment-id", "7"],
                 DELETE,
@@ -350,15 +328,15 @@ fn success_status_with_an_unconfirmed_write_body_is_an_error() {
             201,
             r#"{"error":{"message":"denied"}}"#,
         ),
-        (UPDATE, PUT, COMMENT, 201, r#"{"id":8}"#),
+        (UPDATE, PUT, COMMENT, 200, r#"{"id":8}"#),
         (
             UPDATE,
             PUT,
             COMMENT,
-            201,
+            200,
             r#"{"id":7,"commit":{"hash":"deadbeef"}}"#,
         ),
-        (UPDATE, PUT, COMMENT, 201, "{"),
+        (UPDATE, PUT, COMMENT, 200, "{"),
         (&["approve"], POST, APPROVE, 200, ""),
         (&["approve"], POST, APPROVE, 200, "{}"),
         (&["approve"], POST, APPROVE, 200, r#"{"approved":false}"#),

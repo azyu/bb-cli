@@ -65,7 +65,7 @@ bb auth status --verify  # Ask Bitbucket for the current user
 
 `--verify` sends one [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get) to the profile's API. Success confirms access to the current user only. Repository permissions are a separate check.
 
-HTTP 401 means Bitbucket rejected authentication. For HTTP 403, check the token type and scope. API tokens need `read:user:bitbucket`. OAuth requires `account`. A repository, project or workspace access token can still work on its own resource even if Bitbucket denies the user lookup.
+HTTP 401 means Bitbucket rejected authentication. Bitbucket gives the same answer to a repository, project or workspace access token, because [`GET /user` does not support them](https://jira.atlassian.com/browse/BCLOUD-23528). Such a token can still work on its own resource. For HTTP 403, check the token type and scope. API tokens need `read:user:bitbucket`. OAuth requires `account`.
 
 > [!TIP]
 > To use multiple accounts, save each under a profile name. You can switch the active profile or override it for a single command:
@@ -81,6 +81,8 @@ HTTP 401 means Bitbucket rejected authentication. For HTTP 403, check the token 
 > ```
 
 ### 3. Run common commands
+
+`bb` recognizes SSH remotes on `ssh.bitbucket.org` and `bitbucket.org`, and HTTPS remotes on `bitbucket.org`.
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
 Use `-R <workspace>/<repo>` to select one repository for `repo`, `branch`, `tag`, `pr`, `pipeline`, `deployment` or `commit` commands. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
@@ -145,9 +147,9 @@ New projects are private by default. Use `--public` to make a project public. Up
 
 #### Direct permissions
 
-Use an administrator's personal API token. Specify the repository or project explicitly, even in a clone. Choose `--users` or `--groups` for a list. For one grant, pass `--user` with an Atlassian account ID or brace-wrapped UUID, or `--group` with a group slug.
+Use an administrator's personal API token. Specify the repository or project explicitly, even in a clone. Choose `--users` or `--groups` for a list. For one grant, pass `--user` with an Atlassian account ID or brace-wrapped UUID, or `--group` with a group slug. If admin.atlassian.com manages the users of the workspace, the slug is the group UUID without braces.
 
-Use the exact account ID. The CLI cannot resolve usernames. If a project account ID has no colon, `set` and `remove` first read the grant to verify the ID. This check requires `read:project:bitbucket`. Use the brace-wrapped user UUID if the check fails.
+Use the exact account ID. The CLI cannot resolve usernames. If an account ID has no colon, `set` and `remove` first read the grant to verify the ID. This check requires `read:repository:bitbucket` or `read:project:bitbucket`. Use the brace-wrapped user UUID if the check fails.
 
 ```bash
 bb repo permission list -R acme/widgets --users --all --output json
@@ -291,7 +293,7 @@ bb pipeline run --branch main --yaml build.yml
 cat build.yml | bb pipeline run --branch main --custom test --yaml -
 ```
 
-With `--yaml`, omit `--tag`, `--commit`, `--pr` and `--variables`. Output is limited to the pipeline UUID, build number and state.
+With `--yaml`, omit `--tag`, `--commit`, `--pr` and `--variables`. Output is limited to the pipeline UUID, build number and state. Bitbucket checks the structure of the YAML after it accepts the run. Use `bb pipeline get` to check the result.
 
 #### Inspect deployments and manage environments
 
@@ -307,7 +309,7 @@ bb deployment environment update e5244b8e-4f92-4cf4-a184-ff2a8189a021 --input ch
 
 Use `TEST`, `STAGING` or `PRODUCTION` for `--type`. For an update, supply the complete JSON change document in a file or use `--input -` for stdin. HTTP 202 means Bitbucket accepted the request. Check the result with `bb deployment environment get`.
 
-To delete an environment, specify the repository and repeat the exact target with `--confirm WORKSPACE/REPO/UUID`. The CLI sends DELETE without another prompt.
+To delete an environment, specify the repository and repeat the exact target with `--confirm WORKSPACE/REPO/UUID`. The CLI reads the environment first and exits 1 if it does not exist. It then sends DELETE without another prompt.
 
 [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517) announces intermittent HTTP 410 responses for writes without admin scope on January 17–28, 2027 UTC. Bitbucket rejects those writes continuously from January 29. Check the token scope before trying again.
 
@@ -327,11 +329,11 @@ The default is the first page (up to 50 files). Use `--limit N` for at most N fi
 Use `bb api` with `--method POST` and one `--file` per local file. Both operations require `write:repository:bitbucket`.
 
 ```bash
-bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md --branch docs --message "Update guide"
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 ```
 
-- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Omitting `--branch` targets the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
+- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
 - `/downloads` publishes each file under its local name in the repository’s Downloads section. A matching name replaces the existing download. Pipeline artifacts belong to a pipeline step and are managed separately.
 
 Use regular files on disk. Omit `--input` and `--paginate` for uploads. An empty HTTP 201 response prints nothing. Check the exit code. If a write fails, check the repository before retrying.
@@ -423,7 +425,7 @@ Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entr
 
 `repo delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
-For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
+For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin. Only `bb pipeline log` can follow a redirect to external log storage, and it sends no credentials there.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json
@@ -495,14 +497,14 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb repo list/get`, `bb repo fork list` | `read:repository:bitbucket` |
 | `bb repo create` | `admin:repository:bitbucket` |
 | `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |
-| `bb repo delete` | `delete:repository:bitbucket` |
+| `bb repo delete` | `read:repository:bitbucket`, `delete:repository:bitbucket` |
 | `bb repo fork create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb project list/get` | `read:project:bitbucket` |
 | `bb project create/delete` | `admin:project:bitbucket` |
 | `bb project update` | `read:project:bitbucket`, `admin:project:bitbucket` |
 | `bb repo permission list/get` | `read:repository:bitbucket` |
-| `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket` |
-| `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket` |
+| `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket`, plus `read:repository:bitbucket` for account IDs without a colon |
+| `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket`, plus `read:repository:bitbucket` for account IDs without a colon |
 | `bb project permission list/get` | `read:project:bitbucket` |
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
@@ -516,7 +518,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb project deploy-key add` | `admin:project:bitbucket`, `write:ssh-key:bitbucket` |
 | `bb project deploy-key delete` | `admin:project:bitbucket`, `delete:ssh-key:bitbucket` |
 | `bb webhook list/get` | `read:webhook:bitbucket` |
-| `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket` |
+| `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket`, plus the read scopes of the subscribed events |
 | `bb webhook delete` | `delete:webhook:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
@@ -541,7 +543,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb pipeline step start` | `write:pipeline:bitbucket` plus `read:pipeline:bitbucket` for a build number |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
 | `bb deployment list/get`, `bb deployment environment list/get` | `read:pipeline:bitbucket` for API tokens or `pipeline` for access tokens |
-| `bb deployment environment create/update/delete` | `admin:pipeline:bitbucket` for API tokens or `repository:admin` for access tokens |
+| `bb deployment environment create/update/delete` | `admin:pipeline:bitbucket` for API tokens or `repository:admin` for access tokens. `delete` also needs the read scope above |
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | [`bb commit report annotation list/get/put/bulk/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/) | `read:repository:bitbucket` |

@@ -288,6 +288,8 @@ fn list_redacts_each_callback_independently_without_hiding_ordinary_labels() {
         "stage Q",
         "hidden%2Dkey",
         "token%2d123",
+        "Build \u{1b}[31mred",
+        "see https://other.invalid/notes",
     ];
     let public = [
         "CI + CD release notifications",
@@ -438,6 +440,73 @@ fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
 }
 
 #[test]
+fn one_hook_with_a_new_event_or_no_description_never_hides_the_others() {
+    let server = MockServer::start();
+    let mut new_event = hook();
+    new_event["events"] = json!(["repo:push", "repo:branch_created"]);
+    let mut null_description = hook();
+    null_description["description"] = Value::Null;
+    let mut missing = hook();
+    missing.as_object_mut().unwrap().remove("description");
+    let values = json!([hook(), new_event, null_description, missing]);
+    let list = server.mock(|when, then| {
+        when.method(GET).path(REPO_HOOKS);
+        then.json_body(json!({"values":values}));
+    });
+    let rows = as_json(&server, &[&["list"], REPO].concat());
+    assert_eq!(rows.as_array().unwrap().len(), 4);
+    assert_eq!(rows[1]["events"], new_event["events"]);
+    assert!(rows[2]["description"].is_null() && rows[3]["description"].is_null());
+    list.assert();
+
+    let mut padded = hook();
+    padded["description"] = json!(" Builds ");
+    for current in [new_event, null_description, missing, padded] {
+        let server = MockServer::start();
+        let mut sent = json!({"url":URL,"active":true,"events":current["events"]});
+        if current["description"].is_string() {
+            sent["description"] = current["description"].clone();
+        }
+        let get = server.mock(|when, then| {
+            when.method(GET).path(path(REPO_HOOKS));
+            then.json_body(current.clone());
+        });
+        let put = server.mock(|when, then| {
+            when.method(PUT).path(path(REPO_HOOKS)).json_body(sent);
+            let mut saved = current.clone();
+            saved["active"] = json!(true);
+            if let Some(text) = current["description"].as_str() {
+                saved["description"] = json!(text.trim());
+            }
+            then.json_body(saved);
+        });
+        let args = [&["update", ID, "--active", "true"], REPO].concat();
+        assert!(success(run(&server, &args)).contains("Active: true"));
+        get.assert();
+        put.assert();
+    }
+}
+
+#[test]
+fn accepted_writes_with_an_unreadable_body_advise_checking_the_hook() {
+    let update = [&["update", ID][..], SETTINGS].concat();
+    let create = [&["create"][..], SETTINGS].concat();
+    for (args, status) in [(&create, 201), (&update, 200)] {
+        for body in ["", "{\"uuid\":", "[]"] {
+            let server = MockServer::start();
+            let write = server.mock(|_, then| {
+                then.status(status).body(body);
+            });
+            let output = run(&server, &[args, REPO].concat());
+            assert_write_error(&output, "text", status);
+            let message = String::from_utf8(output.stderr).unwrap();
+            assert!(message.contains("Check the webhook"), "{message}");
+            write.assert();
+        }
+    }
+}
+
+#[test]
 fn malformed_callback_hides_the_description() {
     let server = MockServer::start();
     let get = server.mock(|when, then| {
@@ -482,42 +551,48 @@ fn create_posts_only_the_four_settings_with_mixed_events_for_each_scope() {
 }
 
 #[test]
-fn partial_update_preserves_disabled_state_and_credentialed_url_without_forwarding_secrets() {
-    let server = MockServer::start();
-    let mut current = hook();
-    current["url"] =
-        json!("https://hidden-user:hidden-pass@example.org/hidden-path?key=hidden-query");
-    current["subject_type"] = json!("workspace");
-    let get = server.mock(|when, then| {
-        when.method(GET)
-            .path(path(WORKSPACE_HOOKS))
-            .matches(no_query_or_body);
-        then.json_body(current.clone());
-    });
-    let put = server.mock(|when, then| {
+fn partial_update_preserves_the_active_state_and_credentialed_url_without_forwarding_secrets() {
+    for active in [false, true] {
+        let server = MockServer::start();
+        let mut current = hook();
+        current["active"] = json!(active);
+        current["url"] =
+            json!("https://hidden-user:hidden-pass@example.org/hidden-path?key=hidden-query");
+        current["subject_type"] = json!("workspace");
+        let get = server.mock(|when, then| {
+            when.method(GET)
+                .path(path(WORKSPACE_HOOKS))
+                .matches(no_query_or_body);
+            then.json_body(current.clone());
+        });
+        let put = server.mock(|when, then| {
         when.method(PUT).path(path(WORKSPACE_HOOKS)).matches(|r| query_is(r, &[]))
-            .json_body(json!({"description":"Changed","url":current["url"],"active":false,"events":["repo:push","pullrequest:created"]}));
+            .json_body(json!({"description":"Changed","url":current["url"],"active":active,"events":["repo:push","pullrequest:created"]}));
         current["description"] = json!("Changed");
         then.json_body(current);
     });
-    let extra = server.mock(|_, then| {
-        then.status(500);
-    });
-    let text = success(run(
-        &server,
-        &[
-            "edit",
-            ID,
-            "--workspace",
-            "acme",
-            "--description",
-            "Changed",
-        ],
-    ));
-    assert!(text.contains("Changed") && text.contains("false"), "{text}");
-    get.assert();
-    put.assert();
-    extra.assert_hits(0);
+        let extra = server.mock(|_, then| {
+            then.status(500);
+        });
+        let text = success(run(
+            &server,
+            &[
+                "edit",
+                ID,
+                "--workspace",
+                "acme",
+                "--description",
+                "Changed",
+            ],
+        ));
+        assert!(
+            text.contains("Changed") && text.contains(&format!("Active: {active}")),
+            "{text}"
+        );
+        get.assert();
+        put.assert();
+        extra.assert_hits(0);
+    }
 }
 
 #[test]

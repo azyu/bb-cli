@@ -1,4 +1,5 @@
-use std::io::Write;
+use std::fs::File;
+use std::io::{Read, Write};
 use std::path::Path;
 
 use reqwest::blocking::multipart::Part;
@@ -213,8 +214,16 @@ pub(super) fn upload_part(path: &Path) -> Result<Part, CliError> {
             path.display()
         )));
     }
-    Part::file(path)
-        .map_err(|error| CliError::Io(format!("cannot open --file {}: {error}", path.display())))
+    let unreadable = |error: std::io::Error| {
+        CliError::Io(format!("cannot open --file {}: {error}", path.display()))
+    };
+    let file = File::open(path).map_err(unreadable)?;
+    let size = file.metadata().map_err(unreadable)?.len();
+    // Content-Length is sent first. Bytes appended later would cut off the parts that follow.
+    let part =
+        Part::reader_with_length(file.take(size), size).file_name(upload_name(path)?.to_owned());
+    part.mime_str(mime_guess::from_path(path).first_or_octet_stream().as_ref())
+        .map_err(|error| CliError::Internal(error.to_string()))
 }
 
 pub(super) fn set_optional_string(target: &mut Value, key: &str, value: Option<&str>) {

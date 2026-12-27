@@ -47,6 +47,15 @@ fn run(server: &MockServer, args: &[&str], input: &str) -> Output {
         .unwrap()
 }
 
+fn existing_environment(server: &MockServer) -> httpmock::Mock<'_> {
+    server.mock(|when, then| {
+        when.method(GET)
+            .path(ENVIRONMENT)
+            .matches(|r| query_is(r, &[]));
+        then.json_body(json!({"type":"deployment_environment","uuid":BRACED}));
+    })
+}
+
 fn success(output: Output) -> String {
     assert!(
         output.status.success() && output.stderr.is_empty(),
@@ -254,6 +263,7 @@ fn update_preserves_the_change_document_and_reports_acceptance_only() {
 #[test]
 fn deletion_requires_the_explicit_target_and_a_bodyless_204() {
     let server = MockServer::start();
+    let lookup = existing_environment(&server);
     let delete = server.mock(|when, then| {
         when.method(DELETE)
             .path(ENVIRONMENT)
@@ -287,8 +297,49 @@ fn deletion_requires_the_explicit_target_and_a_bodyless_204() {
         text.contains("Deleted") && text.contains(UUID) && text.contains("acme/widgets"),
         "{text}"
     );
+    lookup.assert_hits(2);
     delete.assert_hits(2);
     other.assert_hits(0);
+}
+
+#[test]
+fn deletion_stops_unless_the_lookup_finds_the_environment() {
+    let environment = |uuid: &str| json!({"type":"deployment_environment","uuid":uuid});
+    let deployment = json!({"type":"deployment","uuid":BRACED});
+    let other = environment("{00000000-0000-4000-8000-000000000000}");
+    for (code, body) in [
+        (404, json!({"error":{"message":"not found"}})),
+        (403, json!({"error":{"message":"denied"}})),
+        (307, environment(BRACED)),
+        (202, environment(BRACED)),
+        (200, deployment),
+        (200, other),
+        (200, json!({"type":"deployment_environment"})),
+        (200, json!([])),
+    ] {
+        let server = MockServer::start();
+        let lookup = server.mock(|when, then| {
+            when.method(GET).path(ENVIRONMENT);
+            then.status(code)
+                .header("location", "/do-not-follow")
+                .json_body(body.clone());
+        });
+        let extra = server.mock(|_, then| {
+            then.status(204);
+        });
+        let output = run(&server, REMOVE, "");
+        assert_eq!(output.status.code(), Some(1), "{code} {body}: {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(!message.contains("admin:pipeline"), "{message}");
+        assert_eq!(
+            message.contains("read:pipeline:bitbucket"),
+            code == 403,
+            "{message}"
+        );
+        lookup.assert();
+        extra.assert_hits(0);
+    }
 }
 
 #[test]
@@ -370,6 +421,17 @@ fn invalid_targets_confirmations_and_payloads_never_reach_http() {
             "acme/other",
             "--confirm",
             CONFIRM,
+        ],
+        &[
+            "environment",
+            "delete",
+            UUID,
+            "--workspace",
+            r"a\..\victim",
+            "--repo",
+            "widgets",
+            "--confirm",
+            &format!(r"a\..\victim/widgets/{UUID}"),
         ],
         &["environment", "list", "--all", "--fields", "values.uuid"],
         &[
@@ -574,6 +636,7 @@ fn permission_denial_unexpected_status_and_redirects_never_replay_writes() {
     ] {
         for &code in codes {
             let server = MockServer::start();
+            let lookup = existing_environment(&server);
             let write = server.mock(|when, then| {
                 when.method(if args == REMOVE { DELETE } else { POST })
                     .path(path);
@@ -598,6 +661,7 @@ fn permission_denial_unexpected_status_and_redirects_never_replay_writes() {
             if code == 410 {
                 assert!(message.contains("CHANGE-3517"), "{message}");
             }
+            lookup.assert_hits(usize::from(args == REMOVE));
             write.assert();
             other.assert_hits(0);
         }
@@ -704,11 +768,23 @@ fn usage_and_completions_cover_both_command_levels() {
         (&["deployment"], &["list", "get", "environment"]),
         (
             &["deployment", "environment"],
-            &["create", "update", "delete", "--confirm", "202"],
+            &[
+                "create",
+                "update",
+                "delete",
+                "--confirm",
+                "202",
+                "Deletion needs the read scope",
+            ],
         ),
         (
             &["deployment", "environment", "--help"],
-            &["admin:pipeline:bitbucket", "repository:admin", "410"],
+            &[
+                "admin:pipeline:bitbucket",
+                "repository:admin",
+                "Deletion needs the read scope",
+                "410",
+            ],
         ),
         (
             &["deployment", "environment", "create", "--help"],

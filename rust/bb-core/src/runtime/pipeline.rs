@@ -194,16 +194,26 @@ fn handle_pipeline_steps<O: Write>(
         ("fields", request.fields.as_deref()),
     ]);
     let path = format!("/repositories/{workspace}/{repo}/pipelines/{pipeline_uuid}/steps");
-    let values = if request.all {
+    let mut values = if request.all {
         client.get_all_values(&path, &query)?
     } else {
         client.get_page(&path, &query)?.0
     };
+    values.iter_mut().for_each(remove_image_credentials);
 
     match output {
         ListOutput::Json => print_json_list(stdout, &values, json_fields.as_deref()),
         ListOutput::Table => write!(stdout, "{}", render::render_pipeline_steps_table(&values))
             .map_err(CliError::from),
+    }
+}
+
+/// Bitbucket repeats registry credentials in an undocumented `image.auth` object,
+/// which also holds the AWS keys for ECR images.
+fn remove_image_credentials(step: &mut Value) {
+    if let Some(image) = step.get_mut("image").and_then(Value::as_object_mut) {
+        image.remove("password");
+        image.remove("auth");
     }
 }
 
@@ -236,9 +246,7 @@ fn handle_pipeline_step<O: Write>(
             let output = parse_write_output(&request.output)?;
             let (client, _, path) = target()?;
             let mut value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
-            if let Some(image) = value.get_mut("image").and_then(Value::as_object_mut) {
-                image.remove("password");
-            }
+            remove_image_credentials(&mut value);
             match output {
                 WriteOutput::Json => render::print_json(stdout, &value),
                 WriteOutput::Text => {
@@ -385,11 +393,15 @@ fn handle_pipeline_log<O: Write>(
     match output {
         WriteOutput::Text => stdout.write_all(&bytes).map_err(CliError::from),
         WriteOutput::Json => {
-            let log = String::from_utf8(bytes).map_err(|_| {
-                CliError::InvalidInput(
-                    "log range is not valid UTF-8. Adjust --range or use --output text to preserve the bytes".into(),
-                )
-            })?;
+            let log = if range.is_none() {
+                String::from_utf8_lossy(&bytes).into_owned()
+            } else {
+                String::from_utf8(bytes).map_err(|_| {
+                    CliError::InvalidInput(
+                        "log range is not valid UTF-8. Adjust --range or use --output text to preserve the bytes".into(),
+                    )
+                })?
+            };
             let mut value = json!({
                 "pipeline_uuid": pipeline_display_uuid,
                 "step_uuid": step_display_uuid,
@@ -690,7 +702,8 @@ fn run_summary(value: &Value, uuid: &str) -> Value {
     if let Some(number) = value["build_number"].as_u64() {
         summary["build_number"] = json!(number);
     }
-    if let Some(name @ ("PENDING" | "IN_PROGRESS" | "COMPLETED")) = value["state"]["name"].as_str()
+    if let Some(name @ ("PARSING" | "PENDING" | "IN_PROGRESS" | "COMPLETED")) =
+        value["state"]["name"].as_str()
     {
         summary["state"] = json!({"name":name});
     }

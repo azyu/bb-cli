@@ -84,7 +84,7 @@ pub fn repo_fork_usage() -> &'static str {
 }
 
 pub(crate) fn permission_usage() -> &'static str {
-    "Direct user and group permissions\n\nUsage:\n  bb repo permission <command> -R WORKSPACE/REPO\n  bb project permission <command> --workspace WORKSPACE --key KEY\n\nCommands:\n  list    --users or --groups [--all]\n  get     --user ID or --group SLUG\n  set     --user ID or --group SLUG, plus --permission LEVEL\n  remove  --user ID or --group SLUG, plus --confirm SCOPE/WORKSPACE/RESOURCE/KIND/ID\n\nUse an Atlassian account ID or brace-wrapped user UUID for --user. Project set and remove verify account IDs without a colon first (read:project:bitbucket).\nUse read, write or admin. Projects also accept create-repo. A direct grant of none or removal can leave inherited access intact.\n"
+    "Direct user and group permissions\n\nUsage:\n  bb repo permission <command> -R WORKSPACE/REPO\n  bb project permission <command> --workspace WORKSPACE --key KEY\n\nCommands:\n  list    --users or --groups [--all]\n  get     --user ID or --group SLUG\n  set     --user ID or --group SLUG, plus --permission LEVEL\n  remove  --user ID or --group SLUG, plus --confirm SCOPE/WORKSPACE/RESOURCE/KIND/ID\n\nUse an Atlassian account ID or brace-wrapped user UUID for --user. Set and remove verify account IDs without a colon first (read:repository:bitbucket or read:project:bitbucket).\nUse read, write or admin. Projects also accept create-repo. A direct grant of none or removal can leave inherited access intact.\n"
 }
 
 pub(crate) fn project_usage() -> &'static str {
@@ -170,7 +170,8 @@ Commands:
   delete UUID                     Require an explicit repository and --confirm WORKSPACE/REPO/UUID
 
 Reads need read:pipeline:bitbucket or pipeline. Writes need admin:pipeline:bitbucket
-for API tokens or repository:admin for access tokens. Check scopes on HTTP 403 or 410.
+for API tokens or repository:admin for access tokens. Deletion needs the read scope as well.
+Check scopes on HTTP 403 or 410.
 ",
     }
 }

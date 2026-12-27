@@ -253,11 +253,17 @@ pub(super) fn handle_deployment(
                     "--confirm must exactly match WORKSPACE/REPO/UUID".into(),
                 ));
             }
-            client()?
-                .delete_without_redirects(
-                    &format!("{base}/environments/{{{id}}}"),
-                    StatusCode::NO_CONTENT,
-                )
+            let path = format!("{base}/environments/{{{id}}}");
+            let client = client()?;
+            // Bitbucket can also answer 204 for a UUID that matches no environment.
+            let current = client.get_for_update(&path).map_err(read_error)?;
+            if !DeploymentResource::Environment.matches(&current, Some(id), false) {
+                return Err(CliError::Internal(
+                    "expected the requested environment and UUID. Nothing was deleted".into(),
+                ));
+            }
+            client
+                .delete_without_redirects(&path, StatusCode::NO_CONTENT)
                 .map_err(write_error)?;
             match output {
                 WriteOutput::Json => render::print_json(

@@ -14,13 +14,15 @@ fn run(server: &MockServer, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
+fn without_range_header(req: &HttpMockRequest) -> bool {
+    !req.headers
+        .iter()
+        .flatten()
+        .any(|(name, _)| name.eq_ignore_ascii_case("range"))
+}
+
 fn without_range(req: &HttpMockRequest) -> bool {
-    query_is(req, &[])
-        && !req
-            .headers
-            .iter()
-            .flatten()
-            .any(|(name, _)| name.eq_ignore_ascii_case("range"))
+    query_is(req, &[]) && without_range_header(req)
 }
 
 #[test]
@@ -80,7 +82,7 @@ fn build_lookup_skips_range_and_same_origin_redirect_preserves_it() {
             .path(format!("{STEP}/logs/%7Bservice-3%7D"))
             .header("authorization", "Bearer token-123")
             .header("accept-encoding", "identity")
-            .header("range", "bytes=-4")
+            .header("range", "bytes=5-8")
             .matches(|req| {
                 query_is(req, &[]) && req.body.as_deref().unwrap_or_default().is_empty()
             });
@@ -92,7 +94,7 @@ fn build_lookup_skips_range_and_same_origin_redirect_preserves_it() {
             .matches(|req| query_is(req, &[("part", "1")]))
             .header("authorization", "Bearer token-123")
             .header("accept-encoding", "identity")
-            .header("range", "bytes=-4");
+            .header("range", "bytes=5-8");
         then.status(206)
             .header("content-range", "bytes 5-8/9")
             .body("끝\n");
@@ -105,7 +107,7 @@ fn build_lookup_skips_range_and_same_origin_redirect_preserves_it() {
             "{step-2}",
             "--log-uuid",
             "%7Bservice-3%7D",
-            "--range=-4",
+            "--range=5-8",
             "--output=json",
         ],
     );
@@ -145,13 +147,12 @@ fn range_preserves_split_utf8_bytes_and_rejects_lossy_json() {
 }
 
 #[test]
-fn inclusive_ranges_clip_at_eof_and_support_open_ends_and_suffixes() {
+fn inclusive_ranges_clip_at_eof_and_support_open_ends() {
     let server = MockServer::start();
     for (range, content_range, body) in [
         ("0-0", "bytes 0-0/*", "a"),
         ("2-99", "bytes 2-3/4", "cd"),
         ("1-", "bytes 1-3/4", "bcd"),
-        ("-9", "bytes 0-3/4", "abcd"),
     ] {
         let log = server.mock(|when, then| {
             when.method(GET)
@@ -165,6 +166,73 @@ fn inclusive_ranges_clip_at_eof_and_support_open_ends_and_suffixes() {
         assert!(output.status.success(), "{range}: {output:?}");
         assert_eq!(output.stdout, body.as_bytes());
         log.assert();
+    }
+}
+
+#[test]
+fn suffix_ranges_read_the_log_size_and_request_an_absolute_range() {
+    for (suffix, range, body) in [("-4", "2-5", "cdef"), ("-9", "0-5", "abcdef")] {
+        let server = MockServer::start();
+        let size = server.mock(|when, then| {
+            when.method(GET)
+                .path(format!("{STEP}/log"))
+                .header("range", "bytes=0-0");
+            then.status(206)
+                .header("content-range", "bytes 0-0/6")
+                .body("a");
+        });
+        // A running step can add output between the two requests.
+        let log = server.mock(|when, then| {
+            when.method(GET)
+                .path(format!("{STEP}/log"))
+                .header("range", format!("bytes={range}"));
+            then.status(206)
+                .header("content-range", format!("bytes {range}/8"))
+                .body(body);
+        });
+        let output = run(&server, &[TARGET, &["--range", suffix]].concat());
+        assert!(output.status.success(), "{suffix}: {output:?}");
+        assert_eq!(output.stdout, body.as_bytes());
+        size.assert();
+        log.assert();
+    }
+}
+
+#[test]
+fn suffix_ranges_reject_a_log_that_shrinks_after_the_size_lookup() {
+    let server = MockServer::start();
+    for (range, content_range, body) in [
+        ("bytes=0-0", "bytes 0-0/6", "a"),
+        ("bytes=2-5", "bytes 2-3/4", "cd"),
+    ] {
+        server.mock(|when, then| {
+            when.method(GET)
+                .path(format!("{STEP}/log"))
+                .header("range", range);
+            then.status(206)
+                .header("content-range", content_range)
+                .body(body);
+        });
+    }
+    let output = run(&server, &[TARGET, &["--range=-4"]].concat());
+    assert_write_error(&output, "text", 206);
+}
+
+#[test]
+fn suffix_ranges_need_a_known_log_size() {
+    for (status, content_range) in [(206, "bytes 0-0/*"), (416, "bytes */0"), (200, "")] {
+        let server = MockServer::start();
+        let size = server.mock(|when, then| {
+            when.method(GET)
+                .path(format!("{STEP}/log"))
+                .header("range", "bytes=0-0");
+            then.status(status)
+                .header("content-range", content_range)
+                .body("a");
+        });
+        let output = run(&server, &[TARGET, &["--range=-4"]].concat());
+        assert_write_error(&output, "text", status);
+        size.assert();
     }
 }
 
@@ -259,8 +327,6 @@ fn rejects_missing_mismatched_and_incomplete_partial_content() {
         ("2-4", Some("bytes 2-4/8"), "ab"),
         ("2-4", Some("bytes 2-4/8"), "abcd"),
         ("2-", Some("bytes 2-4/8"), "abc"),
-        ("-3", Some("bytes 3-5/8"), "abc"),
-        ("-3", Some("bytes 3-5/*"), "abc"),
     ] {
         let server = MockServer::start();
         let log = server.mock(|when, then| {
@@ -300,30 +366,185 @@ fn rejects_encoded_or_multipart_responses_to_a_single_range() {
     }
 }
 
+// The storage receives the range but no credentials.
+fn anonymous(req: &HttpMockRequest) -> bool {
+    !req.headers.iter().flatten().any(|(name, value)| {
+        ["authorization", "cookie", "referer"].contains(&name.to_ascii_lowercase().as_str())
+            || value.contains("token-123")
+    })
+}
+
 #[test]
-fn rejects_foreign_redirects_before_contacting_the_destination() {
+fn archived_logs_are_read_from_external_storage_without_credentials() {
     let server = MockServer::start();
-    let other = MockServer::start();
-    let foreign = other.mock(|_, then| {
-        then.status(200);
-    });
-    let redirect = server.mock(|when, then| {
+    let storage = MockServer::start();
+    let api = server.mock(|when, then| {
         when.method(GET)
             .path(format!("{STEP}/log"))
-            .header_exists("authorization");
+            .header("authorization", "Bearer token-123");
         then.status(307)
-            .header("location", other.url("/log?key=private-marker"));
+            .header("location", storage.url("/log?signature=private-marker"));
     });
-    for options in [&[][..], &["--range", "0-3"]] {
-        let output = run(&server, &[TARGET, options].concat());
-        assert_eq!(output.status.code(), Some(1), "{output:?}");
-        assert!(output.stdout.is_empty());
-        let message = String::from_utf8(output.stderr).unwrap();
-        assert!(message.contains("configured origin"));
-        assert!(!message.contains("private-marker") && !message.contains("token-123"));
+    let log = b"\xff build\r\n";
+    let whole = storage.mock(|when, then| {
+        when.method(GET)
+            .path("/log")
+            .query_param("signature", "private-marker")
+            .matches(without_range_header)
+            .matches(anonymous);
+        then.body(log);
+    });
+    let part = storage.mock(|when, then| {
+        when.method(GET)
+            .path("/log")
+            .query_param("signature", "private-marker")
+            .header("range", "bytes=2-6")
+            .header("accept-encoding", "identity")
+            .matches(anonymous);
+        then.status(206)
+            .header("content-range", "bytes 2-6/9")
+            .body("build");
+    });
+    let output = run(&server, TARGET);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, log);
+    let output = run(&server, &[TARGET, &["--output=json"]].concat());
+    assert!(output.status.success(), "{output:?}");
+    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["log"], "\u{fffd} build\r\n");
+    let output = run(&server, &[TARGET, &["--range", "2-6"]].concat());
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"build");
+    api.assert_hits(3);
+    whole.assert_hits(2);
+    part.assert();
+}
+
+#[test]
+fn storage_failures_and_further_redirects_hide_the_signed_url() {
+    for status in [307, 403, 404, 416, 500] {
+        let server = MockServer::start();
+        let storage = MockServer::start();
+        let back = server.mock(|when, then| {
+            when.path("/2.0/user");
+            then.body("unrestricted log");
+        });
+        server.mock(|when, then| {
+            when.method(GET).path(format!("{STEP}/log"));
+            then.status(307)
+                .header("location", storage.url("/log?signature=private-marker"));
+        });
+        let log = storage.mock(|when, then| {
+            when.method(GET).path("/log");
+            then.status(status)
+                .header("content-type", "text/plain")
+                .header("location", server.url("/2.0/user"))
+                .body("private detail");
+        });
+        for options in [&[][..], &["--range", "0-3"]] {
+            let output = run(&server, &[TARGET, options].concat());
+            assert_write_error(&output, "text", status);
+            let message = String::from_utf8(output.stderr).unwrap();
+            assert!(message.contains("log storage"), "{message}");
+            for hidden in ["private", "token-123", "127.0.0.1", "localhost"] {
+                assert!(!message.contains(hidden), "{message}");
+            }
+        }
+        log.assert_hits(2);
+        back.assert_hits(0);
     }
-    redirect.assert_hits(2);
-    foreign.assert_hits(0);
+}
+
+#[test]
+fn an_unreachable_storage_hides_the_signed_url() {
+    let server = MockServer::start();
+    // The listener is dropped at once, so nothing accepts a connection on its port.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    server.mock(|when, then| {
+        when.method(GET).path(format!("{STEP}/log"));
+        then.status(307).header(
+            "location",
+            format!("http://{closed}/log?signature=private-marker"),
+        );
+    });
+    let output = run(&server, TARGET);
+    assert_write_error(&output, "text", 0);
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains("log storage"), "{message}");
+    assert!(!message.contains("private-marker"), "{message}");
+    assert!(!message.contains("127.0.0.1"), "{message}");
+}
+
+#[test]
+fn rejects_a_truncated_whole_log_without_printing_it() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let temp = tempdir().unwrap();
+    let config = temp.path().join("config.json");
+    write_config(
+        &config,
+        &format!("http://{}/2.0", listener.local_addr().unwrap()),
+    );
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut lines = BufReader::new(&socket).lines();
+        assert!(lines.any(|line| line.unwrap().is_empty()));
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial log")
+            .unwrap();
+    });
+    let output = bb_command()
+        .args(["-R", "acme/widgets", "pipeline", "log"])
+        .args(TARGET)
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("could not read pipeline log"));
+}
+
+#[test]
+fn rejects_log_redirects_with_embedded_credentials_or_an_unsupported_scheme() {
+    for location in [
+        "http://user:private-marker@{storage}/log",
+        "ftp://{storage}/private-marker",
+    ] {
+        let server = MockServer::start();
+        let storage = MockServer::start();
+        let any = storage.mock(|_, then| {
+            then.status(200);
+        });
+        let location = location.replace("{storage}", &storage.address().to_string());
+        server.mock(|when, then| {
+            when.method(GET).path(format!("{STEP}/log"));
+            then.status(307).header("location", location);
+        });
+        let output = run(&server, TARGET);
+        assert_write_error(&output, "text", 307);
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(!message.contains("private-marker"), "{message}");
+        any.assert_hits(0);
+    }
+}
+
+#[test]
+fn whole_logs_require_http_200() {
+    for status in [202, 204, 206] {
+        let server = MockServer::start();
+        let log = server.mock(|when, then| {
+            when.method(GET).path(format!("{STEP}/log"));
+            then.status(status).body("partial");
+        });
+        let output = run(&server, TARGET);
+        assert_write_error(&output, "text", status);
+        log.assert();
+    }
 }
 
 #[test]
