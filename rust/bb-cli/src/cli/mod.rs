@@ -60,7 +60,7 @@ enum Commands {
         after_help = "Use a relative API path or an absolute URL on the configured API origin.\n\
             For uploads, use an endpoint without a query or fragment. Omit --input and --paginate.\n\
             Uploads to Downloads replace files with the same name. An empty HTTP 201 prints nothing.\n\n\
-            Examples:\n  bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next\n  bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message \"Update guide\"\n  bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt"
+            Examples:\n  bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next\n  bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md --branch docs --message \"Update guide\"\n  bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt"
     )]
     Api(api::ApiArgs),
     /// Work with Bitbucket repositories

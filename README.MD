@@ -230,11 +230,11 @@ The default is the first page (up to 50 files). Use `--limit N` for at most N fi
 Use `bb api` with `--method POST` and one `--file` per local file. Both operations require `write:repository:bitbucket`.
 
 ```bash
-bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md --branch docs --message "Update guide"
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 ```
 
-- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Omitting `--branch` targets the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
+- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
 - `/downloads` publishes each file under its local name in the repository’s Downloads section. A matching name replaces the existing download. Pipeline artifacts belong to a pipeline step and are managed separately.
 
 Use regular files on disk. Omit `--input` and `--paginate` for uploads. An empty HTTP 201 response prints nothing. Check the exit code. If a write fails, check the repository before retrying.

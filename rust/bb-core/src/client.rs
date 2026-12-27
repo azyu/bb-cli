@@ -1,4 +1,5 @@
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::time::Duration;
 
 use reqwest::blocking::{Client as HttpClient, RequestBuilder, Response, multipart::Form};
 use reqwest::{Method, StatusCode, Url, header};
@@ -679,6 +680,7 @@ impl Client {
         mut body: Option<RequestBody>,
         follow_redirects: bool,
     ) -> Result<Response, CliError> {
+        let upload = matches!(body, Some(RequestBody::Multipart(_)));
         // Even a short error message can echo values from a sensitive request.
         let allow_summary = !matches!(body, Some(RequestBody::SensitiveJson(_)));
         for _ in 0..=10 {
@@ -693,9 +695,17 @@ impl Client {
                 Some(RequestBody::Multipart(form)) => request.multipart(form),
                 None => request,
             };
-            let response = request.send().map_err(|error| CliError::Api {
-                status: 0,
-                body: error.without_url().to_string(),
+            let request = if upload {
+                with_upload_timeout(request)
+            } else {
+                request
+            };
+            let response = request.send().map_err(|error| {
+                let mut body = error.without_url().to_string();
+                if upload {
+                    body.push_str(". The upload is not confirmed. Bitbucket may have rejected it early or completed it. Check the result before retrying");
+                }
+                CliError::Api { status: 0, body }
             })?;
             let status = response.status();
             if status.is_success() {
@@ -738,6 +748,11 @@ fn expect_status(response: Response, expected: StatusCode) -> Result<Response, C
         });
     }
     Ok(response)
+}
+
+fn with_upload_timeout(request: RequestBuilder) -> RequestBuilder {
+    // The client default of 30 seconds covers the whole upload and the reply.
+    request.timeout(Duration::from_secs(60 * 60))
 }
 
 fn response_location(response: &Response) -> Option<String> {
@@ -1100,6 +1115,13 @@ mod tests {
             .unwrap();
         assert_eq!(value, json!({"id":"B4"}));
         upload.assert();
+    }
+
+    #[test]
+    fn uploads_are_not_limited_to_the_default_thirty_seconds() {
+        let request = HttpClient::new().post("https://example.org/downloads");
+        let request = with_upload_timeout(request).build().unwrap();
+        assert_eq!(request.timeout(), Some(&Duration::from_secs(3600)));
     }
 
     #[test]

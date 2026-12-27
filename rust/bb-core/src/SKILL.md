@@ -162,7 +162,7 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 
 ### api
 
-- For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omitting `--branch` targets the main branch. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
+- For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch, so check the spelling first. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
 - For repository Downloads, use `--method POST` on `repositories/<workspace>/<repo>/downloads`. Repeat `--file LOCAL`. Each basename replaces any existing download with that name. Pipeline artifacts are separate step outputs.
 - Both uploads require `write:repository:bitbucket`. Use an endpoint without a query string. Omit `--input` and `--paginate`. An empty HTTP 201 prints nothing. Check the exit code and verify the repository before retrying a failed write.
 
@@ -305,7 +305,7 @@ bb commit approve -R acme/widgets --commit 110daa97 --output json
 # Escape hatch
 bb api repositories/acme/widgets/pullrequests --paginate
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
-bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md --branch docs --message "Update guide"
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 printf '{"content":{"raw":"Reply text"}}' | bb api --method POST --input - repositories/acme/widgets/pullrequests/123/comments
 ```
