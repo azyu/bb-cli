@@ -296,6 +296,16 @@ pub struct PrStatusesRequest {
 }
 
 #[derive(Debug, Clone)]
+pub struct PrMergeabilityRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub id: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct PrActivityRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
@@ -466,6 +476,7 @@ pub enum PrRequest {
     Diff(PrDiffRequest),
     Diffstat(PrDiffstatRequest),
     Statuses(PrStatusesRequest),
+    Mergeability(PrMergeabilityRequest),
     Activity(PrActivityRequest),
 }
 

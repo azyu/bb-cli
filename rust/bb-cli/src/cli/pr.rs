@@ -1,9 +1,9 @@
 use bb_core::{
     PrActivityRequest, PrApproveRequest, PrCommentRequest, PrCommentResolutionRequest,
     PrCommentUpdateRequest, PrCommentsRequest, PrCreateRequest, PrDeclineRequest, PrDiffRequest,
-    PrDiffstatRequest, PrGetRequest, PrListRequest, PrMergeRequest, PrRemoveRequestChangesRequest,
-    PrRequest, PrRequestChangesRequest, PrStatusesRequest, PrUnapproveRequest, PrUpdateRequest,
-    Request,
+    PrDiffstatRequest, PrGetRequest, PrListRequest, PrMergeRequest, PrMergeabilityRequest,
+    PrRemoveRequestChangesRequest, PrRequest, PrRequestChangesRequest, PrStatusesRequest,
+    PrUnapproveRequest, PrUpdateRequest, Request,
 };
 use clap::{Args, Subcommand};
 
@@ -55,6 +55,11 @@ pub(super) enum PrCommands {
     /// List pull request commit statuses
     #[command(visible_alias = "checks")]
     Statuses(PrStatusesArgs),
+    /// Show pull request mergeability checks and blocking reasons
+    #[command(
+        after_help = "Exit 0 means the query succeeded. Only blocking=true identifies a blocker.\nBitbucket cannot evaluate every condition before a merge.\n\n  bb pr mergeability 42 -R acme/widgets --output json"
+    )]
+    Mergeability(PrMergeabilityArgs),
     /// List pull request activity
     Activity(PrActivityArgs),
 }
@@ -407,6 +412,28 @@ pub(super) struct PrStatusesArgs {
 }
 
 #[derive(Debug, Args)]
+pub(super) struct PrMergeabilityArgs {
+    /// Bitbucket workspace slug
+    #[arg(long)]
+    pub(super) workspace: Option<String>,
+    /// Bitbucket repository slug
+    #[arg(long)]
+    pub(super) repo: Option<String>,
+    /// Pull request ID
+    #[arg(long)]
+    pub(super) id: Option<String>,
+    /// Pull request ID (omit when using --id)
+    #[arg(index = 1, value_name = "ID", conflicts_with = "id")]
+    pub(super) pr_id: Option<String>,
+    /// Output format (table or json)
+    #[arg(long, default_value = "table")]
+    pub(super) output: String,
+    /// Exclude checks with 'type!="git_mergeability_check"' or 'check.kind!="maximum_commits_behind"'. Join both expressions with AND
+    #[arg(long)]
+    pub(super) q: Option<String>,
+}
+
+#[derive(Debug, Args)]
 pub(super) struct PrActivityArgs {
     #[arg(long)]
     pub(super) workspace: Option<String>,
@@ -622,6 +649,14 @@ pub(super) fn map_request(command: Option<PrCommands>, profile: Option<String>) 
             sort: args.sort,
             fields: args.fields,
             json_fields: args.json_fields,
+        }),
+        Some(PrCommands::Mergeability(args)) => PrRequest::Mergeability(PrMergeabilityRequest {
+            workspace: args.workspace,
+            repo: args.repo,
+            id: resolve_pr_id(args.id, args.pr_id),
+            profile,
+            output: args.output,
+            q: args.q,
         }),
         Some(PrCommands::Activity(args)) => PrRequest::Activity(PrActivityRequest {
             workspace: args.workspace,

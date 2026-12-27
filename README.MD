@@ -134,7 +134,7 @@ bb completion zsh
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
-| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `activity` |
+| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Direct Bitbucket Cloud API requests |
@@ -158,6 +158,8 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 | 1 | Runtime failure | Read stderr in text mode. JSON mode and `bb api` return `error.code` and `error.message` on stdout. HTTP errors include the status and may include a short, filtered message. On 429, wait for the indicated delay and check write status before retrying. |
 | 2 | Argument error | Read the text on stderr, even if you requested JSON. For example, `auth switch` requires `--profile <name>`. |
 
+`bb pr checks` lists commit statuses. Use `bb pr mergeability` to inspect merge checks. Exit 0 means the query succeeded. A failed check blocks the merge only when `blocking` is `true`. An empty list or an unknown result cannot confirm that the PR can merge.
+
 `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For `--all`, `pr list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Pagination requires a `values` array on each page. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
@@ -166,6 +168,7 @@ For `--all`, `pr list --limit` or `api --paginate`, omit `--fields` or include `
 bb pr list -R acme/widgets --all --fields values.id,next --output json
 bb api repositories/acme/widgets/pullrequests --paginate --fields values.id,next
 bb pr get 42 -R acme/widgets --output json
+bb pr mergeability 42 -R acme/widgets --output json
 ```
 
 ## Configuration and Auth
@@ -230,6 +233,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb snippet create/update` | `read:snippet`, `write:snippet` |
 | `bb snippet delete` | `delete:snippet` |
 | `bb pr list/get/comments/diff/diffstat/statuses/activity` | `read:repository`, `read:pullrequest` |
+| [`bb pr mergeability`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get) | `read:pullrequest:bitbucket` |
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |
 | [`bb pr comment-update`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) | `read:pullrequest:bitbucket` |

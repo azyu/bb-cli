@@ -2743,7 +2743,7 @@ fn completion_bash_prints_script() {
 }
 
 #[test]
-fn completion_scripts_include_pr_diffstat() {
+fn completion_scripts_include_pr_diffstat_and_mergeability() {
     for shell in ["bash", "zsh", "fish", "powershell"] {
         let output = bb_command()
             .args(["completion", shell])
@@ -2755,6 +2755,10 @@ fn completion_scripts_include_pr_diffstat() {
         assert!(
             stdout.contains("diffstat"),
             "{shell} completion should include pr diffstat"
+        );
+        assert!(
+            stdout.contains("mergeability"),
+            "{shell} completion should include pr mergeability"
         );
     }
 }
@@ -2773,6 +2777,7 @@ fn pr_help_lists_api_aligned_commands() {
     assert!(stdout.contains("request-changes"));
     assert!(stdout.contains("remove-request-changes"));
     assert!(stdout.contains("statuses"));
+    assert!(stdout.contains("mergeability"));
     assert!(stdout.contains("activity"));
     assert!(stdout.contains("comment-update"));
     assert!(stdout.contains("aliases: view"));
@@ -2782,12 +2787,13 @@ fn pr_help_lists_api_aligned_commands() {
 }
 
 #[test]
-fn bare_pr_help_lists_diffstat() {
+fn bare_pr_help_lists_diffstat_and_mergeability() {
     let output = bb_command().arg("pr").output().expect("command should run");
     assert!(output.status.success());
 
     let stdout = String::from_utf8(output.stdout).expect("stdout should be utf-8");
     assert!(stdout.contains("diffstat"));
+    assert!(stdout.contains("mergeability"));
 }
 
 #[test]
@@ -3939,6 +3945,220 @@ fn pr_statuses_json_fields_include_timestamps() {
     assert_eq!(body[0]["created_on"], "2026-03-10T00:00:00Z");
     assert_eq!(body[0]["updated_on"], "2026-03-10T01:00:00Z");
     statuses.assert();
+}
+
+const MERGEABILITY_PATH: &str =
+    "/2.0/repositories/acme/widgets/pullrequests/42/mergeability/checks";
+
+fn run_mergeability(server: &MockServer, args: &[&str]) -> std::process::Output {
+    let (_temp, config) = report_config(server);
+    bb_command()
+        .args(["pr", "mergeability", "-R", "acme/widgets"])
+        .args(args)
+        .env("BB_CONFIG_PATH", config)
+        .output()
+        .unwrap()
+}
+
+fn mergeability_rows(server: &MockServer, args: &[&str]) -> Vec<String> {
+    let output = run_mergeability(server, args);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
+#[test]
+fn pr_mergeability_distinguishes_blocking_and_advisory_checks() {
+    let server = MockServer::start();
+    let response = json!({"size": 4, "values": [
+        {"type": "git_mergeability_check", "status": "FAILED", "required": true,
+         "blocking": true, "reason": "conflicts", "links": {"details": {"href": "/conflicts"}}},
+        {"type": "standard_merge_check", "status": "FAILED", "required": false,
+         "blocking": false, "check": {"kind": "minimum_approvals"},
+         "requirement": {"minimum_approvals": 2}, "observed": {"approval_count": 1}},
+        {"type": "custom_pre_merge_check", "status": "FAILED", "required": false,
+         "blocking": false, "check": {"id": "ari:example", "name": "License review"},
+         "message": "Review\nthird-party licenses"},
+        {"type": "current_user_permission_check", "status": "PASSED", "required": true,
+         "blocking": false}
+    ]});
+    let checks = server.mock(|when, then| {
+        when.method(GET).path(MERGEABILITY_PATH);
+        then.json_body(response.clone());
+    });
+
+    let rows = mergeability_rows(&server, &["42"]);
+    assert_eq!(rows.len(), 5, "{rows:?}");
+    assert_eq!(rows[0], "CHECK STATUS REQUIRED BLOCKING DETAIL");
+    assert_eq!(rows[1], "git_mergeability_check FAILED true true conflicts");
+    assert!(rows[2].contains("standard_merge_check (minimum_approvals) FAILED false false"));
+    assert!(rows[2].contains("minimum_approvals=2") && rows[2].contains("approval_count=1"));
+    assert!(rows[3].contains("License review") && rows[3].contains("FAILED false false"));
+    assert!(rows[3].contains("Review third-party licenses"));
+    assert!(rows[4].contains("current_user_permission_check PASSED true false"));
+
+    let output = run_mergeability(&server, &["--id", "42", "--output", "json"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        response
+    );
+    checks.assert_hits(2);
+}
+
+#[test]
+fn pr_mergeability_preserves_unknown_and_missing_results_and_infers_repo() {
+    let server = MockServer::start();
+    let filter = r#"check.kind!="maximum_commits_behind""#;
+    let response = json!({"values": [
+        {"type": "git_mergeability_check", "status": "UNKNOWN", "required": true,
+         "blocking": false},
+        {"type": "custom_on_merge_check", "status": "PENDING", "required": true,
+         "blocking": true, "check": {"id": "ari:example"}},
+        {"type": "future_check", "status": "DEFERRED", "extra": {"a": 1}},
+        {"type": "missing_result"},
+        {"type": "pullrequest_state_check", "state": "OPEN", "status": "FAILED",
+         "required": true, "blocking": true},
+        {"type": "merge_queue_check", "status": "FAILED", "required": true, "blocking": true,
+         "queued": false, "merge_queue": {"name": "Deploy", "state": "DRAINING"}}
+    ]});
+    let checks = server.mock(|when, then| {
+        when.method(GET)
+            .path(MERGEABILITY_PATH)
+            .query_param("q", filter);
+        then.json_body(response.clone());
+    });
+    let (temp, config) = report_config(&server);
+    let output = bb_command()
+        .current_dir(temp.path())
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "remote.origin.url")
+        .env("GIT_CONFIG_VALUE_0", "git@bitbucket.org:acme/widgets.git")
+        .env("BB_CONFIG_PATH", config)
+        .args(["pr", "mergeability", "42", "--q", filter])
+        .args(["--output", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        response
+    );
+
+    let rows = mergeability_rows(&server, &["42", "--q", filter]);
+    assert_eq!(rows.len(), 7, "{rows:?}");
+    assert_eq!(rows[1], "git_mergeability_check UNKNOWN true false -");
+    assert!(rows[2].contains("ari:example") && rows[2].contains("PENDING true true"));
+    assert_eq!(rows[3], "future_check DEFERRED - - -");
+    assert_eq!(rows[4], "missing_result - - - -");
+    assert_eq!(rows[5], "pullrequest_state_check FAILED true true OPEN");
+    assert!(rows[6].contains("Deploy") && rows[6].contains("DRAINING"));
+    assert!(rows[6].contains("queued=false"));
+    checks.assert_hits(2);
+}
+
+#[test]
+fn pr_mergeability_empty_collection_has_no_verdict() {
+    let server = MockServer::start();
+    let checks = server.mock(|when, then| {
+        when.method(GET).path(MERGEABILITY_PATH);
+        then.json_body(json!({"size": 0, "values": []}));
+    });
+    let table = run_mergeability(&server, &["42"]);
+    assert!(table.status.success(), "{table:?}");
+    assert_eq!(table.stdout, b"No mergeability checks returned.\n");
+    let json = run_mergeability(&server, &["42", "--output", "json"]);
+    assert!(json.status.success(), "{json:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&json.stdout).unwrap(),
+        json!({"size": 0, "values": []})
+    );
+    checks.assert_hits(2);
+}
+
+#[test]
+fn pr_mergeability_reports_http_errors() {
+    let server = MockServer::start();
+    let checks = server.mock(|when, then| {
+        when.method(GET).path(MERGEABILITY_PATH);
+        then.status(500)
+            .json_body(json!({"error":{"message":"Custom checks unavailable"}}));
+    });
+    for mode in ["table", "json"] {
+        let output = run_mergeability(&server, &["42", "--output", mode]);
+        assert_write_error(&output, mode, 500);
+    }
+    checks.assert_hits(2);
+}
+
+#[test]
+fn pr_mergeability_rejects_malformed_collections() {
+    for invalid in [
+        json!({}),
+        json!({"values": null}),
+        json!({"values": [null]}),
+        json!([]),
+    ] {
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(GET).path(MERGEABILITY_PATH);
+            then.json_body(invalid.clone());
+        });
+        let output = run_mergeability(&server, &["42", "--output", "json"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["error"]["code"], "internal_error");
+        mock.assert();
+    }
+}
+
+#[test]
+fn pr_mergeability_rejects_bad_input_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    for args in [&["--output", "json"][..], &["bad", "--output", "json"]] {
+        let output = run_mergeability(&server, args);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_input");
+    }
+    let output = run_mergeability(&server, &["42", "--output", "invalid"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported output format"));
+    let output = run_mergeability(&server, &["42", "--id", "42"]);
+    assert_eq!(output.status.code(), Some(2));
+    any.assert_hits(0);
+}
+
+#[test]
+fn pr_mergeability_keeps_checks_alias_on_commit_statuses() {
+    let server = MockServer::start();
+    let statuses = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/repositories/acme/widgets/pullrequests/42/statuses");
+        then.json_body(json!({"values": [{"key": "build", "state": "SUCCESSFUL"}]}));
+    });
+    let (_temp, config) = report_config(&server);
+    for command in ["checks", "statuses"] {
+        let output = bb_command()
+            .env("BB_CONFIG_PATH", &config)
+            .args(["-R", "acme/widgets", "pr", command, "42"])
+            .args(["--output", "json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            json!([{"key": "build", "state": "SUCCESSFUL"}])
+        );
+    }
+    statuses.assert_hits(2);
 }
 
 #[test]

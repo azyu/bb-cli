@@ -10,9 +10,9 @@ use crate::render::{self, PrTableRow};
 use crate::{
     ListOutput, PrActivityRequest, PrApproveRequest, PrCommentRequest, PrCommentResolutionRequest,
     PrCommentUpdateRequest, PrCommentsRequest, PrCreateRequest, PrDeclineRequest, PrDiffRequest,
-    PrDiffstatRequest, PrGetRequest, PrListRequest, PrMergeRequest, PrRemoveRequestChangesRequest,
-    PrRequest, PrRequestChangesRequest, PrStatusesRequest, PrUnapproveRequest, PrUpdateRequest,
-    WriteOutput,
+    PrDiffstatRequest, PrGetRequest, PrListRequest, PrMergeRequest, PrMergeabilityRequest,
+    PrRemoveRequestChangesRequest, PrRequest, PrRequestChangesRequest, PrStatusesRequest,
+    PrUnapproveRequest, PrUpdateRequest, WriteOutput,
 };
 
 use super::support::{
@@ -109,6 +109,7 @@ pub(super) fn handle_pr<O: Write, E: Write>(
         PrRequest::Diff(request) => handle_pr_diff(request, stdout),
         PrRequest::Diffstat(request) => handle_pr_diffstat(request, stdout),
         PrRequest::Statuses(request) => handle_pr_statuses(request, stdout),
+        PrRequest::Mergeability(request) => handle_pr_mergeability(request, stdout),
         PrRequest::Activity(request) => handle_pr_activity(request, stdout),
     }
 }
@@ -835,6 +836,35 @@ fn handle_pr_statuses<O: Write>(
         ListOutput::Table => {
             write!(stdout, "{}", render::render_pr_statuses_table(&values)).map_err(CliError::from)
         }
+    }
+}
+
+fn handle_pr_mergeability<O: Write>(
+    request: &PrMergeabilityRequest,
+    stdout: &mut O,
+) -> Result<(), CliError> {
+    let output = parse_list_output(&request.output)?;
+    let (workspace, repo) =
+        context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
+    let id = parse_pr_numeric_id(request.id.as_deref())?;
+    let client = client_from_profile(request.profile.as_deref())?;
+    let response = client.request_value(
+        Method::GET,
+        &format!("/repositories/{workspace}/{repo}/pullrequests/{id}/mergeability/checks"),
+        &collect_query([("q", request.q.as_deref())]),
+        None,
+    )?;
+    let values = response["values"]
+        .as_array()
+        .filter(|checks| checks.iter().all(Value::is_object))
+        .ok_or_else(|| {
+            CliError::Internal("expected a values array of mergeability checks".to_string())
+        })?;
+
+    match output {
+        ListOutput::Json => render::print_json(stdout, &response),
+        ListOutput::Table => write!(stdout, "{}", render::render_pr_mergeability_table(values))
+            .map_err(CliError::from),
     }
 }
 

@@ -539,6 +539,15 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Passing both `<id>` and `--id` -> non-zero exit
   - Unsupported output -> non-zero exit
 
+### `bb pr mergeability`
+- Show Bitbucket's merge checks for the current user. Use `bb pr statuses` or `bb pr checks` for commit statuses.
+- Pass a numeric PR ID as `<id>` or `--id`. Use `-R` or the pair `--workspace` and `--repo` to override the local Bitbucket remote.
+- `--q` passes a filter to Bitbucket. The API accepts `type!="git_mergeability_check"`, `check.kind!="maximum_commits_behind"` or both joined by `AND`.
+- `--output table` (default) shows `CHECK`, `STATUS`, `REQUIRED`, `BLOCKING` and `DETAIL`. Details include Git reasons, PR state, configured thresholds and observed values, custom messages or queue state when available. Missing fields display as `-`. An empty array prints `No mergeability checks returned.`
+- `--output json` returns the API object with its `values` array, optional `size` and all check fields. The endpoint has no pagination.
+- Exit 0 means the query succeeded, even when a check blocks the merge. Only `blocking: true` identifies a current blocker. A failed advisory check can have `blocking: false`. Missing, unknown or filtered results cannot establish merge readiness. Some conditions require an actual merge attempt.
+- HTTP errors, malformed collections, invalid IDs and unsupported output formats exit 1. Passing both ID forms exits 2 before the request.
+
 ### `bb pr activity`
 - Purpose: List pull request activity.
 - Required flags:
