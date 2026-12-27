@@ -239,7 +239,9 @@ impl Client {
             return false;
         }
         match segments.as_slice() {
-            ["repositories", _, _, "pullrequests"] => true,
+            ["repositories", _, _, "pullrequests"]
+            | ["repositories", _, _, "pullrequests", "activity"]
+            | ["workspaces", _, "pullrequests", _] => true,
             ["repositories", _, _, "pullrequests", id, "activity"] => id.parse::<u64>().is_ok(),
             _ => false,
         }

@@ -36,7 +36,7 @@ bb version
 - Use `bb api --input <file>` or `--input -` for JSON. Use `--file` for multipart uploads to repository source or Downloads. Responses follow the server's content type. JSON prints as pretty-printed JSON. Other responses preserve the original bytes. Redirect large or binary output to a file. Pagination requires JSON pages. Prefer `bb pipeline log` and `bb pr diff` when you need their selector flags.
 - `bb api` has no `--output` flag. Passing one is a clap argument error on stderr; if you redirect stderr away you will see an empty result and misread it as empty data. Do not suppress stderr when probing flags.
 - Use `bb api --paginate` only with GET and no input. Keep absolute endpoints on the configured API origin.
-- For PR lists and individual PR activity, let `bb api --paginate` select `pagelen=50`. An explicit `pagelen` passes through unchanged. Values above 50 can cause HTTP 400 on these routes. Use `bb pr list --limit N` for a total across pages.
+- For PR lists and PR activity, let `bb api --paginate` select `pagelen=50`. An explicit `pagelen` passes through unchanged. Values above 50 can cause HTTP 400 on these routes. Use `bb pr list --limit N` for a total across pages.
 - For GET requests with `--all`, `--limit` or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
 - On HTTP 429, wait for the indicated delay if present. Check whether a write took effect before retrying.
 - `bb pipeline get`, `steps`, `step` subcommands, `log` and `stop` (alias `cancel`) take one pipeline selector. Pass a build number or `{pipeline-uuid}` positionally, or use `--build <number>` or `--uuid <UUID>`. Braces are optional for UUID flags.
