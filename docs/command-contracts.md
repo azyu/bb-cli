@@ -806,7 +806,7 @@ With `--commit`, the CLI requests 100 pipelines on the first page, even for a sm
   - `--status` accepts `PARSING`, `PENDING`, `PAUSED`, `HALTED`, `BUILDING`, `ERROR`, `PASSED`, `FAILED`, `STOPPED` or `UNKNOWN`.
   - `--trigger-type` accepts `PUSH`, `MANUAL`, `SCHEDULED` or `PARENT_STEP`. The CLI sends both `status` and `trigger_type` in uppercase regardless of input case.
   - `--sort` defaults to `-created_on` (newest first). An explicit value overrides the default.
-  - `--fields` selects API response fields. With `--commit`, include `next` and at least one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash`. Wildcards alone do not satisfy this requirement. Exclusions are invalid. The CLI keeps your selectors. It appends `values.target.commit.hash` if a nested selector such as `values.build_number` leaves the hash out of a selected parent.
+  - `--fields` selects API response fields. With `--commit`, include `next` and at least one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash`. Selectors with `-`, `+` or `*` fail before the request. The CLI keeps your selectors. It appends `values.target.commit.hash` if a nested selector such as `values.build_number` leaves the hash out of a selected parent.
   - `--json-fields` requires `--output json` and selects output fields after matching. For build numbers alone, use `--json-fields build_number`.
 - Output:
   - `table`: `BUILD`, `UUID`, `STATE`, `REF`

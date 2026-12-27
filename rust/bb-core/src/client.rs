@@ -276,7 +276,7 @@ impl Client {
                 || selectors.any(|s| s.trim_start().starts_with('-'))
             {
                 return Err(CliError::InvalidInput(
-                    "pagination requires --fields to include next without exclusions (e.g. --fields values.id,next), or omit --fields".to_string(),
+                    "pagination requires fields to include next without exclusions (e.g. --fields values.id,next). In an endpoint query, also remove spaces around selectors".to_string(),
                 ));
             }
         }

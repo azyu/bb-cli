@@ -259,7 +259,7 @@ Pass the full 40-character hexadecimal hash to `bb pipeline list --commit`. The 
 bb pipeline list --commit "$(git rev-parse HEAD)" --limit 5 --output json --json-fields build_number,state
 ```
 
-If you use `--fields` with `--commit`, include `next` and one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash` without exclusions. The CLI adds the hash if a nested selector such as `values.build_number` leaves it out of a selected parent. Use `--json-fields` to select the JSON fields after filtering.
+If you use `--fields` with `--commit`, include `next` and one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash`. Selectors with `-`, `+` or `*` are not supported. The CLI adds the hash if a nested selector such as `values.build_number` leaves it out of a selected parent. Use `--json-fields` to select the JSON fields after filtering.
 
 #### Inspect or resume a pipeline step
 

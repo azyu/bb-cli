@@ -95,19 +95,18 @@ fn pipeline_commit_fields(fields: &str) -> Result<String, CliError> {
         .filter(|source| selectors.contains(source))
         .peekable();
     if !selectors.contains(&"next")
-        || selectors.iter().any(|s| s.starts_with('-'))
+        || selectors.iter().any(|s| s.contains(['-', '+', '*']))
         || sources.peek().is_none()
     {
         return Err(CliError::InvalidInput(
-            "with --commit, omit --fields or include next and one of values, values.target, values.target.commit or values.target.commit.hash without exclusions".into(),
+            "with --commit, omit --fields or include next and one of values, values.target, values.target.commit or values.target.commit.hash. Selectors with -, + or * are not supported".into(),
         ));
     }
     // Cloud returns the hash with each of these objects. A nested selector replaces the object,
     // so `values,values.build_number` returns only the build number.
     let replaced = |source: &str| {
         selectors.iter().any(|s| {
-            s.trim_start_matches('+')
-                .strip_prefix(source)
+            s.strip_prefix(source)
                 .is_some_and(|rest| rest.starts_with('.'))
         })
     };

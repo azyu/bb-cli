@@ -259,7 +259,7 @@ bb commit report annotation bulk --commit 110daa97 --id lint --input ./findings.
 bb pipeline list --commit "$(git rev-parse HEAD)" --limit 5 --output json --json-fields build_number,state
 ```
 
-`--commit`과 함께 `--fields`를 쓸 때는 `next`와 함께 `values`, `values.target`, `values.target.commit`, `values.target.commit.hash` 중 하나 이상을 지정하세요. 제외 항목은 쓸 수 없습니다. `values.build_number`처럼 하위 필드를 함께 지정해 상위 객체에서 해시가 빠지면 CLI가 해시를 추가로 요청합니다. 필터링 후 JSON에 표시할 필드는 `--json-fields`로 선택하세요.
+`--commit`과 함께 `--fields`를 쓸 때는 `next`와 함께 `values`, `values.target`, `values.target.commit`, `values.target.commit.hash` 중 하나 이상을 지정하세요. `-`, `+`, `*`가 들어간 항목은 쓸 수 없습니다. `values.build_number`처럼 하위 필드를 함께 지정해 상위 객체에서 해시가 빠지면 CLI가 해시를 추가로 요청합니다. 필터링 후 JSON에 표시할 필드는 `--json-fields`로 선택하세요.
 
 #### 파이프라인 단계 조회와 재개
 

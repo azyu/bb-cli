@@ -1803,7 +1803,7 @@ fn fields_are_sent_without_spaces_around_selectors() {
     let endpoint = format!("{route}?fields=values.id,%20next");
     let output = run_api(&server, &[&endpoint, "--paginate"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert!(String::from_utf8_lossy(&output.stdout).contains("--fields"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("spaces around selectors"));
     first.assert_hits(2);
 }
 
@@ -2612,10 +2612,6 @@ fn pipeline_list_commit_requests_the_hash_only_when_fields_leave_it_out() {
             &format!("values,values.build_number,next,{hash}"),
         ),
         (
-            "values,+values.build_number,next",
-            &format!("values,+values.build_number,next,{hash}"),
-        ),
-        (
             "values.target,values.target.ref_name,next",
             &format!("values.target,values.target.ref_name,next,{hash}"),
         ),
@@ -2678,6 +2674,9 @@ fn pipeline_list_commit_requires_fields_for_filtering_and_pagination() {
         "values.targets,next",
         "values2,next",
         "values.target.commit.*,next",
+        "values,values.*,next",
+        "values,*.build_number,next",
+        "values,+values.build_number,next",
         "values.target.commit.hash,next,-values.target",
         "values,next,-values.target.commit.hash",
     ] {

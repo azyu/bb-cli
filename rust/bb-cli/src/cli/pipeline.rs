@@ -17,7 +17,8 @@ fewer than 10 pipelines makes the default search read every page. Use --limit 1
 for the latest pipeline only. Other filters narrow the search on Bitbucket.
 
 When combining --fields and --commit, include next and one of values,
-values.target, values.target.commit or values.target.commit.hash. Omit exclusions.
+values.target, values.target.commit or values.target.commit.hash. Selectors with
+-, + or * are not supported.
 bb adds the hash if a nested selector such as values.build_number leaves it out.")]
     List(PipelineListArgs),
     /// Get a pipeline
