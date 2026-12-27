@@ -2523,6 +2523,7 @@ fn pipeline_get_json_fields_projects_requested_keys() {
 #[test]
 fn pipeline_steps_json_reads_config_and_calls_server() {
     let server = MockServer::start();
+    let canary = "registry-canary";
     let steps = server.mock(|when, then| {
         when.method(GET)
             .path("/2.0/repositories/acme/widgets/pipelines/%7Bpipe-123%7D/steps");
@@ -2531,7 +2532,12 @@ fn pipeline_steps_json_reads_config_and_calls_server() {
                 {
                     "uuid": "{step-1}",
                     "name": "build",
-                    "state": { "name": "COMPLETED", "result": { "name": "FAILED" } }
+                    "state": { "name": "COMPLETED", "result": { "name": "FAILED" } },
+                    "image": {
+                        "name": "example/build",
+                        "password": canary,
+                        "auth": { "type": "IAM_USER", "accessKey": canary, "secretKey": canary }
+                    }
                 }
             ]
         }));
@@ -2563,6 +2569,10 @@ fn pipeline_steps_json_reads_config_and_calls_server() {
     let body: serde_json::Value = serde_json::from_str(&stdout).expect("stdout should be json");
     assert_eq!(body[0]["uuid"], "{step-1}");
     assert_eq!(body[0]["name"], "build");
+    assert_eq!(
+        body[0]["image"],
+        serde_json::json!({ "name": "example/build" })
+    );
     steps.assert();
 }
 

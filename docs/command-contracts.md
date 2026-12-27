@@ -682,7 +682,7 @@ Use `bb pipeline steps <selector>` to find the step UUID. Each command below req
 
 | Command after `bb pipeline step` | Default output | `--output json` |
 |---|---|---|
-| `get` (alias `view`) | Step UUID and state, plus name, stage, result, timestamps and URL when available | Step object without `image.password` |
+| `get` (alias `view`) | Step UUID and state, plus name, stage, result, timestamps and URL when available | Step object without `image.password` and `image.auth` |
 | `test-report` | Summary fields returned by Bitbucket | Original summary |
 | `test-cases [--all]` | Table with `UUID`, `RESULT` and `NAME OR DETAIL` | Array of test cases |
 | `test-case-reasons --test-case <UUID>` | Output for the case selected from `test-cases` | Original test case reasons |

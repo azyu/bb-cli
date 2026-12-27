@@ -192,16 +192,26 @@ fn handle_pipeline_steps<O: Write>(
         ("fields", request.fields.as_deref()),
     ]);
     let path = format!("/repositories/{workspace}/{repo}/pipelines/{pipeline_uuid}/steps");
-    let values = if request.all {
+    let mut values = if request.all {
         client.get_all_values(&path, &query)?
     } else {
         client.get_page(&path, &query)?.0
     };
+    values.iter_mut().for_each(remove_image_credentials);
 
     match output {
         ListOutput::Json => print_json_list(stdout, &values, json_fields.as_deref()),
         ListOutput::Table => write!(stdout, "{}", render::render_pipeline_steps_table(&values))
             .map_err(CliError::from),
+    }
+}
+
+/// Bitbucket repeats registry credentials in an undocumented `image.auth` object,
+/// which also holds the AWS keys for ECR images.
+fn remove_image_credentials(step: &mut Value) {
+    if let Some(image) = step.get_mut("image").and_then(Value::as_object_mut) {
+        image.remove("password");
+        image.remove("auth");
     }
 }
 
@@ -234,9 +244,7 @@ fn handle_pipeline_step<O: Write>(
             let output = parse_write_output(&request.output)?;
             let (client, _, path) = target()?;
             let mut value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
-            if let Some(image) = value.get_mut("image").and_then(Value::as_object_mut) {
-                image.remove("password");
-            }
+            remove_image_credentials(&mut value);
             match output {
                 WriteOutput::Json => render::print_json(stdout, &value),
                 WriteOutput::Text => {

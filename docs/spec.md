@@ -79,6 +79,7 @@
 - Reject invalid or ambiguous inputs before network or Git write operations when possible.
 - Reuse raw API objects for JSON output instead of re-parsing formatted text.
 - Preserve `q`, `sort`, and `fields` passthrough where the Bitbucket API supports them.
+- JSON output for pipeline step lists and step details omits `image.password` and `image.auth`. Both can hold registry credentials.
 - `bb pipeline list` sends dedicated Cloud query parameters for branch, status, commit hash, ref name, selector pattern and trigger type. Preserve selector patterns verbatim. The initial request defaults to `sort=-created_on` (newest first) unless `--sort` overrides it. Return the first page by default. Use the shared pagination client for `--all` and `--limit`.
 - Prefer Bitbucket API-aligned naming (`get`, `update`, `request-changes`, `remove-request-changes`, `comment-resolve`/`comment-reopen`, `stop`). GitHub CLI aliases accepted: `view`→`get`, `edit`→`update`, `close`→`decline`, `checks`→`statuses`, `cancel`→`stop`.
 - GitHub CLI `--body` is accepted as a visible alias for PR `--description` and comment or task `--content`.
