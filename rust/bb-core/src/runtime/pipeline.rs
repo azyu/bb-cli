@@ -7,7 +7,7 @@ use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::client::{Client, LogRange, valid_page_fields};
+use crate::client::{Client, LogRange};
 use crate::context;
 use crate::error::CliError;
 use crate::render;
@@ -17,6 +17,7 @@ use crate::{
     PipelineStopRequest, WriteOutput,
 };
 
+use super::commit::matches_sha;
 use super::refs::valid_ref_name;
 use super::support::{
     bare_uuid, client_from_profile, collect_query, optional_trimmed, parse_json_fields,
@@ -88,21 +89,32 @@ pub(super) fn handle_pipeline<R: Read, O: Write, E: Write>(
 
 fn pipeline_commit_fields(fields: &str) -> Result<String, CliError> {
     const HASH: &str = "values.target.commit.hash";
-    if valid_page_fields(fields, &["next"]) {
-        let mut selectors = fields.split(',').map(str::trim);
-        if selectors.clone().any(|field| field == HASH) {
-            return Ok(fields.into());
-        }
-        if selectors
-            .any(|field| matches!(field, "values" | "values.target" | "values.target.commit"))
-        {
-            // Cloud can condense nested objects even when the caller selects a parent.
-            return Ok(format!("{fields},{HASH}"));
-        }
+    let mut selectors: Vec<_> = fields.split(',').map(str::trim).collect();
+    let mut sources = ["values", "values.target", "values.target.commit", HASH]
+        .into_iter()
+        .filter(|source| selectors.contains(source))
+        .peekable();
+    if !selectors.contains(&"next")
+        || selectors.iter().any(|s| s.starts_with('-'))
+        || sources.peek().is_none()
+    {
+        return Err(CliError::InvalidInput(
+            "with --commit, omit --fields or include next and one of values, values.target, values.target.commit or values.target.commit.hash without exclusions".into(),
+        ));
     }
-    Err(CliError::InvalidInput(
-        "with --commit, omit --fields or include next and one of values, values.target, values.target.commit or values.target.commit.hash without exclusions".into(),
-    ))
+    // Cloud returns the hash with each of these objects. A nested selector replaces the object,
+    // so `values,values.build_number` returns only the build number.
+    let replaced = |source: &str| {
+        selectors.iter().any(|s| {
+            s.trim_start_matches('+')
+                .strip_prefix(source)
+                .is_some_and(|rest| rest.starts_with('.'))
+        })
+    };
+    if sources.all(replaced) {
+        selectors.push(HASH);
+    }
+    Ok(selectors.join(","))
 }
 
 fn handle_pipeline_list<O: Write>(
@@ -141,7 +153,7 @@ fn handle_pipeline_list<O: Write>(
         // Even a single match can require scanning the entire pipeline history.
         query.push(("pagelen".into(), "100".into()));
         if let Some(fields) = &request.fields {
-            query.push(("fields".into(), pipeline_commit_fields(fields.trim())?));
+            query.push(("fields".into(), pipeline_commit_fields(fields)?));
         }
     } else if let Some(fields) = optional_trimmed(request.fields.as_deref()) {
         query.push(("fields".into(), fields.into()));
@@ -156,11 +168,12 @@ fn handle_pipeline_list<O: Write>(
     let path = format!("/repositories/{workspace}/{repo}/pipelines");
     let values = if let Some(commit) = &request.commit {
         // Cloud's exact hash filter splits builds of the same commit by letter case.
+        // Cloud also stored a 12-character hash for some older builds.
         let limit = (!request.all).then_some(request.limit.unwrap_or(10));
         client.get_matching_values(&path, &query, limit, |pipeline| {
             pipeline["target"]["commit"]["hash"]
                 .as_str()
-                .is_some_and(|hash| hash.eq_ignore_ascii_case(commit))
+                .is_some_and(|hash| hash.len() >= 7 && matches_sha(commit, hash))
         })?
     } else if request.all {
         client.get_all_values(&path, &query)?

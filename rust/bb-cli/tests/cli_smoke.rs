@@ -1758,6 +1758,56 @@ fn api_pagination_uses_the_standard_page_size_for_similar_paths() {
 }
 
 #[test]
+fn fields_are_sent_without_spaces_around_selectors() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/repositories/acme/widgets/pullrequests")
+            .query_param("fields", "values.id,next");
+        then.json_body(json!({"values": [{"id": 1}], "next": "/more"}));
+    });
+    let second = server.mock(|when, then| {
+        when.method(GET).path("/more");
+        then.json_body(json!({"values": [{"id": 2}]}));
+    });
+    let (_temp, config) = report_config(&server);
+    let route = "repositories/acme/widgets/pullrequests";
+    for args in [
+        &[
+            "pr",
+            "list",
+            "-R",
+            "acme/widgets",
+            "--all",
+            "--output",
+            "json",
+        ][..],
+        &["api", route, "--paginate"],
+    ] {
+        let output = bb_command()
+            .args(args)
+            .args(["--fields", " values.id , next"])
+            .env("BB_CONFIG_PATH", &config)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            json!([{"id": 1}, {"id": 2}])
+        );
+    }
+    first.assert_hits(2);
+    second.assert_hits(2);
+
+    // The CLI sends an endpoint query unchanged, so Cloud would leave out `next`.
+    let endpoint = format!("{route}?fields=values.id,%20next");
+    let output = run_api(&server, &[&endpoint, "--paginate"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("--fields"));
+    first.assert_hits(2);
+}
+
+#[test]
 fn pagination_partial_fields_preserve_opaque_next() {
     let server = MockServer::start();
     let first = server.mock(|when, then| {
@@ -2464,6 +2514,10 @@ fn pipeline_list_commit_finds_mixed_case_matches_after_a_sparse_page() {
         then.json_body(json!({
             "values": [
                 {}, {"target": null}, {"target": {"commit": {"hash": null}}},
+                {"target": {"commit": {"hash": ""}}},
+                {"target": {"commit": {"hash": &PIPELINE_HASH[..6]}}},
+                {"target": {"commit": {"hash": "a1b2c3d4e5f7"}}},
+                {"target": {"commit": {"hash": format!("{PIPELINE_HASH}0")}}},
                 {"target": {"commit": {"hash": "f".repeat(40)}}}
             ],
             "next": "/sparse"
@@ -2475,6 +2529,8 @@ fn pipeline_list_commit_finds_mixed_case_matches_after_a_sparse_page() {
         pipeline_for_commit(8, &upper),
         pipeline_for_commit(7, PIPELINE_HASH),
         pipeline_for_commit(6, mixed),
+        pipeline_for_commit(5, &upper[..12]),
+        pipeline_for_commit(4, &PIPELINE_HASH[..7]),
     ]);
     let second = server.mock(|when, then| {
         when.method(GET).path("/sparse");
@@ -2511,7 +2567,9 @@ fn pipeline_list_commit_counts_matches_and_stops_at_the_requested_limit() {
         });
         let second = server.mock(|when, then| {
             when.method(GET).path("/more");
-            then.json_body(json!({"values": rows[2..12], "next": "/last"}));
+            let mut values = rows[2..12].to_vec();
+            values.insert(1, json!({"build_number": 0}));
+            then.json_body(json!({"values": values, "next": "/last"}));
         });
         let last = server.mock(|when, then| {
             when.method(GET).path("/last");
@@ -2536,45 +2594,72 @@ fn pipeline_list_commit_counts_matches_and_stops_at_the_requested_limit() {
 }
 
 #[test]
-fn pipeline_list_commit_keeps_parent_fields_and_requests_the_hash_explicitly() {
-    for parent in ["values", "values.target", "values.target.commit"] {
-        for (extra, projection) in [("", "target"), (",values.build_number", "build_number")] {
-            let server = MockServer::start();
-            let fields = format!("{parent}{extra},next");
-            let first = server.mock(|when, then| {
-                when.method(GET)
-                    .path(PIPELINES_PATH)
-                    .query_param("fields", format!("{fields},values.target.commit.hash"))
-                    .query_param("pagelen", "100");
-                then.json_body(json!({
-                    "values": [pipeline_for_commit(8, &"f".repeat(40))],
-                    "next": "?cursor=a%2Bb"
-                }));
-            });
-            let second = server.mock(|when, then| {
-                when.method(GET)
-                    .path(PIPELINES_PATH)
-                    .matches(|r| query_is(r, &[("cursor", "a+b")]));
-                then.json_body(json!({"values": [pipeline_for_commit(7, PIPELINE_HASH)]}));
-            });
-            let output = run_pipeline_list(
-                &server,
-                &[
-                    "--commit",
-                    "A1b2C3d4e5F6789012345678901234567890AbCd",
-                    "--fields",
-                    &fields,
-                    "--json-fields",
-                    projection,
-                ],
-            );
-            assert!(output.status.success(), "{fields}: {output:?}");
-            let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-            let matched = pipeline_for_commit(7, PIPELINE_HASH);
-            assert_eq!(rows, json!([{(projection): matched[projection]}]));
-            first.assert();
-            second.assert();
-        }
+fn pipeline_list_commit_requests_the_hash_only_when_fields_leave_it_out() {
+    let hash = "values.target.commit.hash";
+    for (fields, sent) in [
+        // Cloud includes the hash in each of these objects.
+        ("values,next", "values,next"),
+        ("values.target,next", "values.target,next"),
+        ("values.target.commit,next", "values.target.commit,next"),
+        (
+            "values.target,values.build_number,next",
+            "values.target,values.build_number,next",
+        ),
+        ("values,values.target,next", "values,values.target,next"),
+        // A nested selector replaces the whole parent.
+        (
+            "values,values.build_number,next",
+            &format!("values,values.build_number,next,{hash}"),
+        ),
+        (
+            "values,+values.build_number,next",
+            &format!("values,+values.build_number,next,{hash}"),
+        ),
+        (
+            "values.target,values.target.ref_name,next",
+            &format!("values.target,values.target.ref_name,next,{hash}"),
+        ),
+        // Cloud ignores a selector with a leading space.
+        (
+            " values.build_number, values.target.commit.hash , next",
+            &format!("values.build_number,{hash},next"),
+        ),
+    ] {
+        let server = MockServer::start();
+        let first = server.mock(|when, then| {
+            when.method(GET)
+                .path(PIPELINES_PATH)
+                .query_param("fields", sent)
+                .query_param("pagelen", "100");
+            then.json_body(json!({
+                "values": [pipeline_for_commit(8, &"f".repeat(40))],
+                "next": "?cursor=a%2Bb"
+            }));
+        });
+        let second = server.mock(|when, then| {
+            when.method(GET)
+                .path(PIPELINES_PATH)
+                .matches(|r| query_is(r, &[("cursor", "a+b")]));
+            then.json_body(json!({"values": [pipeline_for_commit(7, PIPELINE_HASH)]}));
+        });
+        let output = run_pipeline_list(
+            &server,
+            &[
+                "--commit",
+                "A1b2C3d4e5F6789012345678901234567890AbCd",
+                "--fields",
+                fields,
+                "--json-fields",
+                "build_number",
+            ],
+        );
+        assert!(output.status.success(), "{fields}: {output:?}");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            json!([{"build_number": 7}])
+        );
+        first.assert();
+        second.assert();
     }
 }
 

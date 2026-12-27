@@ -12,12 +12,13 @@ pub(super) enum PipelineCommands {
     /// List pipelines by branch, status, commit or trigger
     #[command(after_help = "\
 With --commit, bb requests 100 pipelines on the first page and compares hashes
-locally, ignoring case. Even a small limit can require every page. Other filters
-narrow the search on Bitbucket.
+locally, ignoring case. A stored short hash matches as a prefix. A commit with
+fewer than 10 pipelines makes the default search read every page. Use --limit 1
+for the latest pipeline only. Other filters narrow the search on Bitbucket.
 
 When combining --fields and --commit, include next and one of values,
 values.target, values.target.commit or values.target.commit.hash. Omit exclusions.
-If you select a parent, bb keeps it and also requests the hash explicitly.")]
+bb adds the hash if a nested selector such as values.build_number leaves it out.")]
     List(PipelineListArgs),
     /// Get a pipeline
     Get(PipelineGetArgs),

@@ -253,13 +253,13 @@ bb commit report annotation bulk --commit 110daa97 --id lint --input ./findings.
 
 #### 특정 커밋의 파이프라인 조회
 
-`bb pipeline list --commit`에는 40자리 16진수 해시를 지정하세요. CLI는 첫 페이지에 파이프라인 100개를 요청하고 로컬에서 대소문자를 구분하지 않고 해시를 비교합니다. 기본으로 일치하는 파이프라인을 최대 10개까지 표시합니다. 일치하는 파이프라인이 적으면 모든 페이지를 조회할 수 있습니다. 최대 N개만 보려면 `--limit N`을 쓰세요. 모두 보려면 `--all`을 쓰세요.
+`bb pipeline list --commit`에는 40자리 16진수 해시를 지정하세요. CLI는 첫 페이지에 파이프라인 100개를 요청하고 로컬에서 대소문자를 구분하지 않고 해시를 비교합니다. Bitbucket은 일부 오래된 파이프라인의 해시를 12자리만 저장했습니다. 저장된 해시가 짧으면 앞부분만 비교합니다. 기본으로 일치하는 파이프라인을 최대 10개까지 표시합니다. 일치하는 파이프라인이 10개보다 적으면 모든 페이지를 조회합니다. 최신 파이프라인만 보려면 `--limit 1`을 쓰세요. 최대 N개만 보려면 `--limit N`을 쓰세요. 모두 보려면 `--all`을 쓰세요.
 
 ```bash
 bb pipeline list --commit "$(git rev-parse HEAD)" --limit 5 --output json --json-fields build_number,state
 ```
 
-`--commit`과 함께 `--fields`를 쓸 때는 `next`와 함께 `values`, `values.target`, `values.target.commit`, `values.target.commit.hash` 중 하나 이상을 지정하세요. 제외 항목은 쓸 수 없습니다. CLI는 선택한 필드를 그대로 유지하면서 해시도 명시적으로 요청합니다. 필터링 후 JSON에 표시할 필드는 `--json-fields`로 선택하세요.
+`--commit`과 함께 `--fields`를 쓸 때는 `next`와 함께 `values`, `values.target`, `values.target.commit`, `values.target.commit.hash` 중 하나 이상을 지정하세요. 제외 항목은 쓸 수 없습니다. `values.build_number`처럼 하위 필드를 함께 지정해 상위 객체에서 해시가 빠지면 CLI가 해시를 추가로 요청합니다. 필터링 후 JSON에 표시할 필드는 `--json-fields`로 선택하세요.
 
 #### 파이프라인 단계 조회와 재개
 

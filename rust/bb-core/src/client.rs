@@ -22,14 +22,6 @@ struct ListPage {
     size: Option<u64>,
 }
 
-pub(crate) fn valid_page_fields(fields: &str, required: &[&str]) -> bool {
-    let mut selectors = fields.split(',').map(str::trim);
-    required
-        .iter()
-        .all(|&field| selectors.clone().any(|s| s == field))
-        && !selectors.any(|s| s.starts_with('-'))
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiResponse {
     Json(Value),
@@ -279,7 +271,10 @@ impl Client {
     {
         let mut url = self.request_url(path, query)?;
         for (_, fields) in url.query_pairs().filter(|(key, _)| key == "fields") {
-            if !valid_page_fields(&fields, &["next"]) {
+            let mut selectors = fields.split(',');
+            if !selectors.clone().any(|s| s == "next")
+                || selectors.any(|s| s.trim_start().starts_with('-'))
+            {
                 return Err(CliError::InvalidInput(
                     "pagination requires --fields to include next without exclusions (e.g. --fields values.id,next), or omit --fields".to_string(),
                 ));
@@ -742,7 +737,16 @@ impl Client {
             .join(path)
             .map_err(|error| CliError::InvalidInput(error.to_string()))?;
         if !query.is_empty() {
-            url.query_pairs_mut().extend_pairs(query);
+            let mut pairs = url.query_pairs_mut();
+            for (key, value) in query {
+                if key == "fields" {
+                    // Cloud ignores a selector that has a space around it.
+                    let selectors: Vec<_> = value.split(',').map(str::trim).collect();
+                    pairs.append_pair(key, &selectors.join(","));
+                } else {
+                    pairs.append_pair(key, value);
+                }
+            }
         }
         Ok(url)
     }

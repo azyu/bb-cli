@@ -253,13 +253,13 @@ For `bulk`, put 1–100 objects in a JSON array. Each object needs a distinct `e
 
 #### Find pipelines for a commit
 
-Pass the full 40-character hexadecimal hash to `bb pipeline list --commit`. The CLI requests 100 pipelines on the first page and compares hashes locally, ignoring case. It returns up to 10 matches by default. Finding those matches can require every page. Use `--limit N` for up to N matches or `--all` for all matches.
+Pass the full 40-character hexadecimal hash to `bb pipeline list --commit`. The CLI requests 100 pipelines on the first page and compares hashes locally, ignoring case. A stored short hash matches as a prefix, because Bitbucket kept only 12 characters for some older pipelines. The CLI returns up to 10 matches by default. A commit with fewer than 10 pipelines makes the default search read every page. Use `--limit 1` for the latest pipeline only, `--limit N` for up to N matches or `--all` for all matches.
 
 ```bash
 bb pipeline list --commit "$(git rev-parse HEAD)" --limit 5 --output json --json-fields build_number,state
 ```
 
-If you use `--fields` with `--commit`, include `next` and one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash` without exclusions. The CLI keeps your selections and requests the hash explicitly. Use `--json-fields` to select the JSON fields after filtering.
+If you use `--fields` with `--commit`, include `next` and one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash` without exclusions. The CLI adds the hash if a nested selector such as `values.build_number` leaves it out of a selected parent. Use `--json-fields` to select the JSON fields after filtering.
 
 #### Inspect or resume a pipeline step
 
