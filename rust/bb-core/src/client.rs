@@ -708,21 +708,10 @@ impl Client {
 
     fn send_url_with_redirects(
         &self,
-        method: Method,
-        url: Url,
-        body: Option<RequestBody>,
-        follow_redirects: bool,
-    ) -> Result<Response, CliError> {
-        self.send(method, url, body, follow_redirects, None)
-    }
-
-    fn send(
-        &self,
         mut method: Method,
         mut url: Url,
         mut body: Option<RequestBody>,
         follow_redirects: bool,
-        range: Option<&str>,
     ) -> Result<Response, CliError> {
         let upload = matches!(body, Some(RequestBody::Multipart(_)));
         // Even a short error message can echo values from a sensitive request.
@@ -731,12 +720,7 @@ impl Client {
             Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_))
         );
         for _ in 0..=10 {
-            let mut request = self.authenticated_request(method.clone(), url)?;
-            if let Some(range) = range {
-                request = request
-                    .header(header::RANGE, range)
-                    .header(header::ACCEPT_ENCODING, "identity");
-            }
+            let request = self.authenticated_request(method.clone(), url)?;
             let request = match body.take() {
                 Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
                     request.json(&payload)
@@ -776,12 +760,7 @@ impl Client {
             }
             if follow_redirects
                 && matches!(method, Method::GET | Method::HEAD)
-                && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
-                && let Some(next) = response
-                    .headers()
-                    .get(header::LOCATION)
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|path| response.url().join(path).ok())
+                && let Some(next) = redirect_target(&response)
             {
                 url = next;
                 continue;
@@ -832,6 +811,14 @@ fn expect_status(response: Response, expected: StatusCode) -> Result<Response, C
 fn with_upload_timeout(request: RequestBuilder) -> RequestBuilder {
     // The client default of 30 seconds covers the whole upload and the reply.
     request.timeout(Duration::from_secs(60 * 60))
+}
+
+fn redirect_target(response: &Response) -> Option<Url> {
+    if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    let location = response.headers().get(header::LOCATION)?.to_str().ok()?;
+    response.url().join(location).ok()
 }
 
 fn response_location(response: &Response) -> Option<String> {

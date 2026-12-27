@@ -393,11 +393,15 @@ fn handle_pipeline_log<O: Write>(
     match output {
         WriteOutput::Text => stdout.write_all(&bytes).map_err(CliError::from),
         WriteOutput::Json => {
-            let log = String::from_utf8(bytes).map_err(|_| {
-                CliError::InvalidInput(
-                    "log range is not valid UTF-8. Adjust --range or use --output text to preserve the bytes".into(),
-                )
-            })?;
+            let log = if range.is_none() {
+                String::from_utf8_lossy(&bytes).into_owned()
+            } else {
+                String::from_utf8(bytes).map_err(|_| {
+                    CliError::InvalidInput(
+                        "log range is not valid UTF-8. Adjust --range or use --output text to preserve the bytes".into(),
+                    )
+                })?
+            };
             let mut value = json!({
                 "pipeline_uuid": pipeline_display_uuid,
                 "step_uuid": step_display_uuid,
