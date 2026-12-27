@@ -10,6 +10,9 @@ use serde_json::Value;
 use crate::config::Profile;
 use crate::error::CliError;
 
+mod log_range;
+pub(crate) use log_range::LogRange;
+
 #[derive(Debug, Deserialize)]
 struct ListPage {
     values: Vec<Value>,
@@ -757,12 +760,7 @@ impl Client {
             }
             if follow_redirects
                 && matches!(method, Method::GET | Method::HEAD)
-                && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
-                && let Some(next) = response
-                    .headers()
-                    .get(header::LOCATION)
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|path| response.url().join(path).ok())
+                && let Some(next) = redirect_target(&response)
             {
                 url = next;
                 continue;
@@ -813,6 +811,14 @@ fn expect_status(response: Response, expected: StatusCode) -> Result<Response, C
 fn with_upload_timeout(request: RequestBuilder) -> RequestBuilder {
     // The client default of 30 seconds covers the whole upload and the reply.
     request.timeout(Duration::from_secs(60 * 60))
+}
+
+fn redirect_target(response: &Response) -> Option<Url> {
+    if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    let location = response.headers().get(header::LOCATION)?.to_str().ok()?;
+    response.url().join(location).ok()
 }
 
 fn response_location(response: &Response) -> Option<String> {

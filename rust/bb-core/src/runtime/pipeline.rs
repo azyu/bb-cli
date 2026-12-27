@@ -7,7 +7,7 @@ use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::client::Client;
+use crate::client::{Client, LogRange};
 use crate::context;
 use crate::error::CliError;
 use crate::render;
@@ -374,27 +374,44 @@ fn handle_pipeline_log<O: Write>(
         request.positional_selector.as_deref(),
     )?;
     let (step_display_uuid, step_uuid) = normalize_uuid_arg("--step", request.step.as_deref())?;
+    let log_uuid = request
+        .log_uuid
+        .as_deref()
+        .map(|uuid| normalize_uuid_arg("--log-uuid", Some(uuid)))
+        .transpose()?;
+    let range = request.range.as_deref().map(LogRange::parse).transpose()?;
     let client = client_from_profile(request.profile.as_deref())?;
     let (pipeline_display_uuid, pipeline_uuid) =
         resolve_pipeline_selector(&client, &workspace, &repo, &selector)?;
-    let log = client.request_text(
-        Method::GET,
-        &format!(
-            "/repositories/{workspace}/{repo}/pipelines/{pipeline_uuid}/steps/{step_uuid}/log"
-        ),
-        &[],
-    )?;
-
+    let step =
+        format!("/repositories/{workspace}/{repo}/pipelines/{pipeline_uuid}/steps/{step_uuid}");
+    let path = match &log_uuid {
+        Some((_, encoded)) => format!("{step}/logs/{encoded}"),
+        None => format!("{step}/log"),
+    };
+    let bytes = client.pipeline_log(&path, range)?;
     match output {
-        WriteOutput::Text => write!(stdout, "{log}").map_err(CliError::from),
-        WriteOutput::Json => render::print_json(
-            stdout,
-            &json!({
+        WriteOutput::Text => stdout.write_all(&bytes).map_err(CliError::from),
+        WriteOutput::Json => {
+            let log = if range.is_none() {
+                String::from_utf8_lossy(&bytes).into_owned()
+            } else {
+                String::from_utf8(bytes).map_err(|_| {
+                    CliError::InvalidInput(
+                        "log range is not valid UTF-8. Adjust --range or use --output text to preserve the bytes".into(),
+                    )
+                })?
+            };
+            let mut value = json!({
                 "pipeline_uuid": pipeline_display_uuid,
                 "step_uuid": step_display_uuid,
                 "log": log,
-            }),
-        ),
+            });
+            if let Some((uuid, _)) = log_uuid {
+                value["log_uuid"] = json!(uuid);
+            }
+            render::print_json(stdout, &value)
+        }
     }
 }
 

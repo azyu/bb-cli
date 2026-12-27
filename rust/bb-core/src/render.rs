@@ -118,7 +118,7 @@ pub fn merge_queue_entry_usage() -> &'static str {
 }
 
 pub fn pipeline_usage() -> &'static str {
-    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  log    Get a pipeline step log\n  run    Run a pipeline from the repository or supply YAML with --yaml\n  stop   Stop a pipeline (alias: cancel)\n"
+    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  log    Read a step or container log, optionally by byte range\n  run    Run a pipeline from the repository or supply YAML with --yaml\n  stop   Stop a pipeline (alias: cancel)\n"
 }
 
 pub fn pipeline_step_usage() -> &'static str {
@@ -280,6 +280,12 @@ pub fn bash_completion_script() -> &'static str {
       status:*)   choices="list get view create update edit";;
       *)          choices="list get view diff diffstat patch report status comment approve unapprove";;
     esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
+    return
+  fi
+  if [[ "$group" == pipeline && "$action" == log ]]; then
+    choices="--uuid --build --step --log-uuid --range --output --workspace --repo -R --repository --profile --help"
+    [[ "$prev" == --output ]] && choices="text json"
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
   fi
@@ -482,6 +488,14 @@ _bb() {
       esac
     fi
     compadd -- $subcmds
+    return
+  fi
+  if [[ $group == pipeline && $action == log ]]; then
+    if [[ $words[CURRENT-1] == --output ]]; then
+      compadd -- text json
+    else
+      compadd -- --uuid --build --step --log-uuid --range --output --workspace --repo -R --repository --profile --help
+    fi
     return
   fi
   local pipeline=${words[(i)pipeline]}
@@ -692,7 +706,10 @@ complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_fr
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from create update edit' -x -l content -l body
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from update edit' -x -l state -a "RESOLVED UNRESOLVED"
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from merge' -l strategy -x -a "merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge"
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list step run' -a "list get steps step log run stop cancel"
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list step log run' -a "list get steps step log run stop cancel"
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from log' -x -l uuid -l build -l step -l log-uuid -l range -l workspace -l repo -s R -l repository -l profile
+complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from log' -x -l output -a "text json"
+complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from log' -l help
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and not __fish_seen_subcommand_from get view test-report test-cases test-case-reasons start' -a "get view test-report test-cases test-case-reasons start"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from get view test-report test-cases test-case-reasons start' -x -l uuid -l build -l step -l workspace -l repo -l repository -l profile
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step' -l help
@@ -875,6 +892,11 @@ pub fn powershell_completion_script() -> &'static str {
       '--output'    { 'text','json' }
       { $_ -in '--variables','--yaml' } { return }
       default       { '--branch --tag --commit --custom --pr --source --destination --destination-commit --selector-pattern --variables --yaml --output --workspace --repo --repository --profile --help' -split ' ' }
+    }
+  } elseif ($group -eq 'pipeline' -and $action -eq 'log') {
+    $choices = switch ($previous.Extent.Text) {
+      '--output' { 'text','json' }
+      default    { '--uuid --build --step --log-uuid --range --output --workspace --repo -R --repository --profile --help' -split ' ' }
     }
   } elseif ($pipelineIndex -gt 0 -and $tokens[$pipelineIndex + 1] -eq 'step') {
     $action = $tokens[$pipelineIndex + 2]

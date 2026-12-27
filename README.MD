@@ -200,6 +200,13 @@ bb pipeline step test-cases 123 --step "{step-uuid}" --all
 bb pipeline step test-case-reasons 123 --step "{step-uuid}" --test-case "{case-uuid}"
 ```
 
+Read the first 4096 bytes of the step log or the last 4096 bytes of a service log. Omit `--range` for the whole log.
+
+```bash
+bb pipeline log 123 --step "{step-uuid}" --range 0-4095
+bb pipeline log 123 --step "{step-uuid}" --log-uuid "{service-uuid}" --range=-4096
+```
+
 For a `PENDING` step at stage `PAUSED` or `HALTED`, use `bb pipeline step start 123 --step "{step-uuid}"`. HTTP 202 means Bitbucket accepted the request. Check progress with `step get`.
 
 #### Run a pipeline
@@ -330,7 +337,7 @@ Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entr
 
 `repo delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
-For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
+For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin. Only `bb pipeline log` can follow a redirect to external log storage, and it sends no credentials there.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json

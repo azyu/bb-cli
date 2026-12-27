@@ -143,6 +143,8 @@ Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-u
 
 Use the UUID from `bb pipeline steps` for `--step`. Get the test case UUID for `--test-case` from `step test-cases --all`. Without `--all`, only the first page is returned. An empty report can succeed. HTTP 404 remains an error.
 
+Use `bb pipeline log` for the whole step log. For `--log-uuid`, supply the step UUID for the build container or a service container UUID for its log. The step details do not list service container UUIDs. Request one byte range with `--range 0-4095` (inclusive), `--range 4096-` (to the end) or `--range=-4096` (last 4096 bytes). Use text output for exact bytes. JSON fails if the range splits a UTF-8 character. A server that ignores the range or returns HTTP 416 causes an error.
+
 Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSED` or `HALTED`. A successful request returns `http_status: 202` and an optional `location` in JSON. Check progress with `step get`. The CLI does not poll or retry. HTTP 409 means the current step state prevents a start.
 
 ### commit
@@ -331,8 +333,8 @@ bb pipeline step test-report 14588 --step "{step-uuid}" --output json
 bb pipeline step test-cases 14588 --step "{step-uuid}" --all --output json
 bb pipeline step test-case-reasons 14588 --step "{step-uuid}" --test-case "{case-uuid}" --output json
 
-# 4. Step log — `bb api .../log` now prints the raw log, but prefer the wrapped
-#    command for its selector and --step handling. Logs can be MBs — redirect, then grep/tail.
+# 4. Read the last 4096 bytes of a service log or save the whole step log.
+bb pipeline log 14588 --step "{step-uuid}" --log-uuid "{service-uuid}" --range=-4096
 bb pipeline log 14588 --step "{step-uuid}" > step.log
 tail -100 step.log
 ```

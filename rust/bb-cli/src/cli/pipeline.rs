@@ -18,8 +18,24 @@ pub(super) enum PipelineCommands {
         #[command(subcommand)]
         command: Option<StepCommands>,
     },
-    /// Get a pipeline step log
-    Log(StepArgs),
+    /// Read a step or container log, optionally by byte range
+    #[command(after_help = "\
+Offsets start at zero and include both ends. Use --range=-4096 for the last 4096 bytes.
+Text output preserves range bytes. JSON requires the range to contain valid UTF-8.
+
+Examples
+  bb pipeline log 123 --step \"{step-uuid}\" --range 0-4095
+  bb pipeline log 123 --step \"{step-uuid}\" --log-uuid \"{service-uuid}\" --range=-4096")]
+    Log {
+        #[command(flatten)]
+        args: StepArgs,
+        /// Step UUID for the build container or service container UUID for its log
+        #[arg(long, value_name = "UUID")]
+        log_uuid: Option<String>,
+        /// Request one byte range (START-END, START- or -COUNT)
+        #[arg(long, value_name = "RANGE", allow_negative_numbers = true)]
+        range: Option<String>,
+    },
     /// Run a pipeline from the repository or supply YAML with --yaml
     #[command(after_help = "\
 Custom pipeline variables
@@ -359,13 +375,19 @@ pub(super) fn map_request(command: Option<PipelineCommands>, profile: Option<Str
         Some(PipelineCommands::Step {
             command: Some(command),
         }) => PipelineRequest::Step(step_request(command, profile)),
-        Some(PipelineCommands::Log(args)) => PipelineRequest::Log(PipelineLogRequest {
+        Some(PipelineCommands::Log {
+            args,
+            log_uuid,
+            range,
+        }) => PipelineRequest::Log(PipelineLogRequest {
             workspace: args.target.workspace,
             repo: args.target.repo,
             uuid: args.target.uuid,
             build: args.target.build,
             positional_selector: args.target.selector,
             step: args.target.step,
+            log_uuid,
+            range,
             profile,
             output: args.output,
         }),
