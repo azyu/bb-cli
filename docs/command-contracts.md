@@ -8,7 +8,11 @@ This document is the contract baseline for `bb` command behavior.
 - Profile source: config file (`BB_CONFIG_PATH` override supported)
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
-- Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
+- `bb` infers missing `--workspace` and `--repo` values from these Git `remote.origin.url` formats. The `.git` suffix is optional.
+  - `https://bitbucket.org/<workspace>/<repo>.git`
+  - `git@ssh.bitbucket.org:<workspace>/<repo>.git`
+  - `ssh://git@ssh.bitbucket.org/<workspace>/<repo>.git` (optionally specify a port after the host, as in `ssh.bitbucket.org:22`)
+  - `git@bitbucket.org:<workspace>/<repo>.git` and `ssh://git@bitbucket.org/<workspace>/<repo>.git`
 - Only `pr`, `pipeline` and `commit` operations accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
 - Profile selector: every command accepts global `--profile <name>`, before or after the subcommand (`bb --profile work pr list` and `bb pr list --profile work` are equivalent). It overrides the active profile for that invocation only. Two commands read it as their subject rather than as an override: `bb auth login` writes to it (falling back to `default`), and `bb auth switch` makes it active (required, missing value is a clap parse error)
 - Root help behavior: `bb` and top-level `bb --help` print the same top-level help with a short quick-start block for auth and common PR flows (`pr create`, `pr comments`) plus a note about `--output json`
@@ -200,7 +204,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 ### `bb pr list`
 - Purpose: List pull requests for a repository.
 - Required flags:
-  - `--workspace`, `--repo` unless both can be inferred from local Git `remote.origin.url` pointing to Bitbucket (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`)
+  - `--workspace`, `--repo` unless inferred from a [supported Git origin](#global)
 - Optional flags:
   - `--output` (`table` default, `json`)
   - `--all` (follow pagination)
