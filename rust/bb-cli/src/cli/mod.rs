@@ -92,7 +92,7 @@ enum Commands {
         #[command(subcommand)]
         command: Option<pipeline::PipelineCommands>,
     },
-    /// Work with commits (Code Insights reports and build statuses)
+    /// Inspect history and comparisons, manage reports and build statuses
     Commit {
         #[command(subcommand)]
         command: Option<commit::CommitCommands>,

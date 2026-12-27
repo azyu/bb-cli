@@ -10,7 +10,7 @@
 
 ## 특징
 
-- 저장소, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
+- 저장소, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 이력·비교·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
 - 로컬 Bitbucket 저장소의 `remote.origin.url`에서 워크스페이스와 저장소 자동 추론
 - 터미널에서 읽기 편한 텍스트·테이블 출력과 자동화·에이전트용 JSON 출력 지원
 - bash, zsh, fish, PowerShell 자동완성 스크립트 생성
@@ -121,6 +121,20 @@ bb tag get v1.0
 
 이름에 `/`, `#`, `%`가 있어도 Bitbucket에 표시된 그대로 입력하세요. 짧은 해시는 여러 커밋과 일치할 수 있습니다. 브랜치나 태그를 만들 때는 가급적 전체 커밋 해시를 쓰세요. `bb branch delete <NAME>`과 `bb tag delete <NAME>`은 확인 없이 삭제합니다. 브랜치와 태그에 같은 이름을 쓸 수 있습니다. 삭제 전에 저장소와 대상 종류를 확인하세요.
 
+#### 커밋 이력 조회와 리비전 비교
+
+`bb commit list`는 모든 브랜치와 태그의 커밋을 조회합니다. 특정 커밋부터 조회하려면 `--revision`에 해시나 브랜치 이름, 태그 이름을 지정하세요. `feature/widgets`처럼 이름을 그대로 입력하세요. `list`와 `diffstat`은 기본으로 첫 페이지만 표시합니다. 최대 N개만 보려면 `--limit N`을 쓰세요. 모든 페이지를 보려면 `--all`을 쓰세요.
+
+```bash
+bb commit list --revision feature/widgets --limit 10
+bb commit get 110daa97 --output json
+bb commit diffstat 3a8b42..9ff173 --all
+bb commit diff 3a8b42..9ff173 --topic false > changes.diff
+bb commit patch 3a8b42..9ff173 > changes.patch
+```
+
+Bitbucket Cloud는 `SOURCE..DESTINATION` 순서로 비교합니다. `git diff`와 순서가 반대입니다. 위 예시에서는 `3a8b42`의 변경 사항을 확인합니다. `diff`와 `diffstat`에서 `--topic true`를 쓰면 소스 커밋과 공통 조상을 비교합니다. `--topic false`를 쓰면 소스 커밋과 대상 커밋을 직접 비교합니다. 리비전을 1개만 지정하면 첫 번째 부모 커밋과 비교합니다. `patch`에 리비전 2개를 지정하면 소스 쪽 커밋별로 패치를 출력합니다. `diff`와 `patch`의 원본 바이트를 저장하려면 출력을 파일로 리디렉션하세요.
+
 #### 파이프라인 단계 조회와 재개
 
 `steps`로 단계 UUID를 확인하세요. 실패한 테스트 케이스의 UUID는 `test-cases --all`로 찾을 수 있습니다.
@@ -203,7 +217,7 @@ bb completion zsh
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
-| `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
+| `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Bitbucket Cloud raw API 엔드포인트 직접 호출 |
 | `bb completion` | `bash`, `zsh`, `fish`, `powershell` |
 | `bb version` | 빌드 정보 출력 |
@@ -237,7 +251,7 @@ bb completion zsh
 
 `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
-GET 요청에 `--all`, `pr list --limit`, `pipeline list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
+GET 요청에 `--all`, `--limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
 ```bash
 bb pr list -R acme/widgets --all --fields values.id,next --output json
@@ -328,6 +342,7 @@ bb auth status --profile work
 | `bb pipeline step get/test-report/test-cases/test-case-reasons` | `read:pipeline:bitbucket` |
 | `bb pipeline step start` | `write:pipeline:bitbucket`. 빌드 번호를 쓰면 `read:pipeline:bitbucket`도 필요합니다. |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
+| [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | `bb commit status list/get/create/update` | `read:repository` |
 | `bb api` | 호출하는 엔드포인트에 따라 다름 |

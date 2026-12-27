@@ -111,15 +111,16 @@ impl Client {
         Ok((page, page_url))
     }
 
-    pub(crate) fn list_refs(
+    pub(crate) fn list_values(
         &self,
         path: &str,
         query: &[(String, String)],
         all: bool,
+        limit: Option<usize>,
     ) -> Result<Vec<Value>, CliError> {
         let expected = Some(StatusCode::OK);
-        if all {
-            self.get_values(path, query, None, expected, |_, _| Ok(()))
+        if all || limit.is_some() {
+            self.get_values(path, query, limit, expected, |_, _| Ok(()))
         } else {
             let (page, _) = self.request_page(self.request_url(path, query)?, expected)?;
             Ok(page.values)
@@ -286,6 +287,16 @@ impl Client {
             .expect("HTTP(S) URL")
             .extend(path.split('/'));
         copy_raw(self.send_url(Method::GET, url, None)?, stdout)
+    }
+
+    pub(crate) fn get_raw(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        stdout: &mut impl Write,
+    ) -> Result<(), CliError> {
+        let response = self.send_request(Method::GET, path, query, None)?;
+        copy_raw(expect_status(response, StatusCode::OK)?, stdout)
     }
 
     pub fn request_text(

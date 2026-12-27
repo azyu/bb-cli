@@ -19,7 +19,7 @@ This document is the contract baseline for `bb` command behavior.
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
 - Existing-PR commands under `bb pr` accept the pull request ID as positional `<id>` or `--id`; passing both in one invocation is an error
 - Selected read commands support `--json-fields <comma-separated-fields>` as a client-side JSON projection helper; it only works with `--output json`
-- For GET requests with `--all`, `pr list --limit`, `pipeline list --limit`, or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
+- For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
 - Absolute endpoints, pagination links and redirects must use the configured API scheme, host and effective port. The CLI only follows redirects that result in a read.
 - Output policy:
   - Human output for operator use (`table` or concise text)
@@ -784,7 +784,31 @@ Send one JSON `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WO
 
 ## `bb commit`
 
-Code Insights reports and build statuses attached to a commit. `bb commit`, `bb commit report`, and `bb commit status` without a subcommand print their usage.
+Use `-R WORKSPACE/REPO`, `--workspace` and `--repo`, or the local Bitbucket origin. `bb commit`, `bb commit report` and `bb commit status` without a subcommand print their usage.
+
+`list` and `diffstat` return the first page by default. Use `--all` for every page or `-L, --limit <N>` for up to N items. Empty JSON lists return `[]`. A nonpositive limit or combining the two flags exits 2.
+
+### `bb commit list` and `bb commit get <SHA>`
+
+- `list` reads history across all branches and tags in API order. `--revision <REVISION>` selects one commit hash, branch or tag. Pass a short name such as `feature/widgets` without URL encoding. The default table shows `HASH` (first 12 characters), `AUTHOR`, `DATE` and `MESSAGE` (subject only). `--output json` returns an array.
+- `get` (alias `view`) requires a hexadecimal SHA-1 or prefix. The default `--output text` shows the hash, author, date, parent hashes, URL and full message when available. `--output json` returns the commit object.
+- `--fields` selects API fields. With `--output json`, `--json-fields` projects `author`, `committer`, `date`, `hash`, `links`, `message`, `parents`, `participants`, `repository`, `summary` or `type` locally.
+
+### `bb commit diff <SPEC>`, `bb commit diffstat <SPEC>` and `bb commit patch <SPEC>`
+
+Use a single revision for changes against its first parent. A pair uses `SOURCE..DESTINATION`. Cloud puts the revision containing the changes first, the reverse of `git diff` order. The CLI accepts hashes and short ref names. Cloud documents SHA selectors for comparisons. Use hashes to pin both sides.
+
+| Command | Output and options |
+|---|---|
+| `diff` | Raw diff bytes, without commit headers. |
+| `diffstat` | A table of `STATUS`, `PATH`, `ADDED` and `REMOVED`. The path comes from `new.path` or, for a deletion, `old.path`. `--output json` returns an array of change objects. Use `--fields` for API fields. With JSON, `--json-fields` accepts `lines_added`, `lines_removed`, `new`, `old`, `status` and `type`. |
+| `patch` | Raw patch bytes with commit headers. A pair returns a series for commits on the source side. |
+
+- `diff` and `diffstat` accept `--topic true` for a merge-base comparison or `--topic false` for a direct comparison. Omitting the flag leaves the choice to Cloud. Only `diff` documents a default of `true`.
+- `diff` and `patch` take no `--output` flag. An empty comparison writes zero bytes. The CLI never adds a newline.
+- Invalid ref names, missing sides of a pair, extra separators and non-hexadecimal detail selectors exit 1 before any request. HTTP failures, including comparison timeout 555, exit 1 without partial results. Raw commands write errors to stderr.
+
+### `bb commit report`
 
 Shared flags for every `bb commit report` subcommand:
 - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url` (or `-R WORKSPACE/REPO`)

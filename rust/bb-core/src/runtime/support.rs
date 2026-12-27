@@ -8,6 +8,15 @@ use crate::error::CliError;
 use crate::render;
 use crate::{ListOutput, WriteOutput};
 
+pub(super) const DIFFSTAT_JSON_FIELDS: &[&str] = &[
+    "lines_added",
+    "lines_removed",
+    "new",
+    "old",
+    "status",
+    "type",
+];
+
 pub(super) const STATUS_JSON_FIELDS: &[&str] = &[
     "created_on",
     "description",

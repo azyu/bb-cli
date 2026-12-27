@@ -1,11 +1,58 @@
 use bb_core::{
-    CommitReportAction, CommitReportRequest, CommitRequest, CommitStatusAction,
-    CommitStatusRequest, Request,
+    CommitPageOptions, CommitReadAction, CommitReadRequest, CommitReportAction,
+    CommitReportRequest, CommitRequest, CommitStatusAction, CommitStatusRequest, Request,
 };
 use clap::{Args, Subcommand};
 
 #[derive(Debug, Subcommand)]
 pub(super) enum CommitCommands {
+    /// List repository history across all branches and tags or from one revision
+    #[command(after_help = "Example\n  bb commit list --revision feature/widgets --limit 10")]
+    List {
+        #[command(flatten)]
+        target: ReadTarget,
+        /// Start at a commit hash, branch or tag (use the original name, including slashes)
+        #[arg(long)]
+        revision: Option<String>,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// Show one commit by hexadecimal hash
+    #[command(
+        visible_alias = "view",
+        after_help = "Example\n  bb commit get 110daa97 --output json"
+    )]
+    Get {
+        #[command(flatten)]
+        target: ReadTarget,
+        sha: String,
+        /// Bitbucket API partial-response fields
+        #[arg(long)]
+        fields: Option<String>,
+        /// Comma-separated fields to keep in JSON output
+        #[arg(long)]
+        json_fields: Option<String>,
+        #[arg(long, value_name = "text|json", default_value = "text")]
+        output: String,
+    },
+    /// Write raw diff bytes to stdout
+    #[command(
+        after_help = "Cloud puts the source first, opposite to git diff. The diff endpoint defaults to --topic true.\n\nExample\n  bb commit diff 3a8b42..9ff173 --topic false"
+    )]
+    Diff(DiffArgs),
+    /// List changed files and line counts
+    #[command(
+        after_help = "Cloud puts the source first, opposite to git diff. Omit --topic to use the server default.\n\nExample\n  bb commit diffstat 3a8b42..9ff173 --all"
+    )]
+    Diffstat {
+        #[command(flatten)]
+        diff: DiffArgs,
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// Write raw patch bytes or a series of source-side patches to stdout
+    #[command(after_help = "Example\n  bb commit patch 3a8b42..9ff173")]
+    Patch(Comparison),
     /// Manage Code Insights reports on a commit
     Report {
         #[command(subcommand)]
@@ -16,6 +63,61 @@ pub(super) enum CommitCommands {
         #[command(subcommand)]
         command: Option<StatusCommands>,
     },
+}
+
+#[derive(Debug, Args)]
+pub(super) struct ReadTarget {
+    #[arg(long)]
+    workspace: Option<String>,
+    #[arg(long)]
+    repo: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct PageArgs {
+    /// Fetch every page (default is the first page)
+    #[arg(long)]
+    all: bool,
+    /// Maximum number of items across pages (positive, conflicts with --all)
+    #[arg(short = 'L', long, value_name = "N", conflicts_with = "all")]
+    limit: Option<std::num::NonZeroUsize>,
+    /// Bitbucket API partial-response fields (include next with --all or --limit)
+    #[arg(long)]
+    fields: Option<String>,
+    /// Comma-separated fields to keep in JSON output
+    #[arg(long)]
+    json_fields: Option<String>,
+    #[arg(long, value_name = "table|json", default_value = "table")]
+    output: String,
+}
+
+impl From<PageArgs> for CommitPageOptions {
+    fn from(args: PageArgs) -> Self {
+        Self {
+            all: args.all,
+            limit: args.limit.map(std::num::NonZeroUsize::get),
+            fields: args.fields,
+            json_fields: args.json_fields,
+            output: args.output,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub(super) struct Comparison {
+    #[command(flatten)]
+    target: ReadTarget,
+    /// One revision against its first parent, or SOURCE..DESTINATION
+    spec: String,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct DiffArgs {
+    #[command(flatten)]
+    comparison: Comparison,
+    /// Compare the source against the merge base (true) or the destination (false)
+    #[arg(long)]
+    topic: Option<bool>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -197,11 +299,63 @@ pub(super) struct StatusUpdateArgs {
 }
 
 pub(super) fn map_request(command: Option<CommitCommands>, profile: Option<String>) -> Request {
-    match command {
-        None => Request::Commit(CommitRequest::Help),
-        Some(CommitCommands::Report { command }) => map_report_request(command, profile),
-        Some(CommitCommands::Status { command }) => map_status_request(command, profile),
-    }
+    let Some(command) = command else {
+        return Request::Commit(CommitRequest::Help);
+    };
+    let (target, action) = match command {
+        CommitCommands::List {
+            target,
+            revision,
+            page,
+        } => (
+            target,
+            CommitReadAction::List {
+                revision,
+                page: page.into(),
+            },
+        ),
+        CommitCommands::Get {
+            target,
+            sha,
+            fields,
+            json_fields,
+            output,
+        } => (
+            target,
+            CommitReadAction::Get {
+                sha,
+                fields,
+                json_fields,
+                output,
+            },
+        ),
+        CommitCommands::Diff(diff) => (
+            diff.comparison.target,
+            CommitReadAction::Diff {
+                spec: diff.comparison.spec,
+                topic: diff.topic,
+            },
+        ),
+        CommitCommands::Diffstat { diff, page } => (
+            diff.comparison.target,
+            CommitReadAction::Diffstat {
+                spec: diff.comparison.spec,
+                topic: diff.topic,
+                page: page.into(),
+            },
+        ),
+        CommitCommands::Patch(Comparison { target, spec }) => {
+            (target, CommitReadAction::Patch { spec })
+        }
+        CommitCommands::Report { command } => return map_report_request(command, profile),
+        CommitCommands::Status { command } => return map_status_request(command, profile),
+    };
+    Request::Commit(CommitRequest::Read(CommitReadRequest {
+        workspace: target.workspace,
+        repo: target.repo,
+        profile,
+        action,
+    }))
 }
 
 fn map_report_request(command: Option<ReportCommands>, profile: Option<String>) -> Request {
