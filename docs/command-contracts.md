@@ -261,7 +261,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 
 ### `bb pr merge-queue`
 
-The CLI can infer the repository from the local Bitbucket origin. To override it, pass either `-R <workspace>/<repo>` or the pair `--workspace` and `--repo`. Use the queue's hyphenated UUID with or without braces for `--queue-uuid`. The CLI sends the UUID without braces. Pass a positive PR number as `<id>` or `--id`.
+The CLI can infer the repository from the local Bitbucket origin. To override it, pass either `-R <workspace>/<repo>` or the pair `--workspace` and `--repo`. Use the queue's hyphenated UUID with or without braces for `--queue-uuid`. The CLI sends the UUID with braces, because Bitbucket rejects a bare queue UUID with HTTP 400. Pass a positive PR number as `<id>` or `--id`.
 
 | Command after `bb pr merge-queue` | Default output |
 |---|---|
