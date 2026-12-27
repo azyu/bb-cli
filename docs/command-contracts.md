@@ -108,6 +108,8 @@ This document is the contract baseline for `bb` command behavior.
   - `--file <path>` (repeatable multipart upload with `--method POST`, see below)
   - `--branch <name>` and `--message <text>` (optional with `--file` on `/src` only)
   - `--paginate` (GET only, follow `next` links and merge `values`)
+    - The first request uses `pagelen=50` for repository PR lists, workspace PR lists by user, repository PR activity and individual PR activity under the configured API base path. The CLI recognizes these routes with or without a single trailing slash in relative paths and absolute URLs. Other endpoints use `pagelen=100`.
+    - If the endpoint includes `pagelen`, the CLI sends that value unchanged. Bitbucket can reject an oversized page with HTTP 400.
   - `--q`, `--sort`, `--fields`
 - Output:
   - Pretty-printed JSON when the response `Content-Type` MIME subtype is `json` or ends with `+json`
@@ -375,9 +377,9 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - `--workspace`, `--repo` unless inferred from a [supported Git origin](#global)
 - Optional flags:
   - `--output` (`table` default, `json`)
-  - `--all` (follow pagination)
+  - `--all` requests 50 PRs on the first page and follows every `next` link.
     - When stderr is a TTY, page progress is rewritten on stderr; non-TTY execution remains quiet
-  - `-L`, `--limit <N>` (positive maximum item count; uses Bitbucket `pagelen` bounds and conflicts with `--all`)
+  - `-L`, `--limit <N>` returns up to N PRs across pages. The first request uses N as the page size within the range 10–50. For example, `--limit 51` can return 50 PRs from the first page and 1 from the next. N must be positive. This option conflicts with `--all`.
   - `--state <STATE>` accepts `OPEN`, `MERGED`, `DECLINED` or `SUPERSEDED` (case-insensitive). Repeat the flag to match any listed state, for example `--state MERGED --state SUPERSEDED`. The CLI sends each value in input order. Without `--state`, Bitbucket returns open PRs, even with `--all`.
   - `--q`, `--sort`, `--fields`
   - `--json-fields` (requires `--output json`)
@@ -773,7 +775,7 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
   - pull request ID via positional `<id>` or `--id`
 - Optional flags:
   - `--output` (`table` default, `json`)
-  - `--all`
+  - `--all` requests 50 activity entries on the first page and follows every `next` link. The default is the first server page only.
   - `--q`, `--sort`, `--fields`
   - `--json-fields` (requires `--output json`)
 - Output:
