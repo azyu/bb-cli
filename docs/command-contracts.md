@@ -32,15 +32,15 @@ This document is the contract baseline for `bb` command behavior.
 - Required inputs:
   - Prefer `--with-token` for stdin. Bare `--token` also reads stdin. The CLI accepts `--token <value>` and the `BITBUCKET_TOKEN` environment variable.
 - Optional flags:
-  - `--username` (Bitbucket username/email; when set, uses Basic auth)
+  - `--username` (Atlassian account email for Basic auth)
   - `--base-url` (default: `https://api.bitbucket.org/2.0`)
   - `--with-token` (read token from stdin)
   - `--keychain` (store the supplied token in macOS Keychain)
 - Optional env:
   - `BITBUCKET_USERNAME` (same as `--username`)
 - Auth behavior notes:
-  - Personal API token: set `--username` to Atlassian account email (Basic auth for REST API).
-  - Access-token-style profile: omit `--username` (Bearer mode for REST API).
+  - Personal API tokens support both Basic and Bearer. For Basic, supply the Atlassian account email with `--username` or `BITBUCKET_USERNAME`.
+  - For Bearer, omit `--username` and unset `BITBUCKET_USERNAME`. Use Bearer for repository, project and workspace access tokens.
   - New profiles default to plaintext file storage. To migrate a file profile, repeat login with the same profile name, token, username if applicable, and `--keychain`. No other profile changes storage.
   - Keychain logins retain an existing base URL when omitted. Subsequent logins keep Keychain storage even without the flag. Log out before changing that base URL or returning to file storage.
 - Output:
@@ -50,14 +50,14 @@ This document is the contract baseline for `bb` command behavior.
   - Missing token -> non-zero exit with actionable message
   - Config write failure -> non-zero exit
 
-### `bb auth status`
-- Purpose: Show current/selected profile status without leaking secret values.
-- Optional flags: none
-- Output:
-  - Human only: profile name, base URL, token storage, auth mode, token configured state
-- Failure behavior:
-  - Missing or inaccessible Keychain token -> exit 1 without printing the token
-  - No active profile -> non-zero exit with login guidance
+### `bb auth status [--verify]`
+- Use the active profile unless `--profile <name>` selects another for this invocation. Both modes produce text only and leave the config unchanged.
+- By default, show the local profile name, base URL, token storage, auth mode and token configuration state. Hide unsafe URLs. A blank file token reports `Token: not configured`. No HTTP request runs.
+- `--verify` sends one bodyless `GET /user` to the selected profile's API base URL with its saved Basic or Bearer credentials. A direct HTTP 200 with a JSON `user` or `account` object confirms only current-user access. Print the profile name and result without printing the account data.
+- Runtime failures exit 1 with a diagnostic on stderr and no stdout.
+  - A missing profile or inaccessible Keychain entry fails locally. Verification also fails locally for a blank token.
+  - HTTP 401 means authentication was rejected. HTTP 403 can indicate insufficient scope or an unsupported token type. Repository, project and workspace tokens may still work on their own resources.
+  - Report network failures separately. Reject redirects, other HTTP statuses, malformed responses and error objects. Omit server messages and request URLs.
 
 ### `bb auth list`
 - Purpose: List saved profiles so the active one and the switch targets are visible without reading the config file.

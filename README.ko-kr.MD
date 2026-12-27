@@ -49,16 +49,23 @@ make install
 ### 1. 인증
 
 ```bash
-printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --username "<bitbucket-email>" --with-token
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --username "<atlassian-email>" --with-token
 ```
 
-토큰을 표준 입력으로 전달하세요. 환경변수로 인증하려면 `BITBUCKET_USERNAME`과 `BITBUCKET_TOKEN`을 설정한 후 `bb auth login`을 실행하세요.
+위 예시에서는 개인 API 토큰을 표준 입력으로 전달합니다. Basic 인증에는 Atlassian 계정 이메일을 사용합니다. Bearer 인증을 쓰려면 `--username`을 생략하세요. `BITBUCKET_USERNAME` 환경변수도 해제하세요.
+
+환경변수로 로그인하려면 `BITBUCKET_TOKEN`을 설정하세요. `BITBUCKET_USERNAME`은 Basic 인증을 쓸 때만 설정하세요. 그런 다음 `bb auth login`을 실행하세요.
 
 ### 2. 활성 프로필 확인
 
 ```bash
-bb auth status
+bb auth status           # 네트워크 요청 없이 로컬 설정 확인
+bb auth status --verify  # Bitbucket에서 현재 사용자 조회
 ```
+
+`--verify`를 지정하면 프로필에 설정된 API로 [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get)를 1회 요청합니다. 성공하면 현재 사용자 조회 권한을 확인할 수 있습니다. 저장소 권한은 별도로 확인해야 합니다.
+
+HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. HTTP 403이면 토큰 유형과 권한을 확인하세요. API 토큰에는 `read:user:bitbucket` 권한이 필요합니다. OAuth에는 `account` 권한이 필요합니다. 저장소, 프로젝트, 워크스페이스 액세스 토큰은 현재 사용자 조회가 거부돼도 해당 리소스에 계속 사용할 수 있습니다.
 
 > [!TIP]
 > 계정이 여러 개라면 프로필 이름을 붙여 저장해 두세요. 기본 프로필을 바꾸거나 특정 명령에만 다른 프로필을 적용할 수 있습니다.
@@ -319,17 +326,17 @@ bb pr merge-queue list --target-branch main --all -R acme/widgets --output json
 
 홈 디렉터리는 3번째 경로에서만 필요합니다.
 
-지원하는 인증 방식은 다음과 같습니다.
+[개인 API 토큰](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/#Using-Bearer-authentication)은 Basic 인증과 Bearer 인증을 모두 지원합니다. 로그인할 때 사용자명을 지정하면 Basic 인증을 사용합니다.
 
-| 모드 | 인증 방식 | 사용자명 필요 여부 |
-|------|----------|-------------------|
-| Personal API token | Basic (`username:token`) | 예 |
-| Access token | Bearer | 아니오 |
+| 토큰 | 인증 방식 | 로그인 설정 |
+|------|----------|-------------|
+| 개인 API 토큰 | Basic | `--username` 또는 `BITBUCKET_USERNAME`에 Atlassian 계정 이메일을 지정하세요. |
+| 개인 API 토큰 또는 저장소, 프로젝트, 워크스페이스 액세스 토큰 | Bearer | `--username`을 생략하세요. `BITBUCKET_USERNAME` 환경변수도 해제하세요. |
 
 > [!CAUTION]
 > 새 프로필의 토큰은 기본적으로 설정 파일에 평문으로 저장됩니다. 본인 계정만 파일을 읽을 수 있도록 권한을 제한하세요. CI에서는 작업마다 별도의 `BB_CONFIG_PATH`를 지정하세요. `bb auth login`에 `BITBUCKET_TOKEN` 환경변수로 토큰을 전달하면 사용자 입력이 필요 없습니다.
 
-macOS에서는 `--keychain`으로 토큰을 키체인에 저장할 수 있습니다. 기존 프로필을 이전하려면 같은 프로필 이름으로 다시 로그인하세요. 토큰은 표준 입력으로 전달하세요. Basic 인증에는 기존 사용자명을 지정하세요. Bearer 인증에는 `--username`을 생략하세요.
+macOS에서는 `--keychain`으로 토큰을 키체인에 저장할 수 있습니다. 기존 프로필을 이전하려면 같은 프로필 이름으로 다시 로그인하세요. 토큰은 표준 입력으로 전달하세요. 기존 인증 방식을 유지하려면 위 표에서 해당 방식의 로그인 설정을 따르세요.
 
 ```bash
 printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --profile work --username "<email>" --keychain --with-token
@@ -366,6 +373,7 @@ bb auth status --profile work
 
 | 명령 | 필요 권한 |
 |------|-----------|
+| `bb auth status --verify` | API 토큰은 `read:user:bitbucket`, OAuth는 `account` |
 | `bb repo list/get`, `bb repo fork list` | `read:repository:bitbucket` |
 | `bb repo create` | `admin:repository:bitbucket` |
 | `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |

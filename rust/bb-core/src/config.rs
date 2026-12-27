@@ -157,8 +157,14 @@ pub fn load() -> Result<Config, CliError> {
 
     let content = fs::read_to_string(&paths.file)
         .map_err(|error| CliError::Config(format!("read config: {error}")))?;
-    serde_json::from_str(&content)
-        .map_err(|error| CliError::Config(format!("decode config: {error}")))
+    // Serde type errors can include the offending value, including a credential.
+    serde_json::from_str(&content).map_err(|error| {
+        CliError::Config(format!(
+            "decode config: invalid configuration at line {} column {}",
+            error.line(),
+            error.column()
+        ))
+    })
 }
 
 pub fn save(config: &Config) -> Result<(), CliError> {

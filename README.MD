@@ -49,16 +49,23 @@ make install
 ### 1. Authenticate
 
 ```bash
-printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --username "<bitbucket-email>" --with-token
+printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --username "<atlassian-email>" --with-token
 ```
 
-Pass the token on stdin. For an environment-only login, set `BITBUCKET_USERNAME` and `BITBUCKET_TOKEN`, then run `bb auth login`.
+This example reads a personal API token from stdin. Basic auth uses your Atlassian account email. For Bearer auth, omit `--username` and unset `BITBUCKET_USERNAME`.
 
-### 2. Verify your active profile
+You can also run `bb auth login` with `BITBUCKET_TOKEN` set. Set `BITBUCKET_USERNAME` only for Basic auth.
+
+### 2. Check your active profile
 
 ```bash
-bb auth status
+bb auth status           # Inspect local settings offline
+bb auth status --verify  # Ask Bitbucket for the current user
 ```
+
+`--verify` sends one [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get) to the profile's API. Success confirms access to the current user only. Repository permissions are a separate check.
+
+HTTP 401 means Bitbucket rejected authentication. For HTTP 403, check the token type and scope. API tokens need `read:user:bitbucket`. OAuth requires `account`. A repository, project or workspace access token can still work on its own resource even if Bitbucket denies the user lookup.
 
 > [!TIP]
 > To use multiple accounts, save each under a profile name. You can switch the active profile or override it for a single command:
@@ -319,17 +326,17 @@ bb pr merge-queue list --target-branch main --all -R acme/widgets --output json
 
 Only the third path requires a home directory.
 
-Supported authentication modes:
+[Personal API tokens](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/#Using-Bearer-authentication) support both authentication modes. The username you supply at login determines which mode the profile uses.
 
-| Mode | Scheme | Username required |
-|------|--------|-------------------|
-| Personal API token | Basic (`username:token`) | Yes |
-| Access token | Bearer | No |
+| Token | Authentication | Login settings |
+|-------|----------------|----------------|
+| Personal API token | Basic | Set `--username` or `BITBUCKET_USERNAME` to your Atlassian account email. |
+| Personal API token or repository, project or workspace access token | Bearer | Omit `--username` and unset `BITBUCKET_USERNAME`. |
 
 > [!CAUTION]
 > New profiles store tokens in plain text in the config file by default. Restrict access to your user. For unattended CI, use a job-specific `BB_CONFIG_PATH` and supply `BITBUCKET_TOKEN` to `bb auth login`.
 
-On macOS, use `--keychain` to store a token in Keychain. To migrate an existing profile, sign in again with its name and supply the token on stdin. Include the same username for Basic auth. Omit `--username` for Bearer auth.
+On macOS, use `--keychain` to store a token in Keychain. To migrate an existing profile, sign in again with its name and supply the token on stdin. Use the same login settings from the table above to keep the authentication mode.
 
 ```bash
 printf '%s\n' "$BITBUCKET_TOKEN" | bb auth login --profile work --username "<email>" --keychain --with-token
@@ -366,6 +373,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 
 | Command | Required scopes |
 |---------|-----------------|
+| `bb auth status --verify` | `read:user:bitbucket` for API tokens or `account` for OAuth |
 | `bb repo list/get`, `bb repo fork list` | `read:repository:bitbucket` |
 | `bb repo create` | `admin:repository:bitbucket` |
 | `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |

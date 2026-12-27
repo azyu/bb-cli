@@ -72,7 +72,7 @@ pub fn root_usage() -> String {
 }
 
 pub fn auth_usage() -> &'static str {
-    "Authenticate and inspect auth status\n\nUsage:\n  bb auth <command>\n\nCommands:\n  login    Authenticate with Bitbucket\n  status   Show current auth status\n  list     List saved profiles (--output table|json)\n  switch   Set the active profile (requires --profile <NAME>)\n  logout   Remove stored credentials\n"
+    "Authenticate and inspect auth status\n\nUsage:\n  bb auth <command>\n\nCommands:\n  login    Authenticate with Bitbucket\n  status   Show local profile settings or verify with GET /user (--verify)\n  list     List saved profiles (--output table|json)\n  switch   Set the active profile (requires --profile <NAME>)\n  logout   Remove stored credentials\n"
 }
 
 pub fn repo_usage() -> &'static str {
@@ -191,6 +191,10 @@ pub fn bash_completion_script() -> &'static str {
     action="${COMP_WORDS[i]}"
     [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork ]] || break
   done
+  if [[ "$group" == auth && "$action" == status ]]; then
+    COMPREPLY=($(compgen -W "--verify --profile --help" -- "$cur"))
+    return
+  fi
   if [[ "$group" == repo ]]; then
     [[ "$action" == fork ]] && action="fork:$sub"
     choices="--workspace --output --profile --help"
@@ -374,6 +378,10 @@ _bb() {
     action=$words[i]
     [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork ]] || break
   done
+  if [[ $group == auth && $action == status ]]; then
+    compadd -- --verify --profile --help
+    return
+  fi
   if [[ $group == repo ]]; then
     [[ $action == fork ]] && action="fork:$sub"
     subcmds=(--workspace --output --profile --help)
@@ -565,7 +573,9 @@ compdef _bb bb"#
 
 pub fn fish_completion_script() -> &'static str {
     r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo branch tag search snippet pr pipeline commit completion version skill help"
-complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list switch logout"
+complete -c bb -f -n '__bb_repo_at auth group' -a "login status list switch logout"
+complete -c bb -f -n '__bb_repo_at auth status' -l verify -l help
+complete -c bb -n '__bb_repo_at auth status' -x -l profile
 # A ref named "tag" or "create" must not select a different command's flags.
 function __bb_repo_at
     set -l groups (string split , -- $argv[1])
@@ -741,7 +751,9 @@ pub fn powershell_completion_script() -> &'static str {
     $action = $tokens[$i]
     if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork') { break }
   }
-  if ($group -eq 'repo') {
+  if ($group -eq 'auth' -and $action -eq 'status') {
+    $choices = '--verify','--profile','--help'
+  } elseif ($group -eq 'repo') {
     if ($action -eq 'fork') { $action = "fork:$sub" }
     $choices = '--workspace --output --profile --help' -split ' '
     if ($action -ne 'list') { $choices += '--repo','-R','--repository' }

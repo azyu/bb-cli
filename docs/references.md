@@ -93,8 +93,8 @@ Support in design:
 
 Design note:
 - Avoid designing around deprecated auth paths as default behavior.
-- API token usage should support Basic auth (`username/email + token`).
-- Keep Bearer token mode for token types that require it.
+- [Bitbucket API tokens](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/#Using-Bearer-authentication) support Basic with the Atlassian account email or Bearer with the token alone. To select Bearer during login, omit `--username` and unset `BITBUCKET_USERNAME`.
+- [Resource access tokens](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#access-tokens) belong to a repository, project or workspace. They have limited scopes. A user lookup cannot determine whether a resource token has expired.
 - Keep file profiles compatible with CI. Use the macOS Security framework for opt-in Keychain storage. Keep secrets out of subprocess arguments and config files for Keychain profiles.
 
 ### 4.3 API Client Behavior
@@ -125,6 +125,7 @@ Operational UX:
 - Stable exit codes for CI usage
 
 ## 5) Suggested MVP Endpoint Mapping
+- [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get) returns the current account with HTTP 200. It takes no parameters. API tokens need `read:user:bitbucket`. OAuth requires `account`. Only `bb auth status --verify` performs this check. Success gives no assurance of repository permissions.
 - `GET /user/workspaces`
 - `GET /repositories/{workspace}`
 - [Repository operations](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/) use `/repositories/{workspace}/{repo_slug}`.

@@ -8,8 +8,15 @@ use clap::{Args, Subcommand};
 pub(super) enum AuthCommands {
     /// Save a Bitbucket Cloud authentication profile
     Login(AuthLoginArgs),
-    /// Show authentication profile status
-    Status,
+    /// Inspect a profile offline or check access to GET /user with --verify
+    #[command(
+        after_help = "GET /user requires read:user:bitbucket for API tokens or account for OAuth.\nA resource token can lack access even when it works for its repository.\n\nExamples:\n  bb auth status\n  bb auth status --verify --profile work"
+    )]
+    Status {
+        /// Send one GET /user to the selected profile's API. This checks only current-user access
+        #[arg(long)]
+        verify: bool,
+    },
     /// Remove a saved authentication profile
     Logout,
     /// Set the active authentication profile (requires --profile)
@@ -28,7 +35,7 @@ pub(super) struct AuthLoginArgs {
     /// API token value (prefer --with-token to keep it out of command arguments)
     pub(super) token: Option<String>,
     #[arg(long)]
-    /// Bitbucket username used with API tokens
+    /// Atlassian account email for Basic auth (or BITBUCKET_USERNAME). Omit both for Bearer
     pub(super) username: Option<String>,
     #[arg(long)]
     /// Read the API token from stdin
@@ -59,7 +66,9 @@ pub(super) fn map_request(command: Option<AuthCommands>, profile: Option<String>
             keychain: args.keychain,
             base_url: args.base_url,
         }),
-        Some(AuthCommands::Status) => AuthRequest::Status(AuthStatusRequest { profile }),
+        Some(AuthCommands::Status { verify }) => {
+            AuthRequest::Status(AuthStatusRequest { profile, verify })
+        }
         Some(AuthCommands::Logout) => AuthRequest::Logout(AuthLogoutRequest { profile }),
         Some(AuthCommands::Switch) => AuthRequest::Switch(AuthSwitchRequest {
             profile: profile.unwrap_or_default(),
