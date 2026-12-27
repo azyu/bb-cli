@@ -425,6 +425,29 @@ fn run_endpoint(request: &PipelineRunRequest) -> Result<(Client, String), CliErr
     ))
 }
 
+fn yaml_is_blank(bytes: &[u8]) -> bool {
+    fn wide<const N: usize>(bytes: &[u8], decode: impl Fn([u8; N]) -> u32) -> bool {
+        let (units, tail) = bytes.as_chunks::<N>();
+        tail.is_empty()
+            && units
+                .iter()
+                .copied()
+                .map(decode)
+                .skip_while(|&unit| unit == 0xfeff)
+                .all(|unit| char::from_u32(unit).is_some_and(char::is_whitespace))
+    }
+
+    // YAML 1.2.2 §5.2 checks UTF-32 first because its LE mark starts with the UTF-16LE mark.
+    match bytes {
+        [0, 0, 0xfe, 0xff, ..] | [0, 0, 0, 0..=0x7f, ..] => wide(bytes, u32::from_be_bytes),
+        [0xff, 0xfe, 0, 0, ..] | [0..=0x7f, 0, 0, 0, ..] => wide(bytes, u32::from_le_bytes),
+        [0xfe, 0xff, ..] | [0, 0..=0x7f, ..] => wide(bytes, |u| u16::from_be_bytes(u).into()),
+        [0xff, 0xfe, ..] | [0..=0x7f, 0, ..] => wide(bytes, |u| u16::from_le_bytes(u).into()),
+        _ => std::str::from_utf8(bytes)
+            .is_ok_and(|s| s.trim_start_matches('\u{feff}').trim().is_empty()),
+    }
+}
+
 fn run_yaml(
     request: &PipelineRunRequest,
     file: &Path,
@@ -456,8 +479,7 @@ fn run_yaml(
         std::fs::read(file)
     }
     .map_err(|e| CliError::Io(format!("read --yaml: {e}")))?;
-    if std::str::from_utf8(&yaml).is_ok_and(|s| s.trim_start_matches('\u{feff}').trim().is_empty())
-    {
+    if yaml_is_blank(&yaml) {
         return Err(CliError::InvalidInput("--yaml must not be empty".into()));
     }
     let (client, path) = run_endpoint(request)?;

@@ -6,12 +6,12 @@ use std::process::Output;
 const UUID: &str = "{12345678-1234-1234-1234-1234567890ab}";
 const YAML: &str = "\u{feff}pipelines:\r\n  default:\r\n    - step:\r\n        script:\r\n          - echo quiet-canary  \r\n";
 
-fn from_stdin(config: &Path, args: &[&str], input: &str) -> Output {
+fn from_stdin(config: &Path, args: &[&str], input: impl Into<Vec<u8>>) -> Output {
     AssertCommand::from_std(bb_command())
         .args(["pipeline", "run", "-R", "acme/widgets", "--yaml", "-"])
         .args(args)
         .env("BB_CONFIG_PATH", config)
-        .write_stdin(input.to_owned())
+        .write_stdin(input)
         .timeout(Duration::from_secs(30))
         .output()
         .unwrap()
@@ -205,6 +205,91 @@ fn rejects_blank_targets_and_empty_or_unreadable_yaml_locally() {
         );
     }
     any.assert_hits(0);
+}
+
+fn file_and_stdin(server: &MockServer, bytes: &[u8]) -> [Output; 2] {
+    let (temp, config) = report_config(server);
+    let file = temp.path().join("pipeline.yml");
+    fs::write(&file, bytes).unwrap();
+    let args = ["--branch", "main", "--output", "json"];
+    let file_output = bb_command()
+        .args(["pipeline", "run", "-R", "acme/widgets", "--yaml"])
+        .arg(file)
+        .args(args)
+        .env("BB_CONFIG_PATH", &config)
+        .output()
+        .unwrap();
+    [file_output, from_stdin(&config, &args, bytes)]
+}
+
+#[test]
+fn rejects_blank_utf16_and_utf32_before_http() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    for text in [
+        "\u{feff}",
+        "\u{feff} \r\n\t",
+        "\u{feff}\u{2003}",
+        " \r\n\t",
+        "\t",
+    ] {
+        let encodings: [Vec<u8>; 4] = [
+            text.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+            text.encode_utf16().flat_map(u16::to_be_bytes).collect(),
+            text.chars()
+                .flat_map(|c| (c as u32).to_le_bytes())
+                .collect(),
+            text.chars()
+                .flat_map(|c| (c as u32).to_be_bytes())
+                .collect(),
+        ];
+        for bytes in encodings {
+            for output in file_and_stdin(&server, &bytes) {
+                assert_eq!(output.status.code(), Some(1), "{bytes:x?}");
+                assert!(output.stderr.is_empty());
+                let body: Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(body["error"]["code"], "invalid_input", "{bytes:x?}");
+                assert!(
+                    body["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("--yaml")
+                );
+            }
+        }
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn preserves_nonblank_utf16_and_utf32_bytes() {
+    // U+0920 has only whitespace bytes in UTF-16. Reversing its byte order yields U+2009.
+    const UTF16_LE: &[u8] = b"\xff\xfe\x20\x09";
+    const UTF16_BE: &[u8] = b"\xfe\xff\x09\x20\0\r\0\n";
+    const UTF32_LE: &[u8] = b"\xff\xfe\0\0\x20\x09\0\0\r\0\0\0";
+    const UTF32_BE: &[u8] = b"\0\0\xfe\xff\0\0\x09\x20\0\0\0\n";
+
+    fn check(bytes: &[u8], matches: fn(&HttpMockRequest) -> bool) {
+        let server = MockServer::start();
+        let post = server.mock(|when, then| {
+            when.method(POST)
+                .path(PIPELINES_PATH)
+                .header("content-type", "application/yaml")
+                .matches(matches);
+            then.status(201).json_body(json!({"uuid": UUID}));
+        });
+        for output in file_and_stdin(&server, bytes) {
+            assert!(output.status.success(), "{bytes:x?}: {output:?}");
+        }
+        post.assert_hits(2);
+    }
+
+    check(UTF16_LE, |req| req.body.as_deref() == Some(UTF16_LE));
+    check(UTF16_BE, |req| req.body.as_deref() == Some(UTF16_BE));
+    check(UTF32_LE, |req| req.body.as_deref() == Some(UTF32_LE));
+    check(UTF32_BE, |req| req.body.as_deref() == Some(UTF32_BE));
 }
 
 fn assert_no_echo(output: &Output) {
