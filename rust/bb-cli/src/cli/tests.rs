@@ -802,6 +802,9 @@ fn help_contract_examples_parse_with_the_real_parser() {
         parse_from(["bb", "pr", "create", "--help"])
             .unwrap_err()
             .to_string(),
+        parse_from(["bb", "pr", "merge-status", "--help"])
+            .unwrap_err()
+            .to_string(),
         parse_from(["bb", "pr", "mergeability", "--help"])
             .unwrap_err()
             .to_string(),

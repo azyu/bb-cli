@@ -57,6 +57,7 @@ Core API groups for CLI MVP:
 - Repositories: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/
 - [Workspace snippets](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-snippets/)
 - Pull Requests: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/
+- [Merge queues](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-merge-queues/)
 - Pipelines: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pipelines/
 - Reports (Code Insights): https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/
 - Issues and Wiki: no longer applicable. Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58. Announcement: https://community.atlassian.com/forums/Bitbucket-articles/Announcing-sunset-of-Bitbucket-Issues-and-Wikis/ba-p/3193882
@@ -136,6 +137,12 @@ Operational UX:
 - `PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}`
 - [`POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/merge`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-merge-post)
   - The OpenAPI schema for `merge_strategy` lists `merge_commit`, `squash`, `fast_forward`, `squash_fast_forward`, `rebase_fast_forward` and `rebase_merge`. An active merge queue accepts only `merge_commit`, `squash` and `rebase_merge`. The queue uses its own default when the request omits the field.
+  - An active queue can return HTTP 202 with a task URL in `Location` even when `async` is false.
+- [`GET /repositories/{workspace}/{repo_slug}/pullrequests/{pull_request_id}/merge/task-status/{task_id}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-merge-task-status-task-id-get)
+  - The operation examples define the response. `PENDING` can include `queued_pullrequest`. An expired or unknown task can also return `PENDING`. `SUCCESS` includes the merged PR in `merge_result`. Leaving the queue without merging can return HTTP 400. A ref change can return HTTP 409. API tokens need `read:pullrequest:bitbucket`.
+- [`GET /repositories/{workspace}/{repo_slug}/merge-queues`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-merge-queues/) accepts an optional `target_branch`. Append `/{merge_queue_uuid}` to read one queue. Both operations require `read:repository:bitbucket`.
+- `GET /repositories/{workspace}/{repo_slug}/merge-queues/{merge_queue_uuid}/queue` lists entries. Append `/{pullrequest_id}` to read one entry. Both require `read:pullrequest:bitbucket`. The entry's one-based `rank` and `status` describe the queued PR independently of the queue's `state`.
+- `DELETE /repositories/{workspace}/{repo_slug}/merge-queues/{merge_queue_uuid}/queue/{pullrequest_id}` requires `write:pullrequest:bitbucket`. HTTP 202 acknowledges the request. Removal runs asynchronously.
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/approve`
 - `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/approve`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/request-changes`
@@ -225,8 +232,9 @@ Rust migration decisions:
   - `bb api`
   - `bb repo list`
   - `bb snippet list|get|file|create|update|delete`
-  - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-delete|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|mergeability|activity`
+  - `bb pr list|create|merge|merge-status|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-delete|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|mergeability|activity`
   - `bb pr task list|get|create|update|delete`
+  - `bb pr merge-queue list|get`, `bb pr merge-queue entry list|get|remove`
   - `bb pipeline list|get|steps|log|run|stop`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`
   - `bb completion`

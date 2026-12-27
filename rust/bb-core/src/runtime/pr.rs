@@ -21,6 +21,8 @@ use super::support::{
     print_json_object, required_string, set_optional_string,
 };
 
+mod merge;
+
 const PR_STATES: &[&str] = &["OPEN", "MERGED", "DECLINED", "SUPERSEDED"];
 const MERGE_STRATEGIES: &[&str] = &[
     "merge_commit",
@@ -102,6 +104,14 @@ pub(super) fn handle_pr<O: Write, E: Write>(
         }
         PrRequest::Create(request) => handle_pr_create(request, stdout),
         PrRequest::Merge(request) => handle_pr_merge(request, stdout),
+        PrRequest::MergeStatus(request) => merge::status(request, stdout),
+        PrRequest::MergeQueueHelp => {
+            write!(stdout, "{}", render::merge_queue_usage()).map_err(CliError::from)
+        }
+        PrRequest::MergeQueueEntryHelp => {
+            write!(stdout, "{}", render::merge_queue_entry_usage()).map_err(CliError::from)
+        }
+        PrRequest::MergeQueue(request) => merge::queue(request, stdout),
         PrRequest::Get(request) => handle_pr_get(request, stdout),
         PrRequest::Update(request) => handle_pr_update(request, stdout),
         PrRequest::Approve(request) => handle_pr_approve(request, stdout),
@@ -320,18 +330,26 @@ fn validate_source_repo(full_name: &str) -> Result<(), CliError> {
 }
 
 fn normalize_reviewer_uuid(value: &str) -> Result<String, CliError> {
+    let uuid = bare_uuid(value).ok_or_else(|| {
+        CliError::InvalidInput(
+            "--reviewer must be a Bitbucket user UUID with or without braces".to_string(),
+        )
+    })?;
+    Ok(format!("{{{uuid}}}"))
+}
+
+fn bare_uuid(value: &str) -> Option<&str> {
     let uuid = value
         .strip_prefix('{')
         .and_then(|inner| inner.strip_suffix('}'))
         .unwrap_or(value);
-    if !uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
-        || !uuid.bytes().all(|ch| ch.is_ascii_hexdigit() || ch == b'-')
-    {
-        return Err(CliError::InvalidInput(
-            "--reviewer must be a Bitbucket user UUID with or without braces".to_string(),
-        ));
-    }
-    Ok(format!("{{{uuid}}}"))
+    (uuid.split('-').map(str::len).eq([8, 4, 4, 4, 12])
+        && uuid.bytes().all(|ch| ch.is_ascii_hexdigit() || ch == b'-'))
+    .then_some(uuid)
+}
+
+fn is_merged_pr(value: &Value, pr_number: u64) -> bool {
+    value["id"].as_u64() == Some(pr_number) && value["state"] == "MERGED"
 }
 
 fn handle_pr_merge<O: Write>(request: &PrMergeRequest, stdout: &mut O) -> Result<(), CliError> {
@@ -361,7 +379,7 @@ fn handle_pr_merge<O: Write>(request: &PrMergeRequest, stdout: &mut O) -> Result
         body,
     )? {
         MergeResponse::Completed(value) => {
-            if value["id"].as_u64() != Some(pr_number) || value["state"] != "MERGED" {
+            if !is_merged_pr(&value, pr_number) {
                 return Err(CliError::Api {
                     status: 200,
                     body: format!("expected confirmation that PR #{id} was merged"),
@@ -711,9 +729,10 @@ fn handle_pr_comment_delete<O: Write>(
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let client = client_from_profile(request.profile.as_deref())?;
-    client.delete_without_redirects(&format!(
-        "/repositories/{workspace}/{repo}/pullrequests/{pr_id}/comments/{comment_id}"
-    ))?;
+    client.delete_without_redirects(
+        &format!("/repositories/{workspace}/{repo}/pullrequests/{pr_id}/comments/{comment_id}"),
+        StatusCode::NO_CONTENT,
+    )?;
     match output {
         WriteOutput::Text => {
             writeln!(stdout, "Deleted comment #{comment_id} on PR #{pr_id}").map_err(CliError::from)
@@ -948,7 +967,7 @@ fn handle_pr_task<O: Write>(request: &PrTaskRequest, stdout: &mut O) -> Result<(
         PrTaskAction::Delete { task_id } => {
             let output = parse_write_output(&request.output)?;
             let id = review_id("--task-id", task_id.as_deref())?;
-            client()?.delete_without_redirects(&format!("{base}/{id}"))?;
+            client()?.delete_without_redirects(&format!("{base}/{id}"), StatusCode::NO_CONTENT)?;
             match output {
                 WriteOutput::Text => {
                     writeln!(stdout, "Deleted task #{id} on PR #{pr_id}").map_err(CliError::from)

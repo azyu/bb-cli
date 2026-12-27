@@ -30,7 +30,10 @@ pub(super) fn apply_repository_target(
 ) -> Result<(), clap::Error> {
     match request {
         Request::Pr(request) => match request {
-            PrRequest::Help | PrRequest::TaskHelp => unsupported_repository_target(),
+            PrRequest::Help
+            | PrRequest::TaskHelp
+            | PrRequest::MergeQueueHelp
+            | PrRequest::MergeQueueEntryHelp => unsupported_repository_target(),
             PrRequest::List(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
@@ -38,6 +41,12 @@ pub(super) fn apply_repository_target(
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
             PrRequest::Merge(request) => {
+                set_repository_target(&mut request.workspace, &mut request.repo, target)
+            }
+            PrRequest::MergeStatus(request) => {
+                set_repository_target(&mut request.workspace, &mut request.repo, target)
+            }
+            PrRequest::MergeQueue(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
             PrRequest::Get(request) => {

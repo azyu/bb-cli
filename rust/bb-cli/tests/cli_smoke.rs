@@ -4296,6 +4296,9 @@ fn pr_create_help_and_completions_include_fork_draft_and_reviewer_flags() {
 
 const MERGE_PATH: &str = "/2.0/repositories/acme/widgets/pullrequests/42/merge";
 
+#[path = "cli_smoke/merge_queue.rs"]
+mod merge_queue;
+
 #[test]
 fn pr_merge_sends_each_strategy_and_preserves_the_response() {
     for &strategy in PR_MERGE_STRATEGIES {

@@ -280,14 +280,18 @@ impl Client {
         Ok(())
     }
 
-    pub(crate) fn delete_without_redirects(&self, path: &str) -> Result<(), CliError> {
+    pub(crate) fn delete_without_redirects(
+        &self,
+        path: &str,
+        expected: StatusCode,
+    ) -> Result<(), CliError> {
         let response = self.send_url_with_redirects(
             Method::DELETE,
             self.request_url(path, &[])?,
             None,
             false,
         )?;
-        expect_status(response, StatusCode::NO_CONTENT)?;
+        expect_status(response, expected)?;
         Ok(())
     }
 
@@ -346,6 +350,29 @@ impl Client {
                 body: "expected 200 OK or 202 Accepted".to_string(),
             }),
         }
+    }
+
+    pub(crate) fn merge_task_status(&self, path: &str) -> Result<Value, CliError> {
+        let response =
+            self.send_url_with_redirects(Method::GET, self.request_url(path, &[])?, None, false)?;
+        let task: Value = expect_status(response, StatusCode::OK)?
+            .json()
+            .map_err(|_| CliError::Api {
+                status: 200,
+                body: "expected a merge task status".into(),
+            })?;
+        if task["type"] == "error" || task.get("error").is_some() {
+            let mut body = "merge task failed".to_string();
+            if let Some(message) = task["error"]["message"]
+                .as_str()
+                .and_then(|message| safe_message(message.trim(), &self.token))
+            {
+                body.push_str(": ");
+                body.push_str(&message);
+            }
+            return Err(CliError::Api { status: 200, body });
+        }
+        Ok(task)
     }
 
     pub fn request_json<T: DeserializeOwned>(
@@ -560,6 +587,10 @@ fn error_summary(response: impl Read, token: &str, expect_json: bool) -> Option<
         body
     };
 
+    safe_message(message, token)
+}
+
+fn safe_message(message: &str, token: &str) -> Option<String> {
     // Servers can echo authorization headers, signed URLs or request data in a message.
     // Keep only short prose and drop the entire message when it may contain a secret.
     let lower = message.to_ascii_lowercase();

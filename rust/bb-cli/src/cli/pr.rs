@@ -7,6 +7,8 @@ use bb_core::{
 };
 use clap::{Args, Subcommand};
 
+mod merge;
+
 #[derive(Debug, Subcommand)]
 pub(super) enum PrCommands {
     /// List pull requests
@@ -19,9 +21,16 @@ pub(super) enum PrCommands {
     Create(PrCreateArgs),
     /// Merge a pull request
     #[command(
-        after_help = "Exit 0 can mean a pending merge. Check the PR or status URL before continuing. Do not resubmit a pending merge."
+        after_help = "Exit 0 can mean a pending merge. Use the task ID from the status URL with bb pr merge-status or check the PR. Do not resubmit a pending merge."
     )]
     Merge(PrMergeArgs),
+    /// Check a merge task once without submitting a merge
+    #[command(
+        after_help = "Use the last path segment of the status URL from bb pr merge. Unknown or expired tasks can also return PENDING.\n\n  bb pr merge-status 42 --task-id job-123 -R acme/widgets --output json"
+    )]
+    MergeStatus(merge::MergeStatusArgs),
+    /// Inspect merge queues and manage queued pull requests
+    MergeQueue(merge::MergeQueueArgs),
     /// Get a pull request
     #[command(visible_alias = "view")]
     Get(PrGetArgs),
@@ -738,6 +747,8 @@ pub(super) fn map_request(command: Option<PrCommands>, profile: Option<String>) 
             profile,
             output: args.output,
         }),
+        Some(PrCommands::MergeStatus(args)) => args.into_request(profile),
+        Some(PrCommands::MergeQueue(args)) => args.into_request(profile),
         Some(PrCommands::Get(args)) => PrRequest::Get(PrGetRequest {
             workspace: args.workspace,
             repo: args.repo,
