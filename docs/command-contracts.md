@@ -383,16 +383,18 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - pull request ID via positional `<id>` or `--id`
   - `--content` (alias: `--body`)
 - Optional flags:
-  - `--parent` (reply to an existing comment ID)
+  - `--parent <COMMENT_ID>` replies to an existing comment. Omit all location flags for replies.
+  - `--path <PATH>` targets a file. Use a nonblank repository-relative path with no empty components, `.`, `..`, backslashes or control characters.
+  - With `--path`, add `--from <LINE>` for the old file or `--to <LINE>` for the new file. Both count from 1. Omit both for a file-level comment.
   - `--output` (`text` default, `json`)
-- Output:
+- Output (HTTP 201 with a comment ID):
   - `text`: created comment summary and URL when provided by API
   - `json`: created comment object
 - Failure behavior:
   - Missing required flags -> non-zero exit
   - Missing `--content` -> non-zero exit
-  - Non-numeric `--parent` value -> non-zero exit
-  - Non-numeric pull request ID value -> non-zero exit
+  - The PR and parent IDs must be positive integers. Blank or unsafe paths fail before the request.
+  - A line without a path, a nonpositive line, both line flags or a reply with a location exits 2 before the request.
   - Passing both `<id>` and `--id` -> non-zero exit
   - Unsupported output -> non-zero exit
 
@@ -417,6 +419,13 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Non-numeric `--comment-id` value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
   - Unsupported output -> non-zero exit
+
+### `bb pr comment-delete <PR_ID> --comment-id <COMMENT_ID>`
+
+Delete one comment without prompting. Pass positive integers for both IDs. The positional ID or `--id` always identifies the PR. Use `comment-resolve` or `comment-reopen` to change the thread status.
+
+- `DELETE .../pullrequests/{id}/comments/{comment_id}` must return HTTP 204. Any other status exits 1.
+- `--output text` (default) prints `Deleted comment #7 on PR #42`. JSON returns `{"id":42,"comment_id":7,"action":"Deleted comment","ok":true}` for that example.
 
 ### `bb pr comment-resolve`
 - Purpose: Resolve a pull request comment thread (`POST .../pullrequests/{id}/comments/{comment_id}/resolve`).
@@ -474,6 +483,24 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - Passing both `<id>` and `--id` -> non-zero exit
   - Passing `--comment-id` with `--all`, `--q`, or `--sort` -> non-zero exit
   - Unsupported output -> non-zero exit
+
+### `bb pr task`
+
+Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--task-id` for an existing task and `--comment-id` to link a new task to a comment. Both IDs must be positive integers. Select the repository with `-R <workspace>/<repo>` or with both `--workspace` and `--repo`. Missing values come from the local Bitbucket origin.
+
+| Command | Arguments and behavior |
+|---|---|
+| `list` | Return the first page by default. Use `--all` for every page. Pass `--q`, `--sort` and `--fields` to Bitbucket. Include `next` in `--fields` with `--all`. |
+| `get` (`view`) | Require `--task-id`. HTTP 200 must return the requested task ID unless `--fields` omits it. |
+| `create` | Require nonblank `--content`. Optionally set `--comment-id` at creation. HTTP 201 must include the new task ID. |
+| `update` (`edit`) | Require `--task-id` and at least one of `--content` or `--state RESOLVED\|UNRESOLVED`. Send only the supplied fields. HTTP 200 must return the requested task ID. |
+| `delete` | Require `--task-id`. Delete without prompting. Only HTTP 204 confirms deletion. |
+
+- `--body` is an alias for `--content`. Task content retains whitespace. A blank value fails even if the update includes a state. State names are case-insensitive.
+- `list` defaults to `--output table` with `ID`, `STATE`, `COMMENT` and `CONTENT`. JSON returns an array. Missing fields display as `-` in the table.
+- Other commands default to `--output text`. The summary identifies the task and PR. The CLI also shows state, linked comment ID, URL and full content when available.
+- `--output json` returns the task object for `get`, `create` and `update`. For `delete`, text reads `Deleted task #91 on PR #42` and JSON returns `{"id":42,"task_id":91,"action":"Deleted task","ok":true}` for that example.
+- Invalid IDs, missing content, empty updates, unsupported states and API failures exit 1. Passing both PR ID forms or using an option on the wrong subcommand exits 2.
 
 ### `bb pr diff`
 - Purpose: Get the diff for a pull request.

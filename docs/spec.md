@@ -81,7 +81,7 @@
 - Preserve `q`, `sort`, and `fields` passthrough where the Bitbucket API supports them.
 - `bb pipeline list` sends dedicated Cloud query parameters for branch, status, commit hash, ref name, selector pattern and trigger type. Preserve selector patterns verbatim. The initial request defaults to `sort=-created_on` (newest first) unless `--sort` overrides it. Return the first page by default. Use the shared pagination client for `--all` and `--limit`.
 - Prefer Bitbucket API-aligned naming (`get`, `update`, `request-changes`, `remove-request-changes`, `comment-resolve`/`comment-reopen`, `stop`). GitHub CLI aliases accepted: `view`→`get`, `edit`→`update`, `close`→`decline`, `checks`→`statuses`, `cancel`→`stop`.
-- GitHub CLI `--body` is accepted as a visible alias for PR `--description` and comment `--content`.
+- GitHub CLI `--body` is accepted as a visible alias for PR `--description` and comment or task `--content`.
 
 - The agent skill printed by `bb skill` is `rust/bb-core/src/SKILL.md`, embedded with `include_str!`. `bb-cli` tests parse every `bb ...` example in its code blocks with the clap definitions and require every top-level group to have a `### <group>` section naming each of its visible direct subcommands (nested ones such as `commit report list` are not checked), so command-surface changes must update the skill in the same change.
 
@@ -95,7 +95,9 @@
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay when available and advise checking write status before retrying.
-- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, commit report deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
+- Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, comment or task deletion, commit report deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
+- PR comments use either a reply parent or a file location. A location needs a repository-relative path and at most one positive line number on the old or new side of the diff. Delete comments directly. The `/resolve` endpoint changes thread status.
+- Keep PR, task and comment IDs separate. Comment and task creation require HTTP 201 with a positive ID. Link tasks to comments only on creation. Task updates send only the requested content or state and require HTTP 200 with the matching ID.
 - Validate PR state filters and merge strategies before sending a request. Send the lowercase `merge_strategy` only for an explicit `--strategy` so Bitbucket can apply its default.
 - `bb pr create` always posts to the destination repository with both branch names. Validate the source repository and reviewer UUIDs before sending the request. Include `source.repository.full_name`, `draft: true` and `reviewers` independently only when requested. Send one brace-wrapped `uuid` per reviewer in input order. Omit the array to preserve Bitbucket's default reviewers.
 - PR merge distinguishes HTTP 200 completion (matching PR number and `MERGED` state) from HTTP 202 acceptance. Preserve the requested PR number and any `Location` on acceptance without polling or resubmitting.

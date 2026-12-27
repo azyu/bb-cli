@@ -190,6 +190,28 @@ impl Client {
         self.request_json(method, path, query, body)
     }
 
+    pub(crate) fn request_object(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<Value>,
+        expected: StatusCode,
+    ) -> Result<Value, CliError> {
+        let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
+        if response.status() != expected {
+            return Err(CliError::Api {
+                status: response.status().as_u16(),
+                body: format!("expected {expected}"),
+            });
+        }
+        let value: Value = decode_json(response)?;
+        if !value.is_object() {
+            return Err(CliError::Internal("expected a JSON object".into()));
+        }
+        Ok(value)
+    }
+
     pub fn request_api<W: Write>(
         &self,
         method: Method,

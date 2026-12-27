@@ -1,9 +1,9 @@
 use bb_core::{
-    PrActivityRequest, PrApproveRequest, PrCommentRequest, PrCommentResolutionRequest,
+    PrActivityRequest, PrApproveRequest, PrCommentRequest, PrCommentTargetRequest,
     PrCommentUpdateRequest, PrCommentsRequest, PrCreateRequest, PrDeclineRequest, PrDiffRequest,
     PrDiffstatRequest, PrGetRequest, PrListRequest, PrMergeRequest, PrMergeabilityRequest,
     PrRemoveRequestChangesRequest, PrRequest, PrRequestChangesRequest, PrStatusesRequest,
-    PrUnapproveRequest, PrUpdateRequest, Request,
+    PrTaskAction, PrTaskRequest, PrUnapproveRequest, PrUpdateRequest, Request,
 };
 use clap::{Args, Subcommand};
 
@@ -41,17 +41,22 @@ pub(super) enum PrCommands {
     Decline(PrDeclineArgs),
     /// Create a new pull request comment
     #[command(
-        long_about = "Create a new pull request comment. This command does not edit existing comments; use comment-update for that."
+        long_about = "Create a new pull request comment. This command does not edit existing comments. Use comment-update for that.",
+        after_help = "Use --path alone for a file, --from for an old line or --to for a new line. Replies use only --parent.\n\n  bb pr comment 42 --path src/lib.rs --to 17 --content 'Check this line'"
     )]
     Comment(PrCommentArgs),
     /// Update an existing pull request comment
     CommentUpdate(PrCommentUpdateArgs),
+    /// Delete a pull request comment without prompting
+    CommentDelete(PrCommentTargetArgs),
     /// Resolve a top-level pull request comment thread
-    CommentResolve(PrCommentResolutionArgs),
+    CommentResolve(PrCommentTargetArgs),
     /// Reopen a resolved pull request comment thread
-    CommentReopen(PrCommentResolutionArgs),
+    CommentReopen(PrCommentTargetArgs),
     /// List pull request comments or get one comment
     Comments(PrCommentsArgs),
+    /// Manage review tasks on a pull request
+    Task(PrTaskArgs),
     /// Get the raw pull request diff
     Diff(PrDiffArgs),
     /// List pull request file changes and line counts
@@ -286,11 +291,21 @@ pub(super) struct PrCommentArgs {
     pub(super) id: Option<String>,
     #[arg(index = 1, value_name = "PR_ID", conflicts_with = "id")]
     pub(super) pr_id: Option<String>,
+    /// Required comment text
     #[arg(long, visible_alias = "body")]
     pub(super) content: Option<String>,
     /// Parent comment ID for replies
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["path", "from", "to"])]
     pub(super) parent: Option<String>,
+    /// File path relative to the repository root
+    #[arg(long)]
+    path: Option<String>,
+    /// Positive line number in the old file
+    #[arg(long, value_name = "LINE", requires = "path", conflicts_with = "to")]
+    from: Option<std::num::NonZeroU32>,
+    /// Positive line number in the new file
+    #[arg(long, value_name = "LINE", requires = "path")]
+    to: Option<std::num::NonZeroU32>,
     #[arg(long, default_value = "text")]
     pub(super) output: String,
 }
@@ -314,7 +329,7 @@ pub(super) struct PrCommentUpdateArgs {
 }
 
 #[derive(Debug, Args)]
-pub(super) struct PrCommentResolutionArgs {
+pub(super) struct PrCommentTargetArgs {
     #[arg(long)]
     pub(super) workspace: Option<String>,
     #[arg(long)]
@@ -323,8 +338,10 @@ pub(super) struct PrCommentResolutionArgs {
     pub(super) id: Option<String>,
     #[arg(index = 1, value_name = "PR_ID", conflicts_with = "id")]
     pub(super) pr_id: Option<String>,
+    /// Required comment ID
     #[arg(long, value_name = "COMMENT_ID")]
     pub(super) comment_id: Option<String>,
+    /// Output format (text or json)
     #[arg(long, default_value = "text")]
     pub(super) output: String,
 }
@@ -353,6 +370,108 @@ pub(super) struct PrCommentsArgs {
     pub(super) fields: Option<String>,
     #[arg(long)]
     pub(super) json_fields: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct PrTaskArgs {
+    #[command(subcommand)]
+    command: Option<TaskCommands>,
+}
+
+#[derive(Debug, Args)]
+struct TaskTarget {
+    #[arg(long)]
+    workspace: Option<String>,
+    #[arg(long)]
+    repo: Option<String>,
+    /// Pull request ID
+    #[arg(long, value_name = "PR_ID")]
+    id: Option<String>,
+    /// Pull request ID (omit when using --id)
+    #[arg(index = 1, value_name = "PR_ID", conflicts_with = "id")]
+    pr_id: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+enum TaskCommands {
+    /// List review tasks on a pull request
+    List {
+        #[command(flatten)]
+        target: TaskTarget,
+        /// Follow all pages instead of returning the first page
+        #[arg(long)]
+        all: bool,
+        /// Bitbucket Cloud API filter expression
+        #[arg(long)]
+        q: Option<String>,
+        /// Bitbucket Cloud API sort expression
+        #[arg(long)]
+        sort: Option<String>,
+        /// Bitbucket response fields (include next with --all)
+        #[arg(long)]
+        fields: Option<String>,
+        /// Output format (table or json)
+        #[arg(long, default_value = "table")]
+        output: String,
+    },
+    /// Get one review task by ID
+    #[command(visible_alias = "view")]
+    Get {
+        #[command(flatten)]
+        target: TaskTarget,
+        /// Required review task ID
+        #[arg(long)]
+        task_id: Option<String>,
+        /// Bitbucket response fields
+        #[arg(long)]
+        fields: Option<String>,
+        /// Output format (text or json)
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
+    /// Create a review task, optionally linked to a comment
+    Create {
+        #[command(flatten)]
+        target: TaskTarget,
+        /// Required task text
+        #[arg(long, visible_alias = "body")]
+        content: Option<String>,
+        /// Link the task to this comment
+        #[arg(long)]
+        comment_id: Option<String>,
+        /// Output format (text or json)
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
+    /// Change the task content, state or both
+    #[command(visible_alias = "edit")]
+    Update {
+        #[command(flatten)]
+        target: TaskTarget,
+        /// Required review task ID
+        #[arg(long)]
+        task_id: Option<String>,
+        /// New task text
+        #[arg(long, visible_alias = "body")]
+        content: Option<String>,
+        /// Set RESOLVED to complete a task or UNRESOLVED to reopen it
+        #[arg(long)]
+        state: Option<String>,
+        /// Output format (text or json)
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
+    /// Delete a review task without prompting
+    Delete {
+        #[command(flatten)]
+        target: TaskTarget,
+        /// Required review task ID
+        #[arg(long)]
+        task_id: Option<String>,
+        /// Output format (text or json)
+        #[arg(long, default_value = "text")]
+        output: String,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -489,11 +608,11 @@ fn parse_positive_usize(value: &str) -> Result<usize, String> {
     Ok(parsed)
 }
 
-fn comment_resolution_request(
-    args: PrCommentResolutionArgs,
+fn comment_target_request(
+    args: PrCommentTargetArgs,
     profile: Option<String>,
-) -> PrCommentResolutionRequest {
-    PrCommentResolutionRequest {
+) -> PrCommentTargetRequest {
+    PrCommentTargetRequest {
         workspace: args.workspace,
         repo: args.repo,
         id: resolve_pr_id(args.id, args.pr_id),
@@ -501,6 +620,78 @@ fn comment_resolution_request(
         profile,
         output: args.output,
     }
+}
+
+fn task_request(args: PrTaskArgs, profile: Option<String>) -> PrRequest {
+    let Some(command) = args.command else {
+        return PrRequest::TaskHelp;
+    };
+    let (target, output, action) = match command {
+        TaskCommands::List {
+            target,
+            all,
+            q,
+            sort,
+            fields,
+            output,
+        } => (
+            target,
+            output,
+            PrTaskAction::List {
+                all,
+                q,
+                sort,
+                fields,
+            },
+        ),
+        TaskCommands::Get {
+            target,
+            task_id,
+            fields,
+            output,
+        } => (target, output, PrTaskAction::Get { task_id, fields }),
+        TaskCommands::Create {
+            target,
+            content,
+            comment_id,
+            output,
+        } => (
+            target,
+            output,
+            PrTaskAction::Create {
+                content,
+                comment_id,
+            },
+        ),
+        TaskCommands::Update {
+            target,
+            task_id,
+            content,
+            state,
+            output,
+        } => (
+            target,
+            output,
+            PrTaskAction::Update {
+                task_id,
+                content,
+                state,
+            },
+        ),
+        TaskCommands::Delete {
+            target,
+            task_id,
+            output,
+        } => (target, output, PrTaskAction::Delete { task_id }),
+    };
+    PrRequest::Task(PrTaskRequest {
+        workspace: target.workspace,
+        repo: target.repo,
+        id: resolve_pr_id(target.id, target.pr_id),
+        profile,
+        output,
+        action,
+    })
 }
 
 fn resolve_pr_id(id: Option<String>, pr_id: Option<String>) -> Option<String> {
@@ -612,6 +803,9 @@ pub(super) fn map_request(command: Option<PrCommands>, profile: Option<String>) 
             id: resolve_pr_id(args.id, args.pr_id),
             content: args.content,
             parent: args.parent,
+            path: args.path,
+            from: args.from,
+            to: args.to,
             profile,
             output: args.output,
         }),
@@ -624,12 +818,16 @@ pub(super) fn map_request(command: Option<PrCommands>, profile: Option<String>) 
             profile,
             output: args.output,
         }),
+        Some(PrCommands::CommentDelete(args)) => {
+            PrRequest::CommentDelete(comment_target_request(args, profile))
+        }
         Some(PrCommands::CommentResolve(args)) => {
-            PrRequest::CommentResolve(comment_resolution_request(args, profile))
+            PrRequest::CommentResolve(comment_target_request(args, profile))
         }
         Some(PrCommands::CommentReopen(args)) => {
-            PrRequest::CommentReopen(comment_resolution_request(args, profile))
+            PrRequest::CommentReopen(comment_target_request(args, profile))
         }
+        Some(PrCommands::Task(args)) => task_request(args, profile),
         Some(PrCommands::Comments(args)) => PrRequest::Comments(PrCommentsRequest {
             workspace: args.workspace,
             repo: args.repo,

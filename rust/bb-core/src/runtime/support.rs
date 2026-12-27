@@ -143,6 +143,12 @@ pub(super) fn optional_trimmed(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
+pub(super) fn is_relative_file_path(path: &str) -> bool {
+    !path.contains('\\')
+        && !path.chars().any(char::is_control)
+        && !path.split('/').any(|part| matches!(part, "" | "." | ".."))
+}
+
 pub(super) fn set_optional_string(target: &mut Value, key: &str, value: Option<&str>) {
     if let Some(value) = optional_trimmed(value) {
         target[key] = Value::String(value.to_string());

@@ -82,9 +82,13 @@ bb auth status
 bb pr list
 bb pr comments 123
 bb pr comments 123 --comment-id 456 --output json
+bb pr comment 123 --path src/lib.rs --to 17 --content "이 검사가 필요한지 확인해 주세요."
 bb pr comment 123 --content "답글 내용" --parent 456
 bb pr comment-update 123 --comment-id 456 --content "수정된 댓글"
 bb pr comment-resolve 123 --comment-id 456
+bb pr task create 123 --comment-id 456 --content "빈 입력 테스트 추가"
+bb pr task list 123 --all
+bb pr task update 123 --task-id 789 --state RESOLVED
 bb pr create --title "My PR" --source feature --destination main
 bb pr create -R acme/widgets --source-repo dev/widgets --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
@@ -150,7 +154,8 @@ bb completion zsh
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
-| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
+| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
+| `bb pr task` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Bitbucket Cloud raw API 엔드포인트 직접 호출 |
@@ -163,7 +168,8 @@ bb completion zsh
 > - 포크에서 PR을 만들 때는 `-R`로 대상 저장소를 지정하세요. 포크는 `--source-repo`로 지정합니다. 초안으로 만들려면 `--draft`를 추가하세요. 리뷰어마다 `--reviewer <UUID>`를 한 번씩 쓰세요. 이 옵션을 생략하면 기본 리뷰어를 유지합니다.
 > - `bb pr merge --help`에서 `--strategy`에 쓸 수 있는 값을 확인하세요. 이 옵션을 생략하면 Bitbucket의 기본 병합 전략을 사용합니다.
 > - `bb pr`에서 기존 PR ID는 위치 인자(`<id>`)나 `--id`로 넘길 수 있습니다. `bb pr comments 123`과 `bb pr comments --id 123`은 같게 동작합니다. `bb pipeline run`에서는 `--pr`을 쓰세요.
-> - `bb pr comments`, `comment-update`, `comment-resolve`, `comment-reopen`에서 특정 댓글을 고를 때는 `--comment-id`를 쓰세요. `--id`는 항상 PR ID입니다.
+> - 리뷰 작업은 `--task-id`로 지정하세요. 댓글은 `--comment-id`로 지정합니다. `--id`는 항상 PR ID입니다.
+> - `bb pr comment`에 `--path`만 추가하면 파일 전체에 댓글을 답니다. 변경 전 줄은 `--from`, 변경 후 줄은 `--to`로 지정하세요. 답글을 쓸 때는 위치 옵션을 빼고 `--parent`를 쓰세요.
 > - 특정 파이프라인을 대상으로 하는 명령(`get`, `steps`, `log`, `stop`)은 위치 인자(빌드 번호 또는 `{uuid}`)나 `--build`/`--uuid`로 대상을 지정합니다.
 > - 스크립트나 에이전트가 응답의 일부 필드만 필요하다면 `--output json`과 `--json-fields`를 함께 쓰세요.
 
@@ -179,7 +185,7 @@ bb completion zsh
 
 `bb pr checks`는 커밋 상태를 조회합니다. 병합 검사 결과는 `bb pr mergeability`로 확인하세요. 종료 코드 0은 조회 성공을 뜻합니다. 검사에 실패해도 `blocking`이 `true`일 때만 해당 검사가 병합을 차단합니다. 목록이 비어 있거나 결과를 알 수 없으면 병합 가능 여부를 판단할 수 없습니다.
 
-`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 `--all`, `pr list --limit`, `pipeline list --limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. 각 페이지에는 `values` 배열이 필요합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
@@ -256,6 +262,8 @@ bb auth status --profile work
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |
 | [`bb pr comment-update`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) | `read:pullrequest:bitbucket` |
+| [`bb pr comment-delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-delete) | `read:pullrequest:bitbucket` |
+| [`bb pr task list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-tasks-get) | `read:pullrequest:bitbucket` |
 | `bb pr comment-resolve/comment-reopen` | `read:repository`, `read:pullrequest` |
 | `bb pipeline list/get/steps/log` | `read:repository`, `read:pipeline` |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
