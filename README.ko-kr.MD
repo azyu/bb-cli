@@ -10,7 +10,7 @@
 
 ## 특징
 
-- 저장소, 프로젝트, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
+- 저장소, 프로젝트, 웹훅, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
 - 로컬 Bitbucket 저장소의 `remote.origin.url`에서 워크스페이스와 저장소 자동 추론
 - 터미널에서 읽기 편한 텍스트·테이블 출력과 자동화·에이전트용 JSON 출력 지원
 - bash, zsh, fish, PowerShell 자동완성 스크립트 생성
@@ -175,6 +175,22 @@ bb tag get v1.0
 
 이름에 `/`, `#`, `%`가 있어도 Bitbucket에 표시된 그대로 입력하세요. 짧은 해시는 여러 커밋과 일치할 수 있습니다. 브랜치나 태그를 만들 때는 가급적 전체 커밋 해시를 쓰세요. `bb branch delete <NAME>`과 `bb tag delete <NAME>`은 확인 없이 삭제합니다. 브랜치와 태그에 같은 이름을 쓸 수 있습니다. 삭제 전에 저장소와 대상 종류를 확인하세요.
 
+#### 저장소와 워크스페이스 웹훅
+
+웹훅 명령은 Git에서 대상을 추론하지 않습니다. 저장소 1개를 지정할 때는 `-R acme/widgets` 또는 `--workspace acme --repo widgets`를 쓰세요. `--workspace acme`만 지정하면 워크스페이스 전체에 적용됩니다. 워크스페이스 웹훅은 워크스페이스 소유자만 등록할 수 있습니다.
+
+```bash
+bb webhook list -R acme/widgets --all
+bb webhook list --workspace acme --output json
+bb webhook create -R acme/widgets --url https://example.org/hooks --description Builds --active false --event repo:push --event pullrequest:created
+bb webhook get d40eb921-2a54-46c9-a7b4-5678abcdef01 -R acme/widgets
+bb webhook update d40eb921-2a54-46c9-a7b4-5678abcdef01 -R acme/widgets --active false
+```
+
+`list`에서 웹훅 UUID를 확인하세요. 등록할 때는 `--active true` 또는 `--active false`로 활성화 여부를 지정하세요. 새 웹훅에는 서명 키가 없습니다. 명령 인자에 비밀값을 넣지 마세요. 텍스트와 JSON 출력에서 콜백 URL과 서명 키를 숨깁니다.
+
+웹훅을 수정할 때 생략한 설정과 기존 서명 키는 유지됩니다. 이벤트 목록을 교체하려면 구독할 이벤트마다 `--event`를 지정하세요. 삭제할 때는 `--confirm WORKSPACE/REPO/UUID` 또는 `--confirm WORKSPACE/UUID`로 대상과 UUID를 다시 입력하세요. 추가 확인 없이 삭제합니다.
+
 #### 커밋 이력 조회와 리비전 비교
 
 `bb commit list`는 모든 브랜치와 태그의 커밋을 조회합니다. 특정 커밋부터 조회하려면 `--revision`에 해시나 브랜치 이름, 태그 이름을 지정하세요. `feature/widgets`처럼 이름을 그대로 입력하세요. `list`와 `diffstat`은 기본으로 첫 페이지만 표시합니다. 최대 N개만 보려면 `--limit N`을 쓰세요. 모든 페이지를 보려면 `--all`을 쓰세요.
@@ -325,6 +341,7 @@ bb completion zsh
 | `bb repo fork` | `list`, `create` |
 | `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo permission`, `bb project permission` | `list`, `get`, `set`, `remove` |
+| `bb webhook` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
@@ -367,7 +384,7 @@ bb completion zsh
 
 `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
-`repo delete`, `repo permission remove`, `project permission remove`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`repo delete`, `repo permission remove`, `project permission remove`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 GET 요청에 `--all`, `--limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다. `bb pipeline log`만 외부 로그 저장소로 가는 리디렉션을 따라갑니다. 이때 인증 정보는 보내지 않습니다.
 
@@ -452,6 +469,9 @@ bb auth status --profile work
 | `bb project permission list/get` | `read:project:bitbucket` |
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:project:bitbucket` 추가 |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, 콜론이 없는 계정 ID에는 `read:project:bitbucket` 추가 |
+| `bb webhook list/get` | `read:webhook:bitbucket` |
+| `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket`, 구독할 이벤트의 읽기 범위 |
+| `bb webhook delete` | `delete:webhook:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |

@@ -1,40 +1,5 @@
-use std::collections::HashSet;
-use std::ffi::OsString;
-
 use bb_core::{PermissionAction, PermissionRequest, PermissionScope, PrincipalKind, Request};
 use clap::{Args, Subcommand};
-
-// Clap propagates just the last global value across subcommand boundaries.
-// A permission change must have one unambiguous target and account.
-pub(super) fn check_selectors(args: &[OsString]) -> Result<(), clap::Error> {
-    let mut seen = HashSet::new();
-    let mut args = args.iter().skip(1).filter_map(|arg| arg.to_str());
-    while let Some(arg) = args.next() {
-        let (flag, attached) = if let Some(rest) = arg.strip_prefix("-R") {
-            ("--repository", (!rest.is_empty()).then_some(rest))
-        } else {
-            arg.split_once('=')
-                .map_or((arg, None), |(flag, value)| (flag, Some(value)))
-        };
-        if !matches!(flag, "--repository" | "--workspace" | "--profile") {
-            continue;
-        }
-        if !seen.insert(flag) {
-            return Err(clap::Error::raw(
-                clap::error::ErrorKind::ArgumentConflict,
-                format!("provide {flag} only once for permission commands\n"),
-            ));
-        }
-        let value = attached.or_else(|| args.next()).unwrap_or_default();
-        if flag == "--repository" && value.contains(char::is_whitespace) {
-            return Err(clap::Error::raw(
-                clap::error::ErrorKind::InvalidValue,
-                "use -R WORKSPACE/REPO without whitespace\n",
-            ));
-        }
-    }
-    Ok(())
-}
 
 #[derive(Debug, Args)]
 #[command(

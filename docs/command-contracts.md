@@ -244,6 +244,27 @@ Pass the exact short [Git ref name](https://git-scm.com/docs/git-check-ref-forma
 - Deletion requires HTTP 204. Text identifies the deleted ref and repository. For `bb branch delete feature/one -R acme/widgets --output json` the result is `{"workspace":"acme","repo":"widgets","type":"branch","name":"feature/one","action":"deleted","ok":true}`. A tag has `"type":"tag"`.
 - An omitted name or target, an extra name, conflicting selectors or a flag on the wrong command exits 2. Invalid names, invalid revisions and unsupported output formats exit 1 before HTTP. A missing ref, duplicate name in the same namespace, protected ref, malformed response or unexpected status exits 1. Writes never follow redirects. Check the ref before retrying an unconfirmed write.
 
+## `bb webhook`
+
+Choose a target for every command. Use `-R WORKSPACE/REPO` or both `--workspace ID` and `--repo SLUG` for one repository. Use `--workspace ID` alone for hooks installed on the workspace. Those hooks receive events from all its repositories. You can also use a brace-wrapped workspace UUID. Supply each selector and `--profile` at most once. The CLI never infers webhook targets from Git. Only workspace owners can install workspace webhooks.
+
+| Command after `bb webhook` | Behavior |
+|---|---|
+| `list` | Show the first page. Add `--all` to follow `next`. The default table shows `UUID`, `ACTIVE`, `EVENTS` and `DESCRIPTION`. JSON returns an array. |
+| `get UUID` (alias `view`) | Show one hook. Use the hyphenated UUID from `list`, with or without braces. |
+| `create --url URL --description TEXT --active true\|false --event KEY` | Register a webhook without a signing key. Choose the active state explicitly. Repeat `--event` for each subscription. |
+| `update UUID` (alias `edit`) | Change at least one setting. A single `--event` replaces the entire list with that event. Repeat the flag to select multiple events. Omitted settings and the signing key stay unchanged. |
+| `delete UUID --confirm TARGET/UUID` | Repeat `WORKSPACE/UUID` or `WORKSPACE/REPO/UUID` exactly, including any braces. Deletion runs without a prompt. |
+
+- Supply an absolute HTTP or HTTPS callback URL without user credentials, whitespace or a fragment. Bitbucket checks public reachability. The CLI never contacts the callback. Keep credentials out of arguments and descriptions.
+- Use a nonblank description without control characters. Specify each Cloud event key once, for example `--event repo:push --event pullrequest:created`. Bitbucket publishes the available keys without authentication. Run `curl "https://api.bitbucket.org/2.0/hook_events/repository?pagelen=100"`, or use `workspace` in place of `repository`. `bb api` cannot read this list with an API token, because Bitbucket answers HTTP 403 to it. `--event` accepts the 29 keys of the workspace list from December 2026. The repository list had 24 of them. A hook can have a newer key. An update without `--event` keeps that key. Use `bb api` with `--method PUT` to select it. Bitbucket checks target permissions and event availability.
+- Single-hook commands default to `--output text`. For `get`, `create` and `update`, `--output json` returns `uuid`, `description`, `active` and `events`, plus `subject_type` and `secret_set` when present. A missing description is `null` in JSON and empty in text. Neither output format includes the callback URL, signing key or links. Deletion returns the target and UUID, with `"action":"deleted"` and `"ok":true` in JSON.
+- Treat descriptions as public labels. Both output modes show `[redacted]` when a description contains a URL, control character, profile token, returned signing key or sensitive callback detail. The CLI checks the original description and a copy after one round of percent decoding. Redaction affects only the displayed description.
+- The CLI checks callback credentials, the host, individual path segments and query values in their original and decoded forms. Host matching ignores ASCII case. A `+` stays literal in credentials and paths. In query values, the CLI checks both a literal `+` and a space. It checks bare query tokens without `=` and skips parameter names and blank values. If the CLI cannot inspect a callback URL, it hides the description.
+- Creation and updates check the submitted URL even if the response omits it. Partial updates also check the URL and signing key from the existing GET response. These checks add no requests.
+- Partial updates read the hook before PUT. A concurrent edit can change the settings between these requests. Check the hook before retrying a failed write. Reads and updates require HTTP 200, creation requires HTTP 201 and deletion requires HTTP 204. The CLI never follows webhook redirects or retries writes.
+- Missing required options, invalid booleans and conflicting selectors exit 2. Invalid targets, UUIDs, settings, output formats and confirmations exit 1 before HTTP. Malformed responses, unexpected statuses and permission errors exit 1. Diagnostics omit server response bodies.
+
 ## `bb search`
 
 ### `bb search code <TERM>`

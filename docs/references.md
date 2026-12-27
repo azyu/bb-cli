@@ -55,6 +55,7 @@ Observed patterns to reuse:
 Core API groups for CLI MVP:
 - Workspaces: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/
 - [Workspace projects](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-projects/)
+- [Webhook event types](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-webhooks/)
 - Repositories: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/
 - [Repository branches and tags](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-refs/)
 - [Workspace snippets](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-snippets/)
@@ -72,6 +73,7 @@ Recommended top-level commands:
 - `bb auth`
 - `bb repo`
 - `bb project`
+- `bb webhook`
 - `bb branch`
 - `bb tag`
 - `bb search`
@@ -157,6 +159,10 @@ Operational UX:
   - The operation description defines the request and response. Send `query.search_term` with optional `query.filters`. The server defaults to 50 files per page. `config.max_results` accepts 1–100.
   - The live API returns HTTP 200 with no matches when code search cannot access the workspace. The undocumented `metadata.empty_result_cause.reason` is then `REQUESTED_WORKSPACES_NOT_ACCESSIBLE` (checked 2026-12-27).
   - Read `matched_files`. Repeat the POST while `pagination.has_more` is true and more files are needed. Preserve the query, including filter array order. Send the last `id` as `request_id` and reuse `pagination.next_cursor`. `metadata.total_count` is approximate.
+- [Repository webhooks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-hooks-post) use `/repositories/{workspace}/{repo_slug}/hooks`. The inline POST example shows the workspace path. Use the operation path for a repository. [Workspace webhooks](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-workspaces/#api-workspaces-workspace-hooks-post) use `/workspaces/{workspace}/hooks`. Only workspace owners can install them.
+  - GET returns HTTP 200 with a page of subscriptions. POST returns HTTP 201. Append `/{uid}` for GET or PUT (HTTP 200) and DELETE (HTTP 204).
+  - The operation examples and `webhook_subscription` schema describe `url`, `description`, `active` and a nonempty array of unique `events`. [Event discovery](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-webhooks/) uses `GET /hook_events/{subject_type}`. This lookup is public. Bitbucket answers HTTP 403 to an API token on it, with the message "This resource does not support authentication using the provided token" (observed in December 2026). Bitbucket requires a publicly reachable callback URL.
+  - [PUT preserves the signing key](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-hooks-uid-put) when the request omits `secret`. Null and empty strings clear the key. The CLI never sends `secret` or `secret_set`. A new webhook has no signing key.
 - `GET /snippets/{workspace}`
 - `GET /snippets/{workspace}/{encoded_id}`
 - `GET /snippets/{workspace}/{encoded_id}/files/{path}`
@@ -270,6 +276,7 @@ Add only when needed:
   - The repository operation descriptions still mention app passwords. The [Cloud OpenAPI](https://dac-static.atlassian.com/cloud/bitbucket/swagger.v3.json) lists only `api-token` in `x-atlassian-auth-types` for all 8 writes. Follow the [API token scope guidance](https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/). Use an administrator's personal API token. [Resource access tokens](https://developer.atlassian.com/cloud/bitbucket/rest/intro/#access-tokens) cannot query or change permissions. HTTP 403 alone does not establish token expiry.
 - Repository lookup and fork listing require `read:repository:bitbucket`. Fork creation also requires `write:repository:bitbucket`.
 - Branch and tag reads require `read:repository:bitbucket`. Creation also requires `write:repository:bitbucket`. Deletion requires `write:repository:bitbucket`.
+- Webhook reads require `read:webhook:bitbucket`. Creation and updates require both `read:webhook:bitbucket` and `write:webhook:bitbucket`. Deletion requires `delete:webhook:bitbucket`. OAuth uses `webhook`. Include scopes for the subscribed events.
 - To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
 - To create or update snippets, include both `read:snippet:bitbucket` and `write:snippet:bitbucket`. The [API token permissions](https://support.atlassian.com/bitbucket-cloud/docs/api-token-permissions/) list these separately.
 - PR create/update: `write:pullrequest:bitbucket`
@@ -297,6 +304,7 @@ Rust migration decisions:
   - `bb repo list|get|create|update|delete` and `bb repo fork list|create`
   - `bb project list|get|create|update|delete`
   - `bb repo permission list|get|set|remove` and `bb project permission list|get|set|remove`
+  - `bb webhook list|get|create|update|delete`
   - `bb branch list|get|create|delete` and `bb tag list|get|create|delete`
   - `bb search code`
   - `bb snippet list|get|file|create|update|delete`

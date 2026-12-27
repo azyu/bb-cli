@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Use the local bb CLI for Bitbucket Cloud repositories, projects, branches, tags, code search, snippets, pull requests, pipelines, commits and raw REST endpoints."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, projects, webhooks, branches, tags, code search, snippets, pull requests, pipelines, commits and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -55,7 +55,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `repo delete`, `project delete`, `repo permission remove`, `project permission remove`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `repo delete`, `project delete`, `repo permission remove`, `project permission remove`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -109,6 +109,15 @@ bb version
 - `create <NAME> --target <REVISION>` creates an annotated tag. Supply `--message <TEXT>` or let Bitbucket set the message.
 - `delete <NAME>` deletes one remote tag without prompting. Check the repository and exact name first.
 - Branch and tag reads need `read:repository:bitbucket`. Creation needs both `read:repository:bitbucket` and `write:repository:bitbucket`. Deletion needs `write:repository:bitbucket`.
+
+### webhook
+
+- Select a repository explicitly with `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. A lone `--workspace` selects the entire workspace. Git inference is disabled. Only workspace owners can install workspace hooks.
+- `list` returns the first page unless you pass `--all`. For `get UUID` (alias `view`), use a hyphenated webhook UUID with or without braces. Both output modes omit callback URLs, signing keys and links.
+- The CLI displays `[redacted]` for descriptions that expose callback details or credentials, including percent-encoded values. Omit `--description` to keep the original description on update.
+- `create` requires `--url`, `--description`, `--active true|false` and at least one `--event`. Use a public HTTP(S) URL without credentials or a fragment. The CLI creates a hook without a signing key. Keep secrets out of command arguments.
+- `update UUID` (alias `edit`) takes one or more of the same settings. Repeat `--event` for every event you want to keep. Omit `--event` to preserve the whole list, including event keys that the CLI does not accept as input. A partial update reads current settings first. The signing key stays unchanged.
+- `delete UUID` requires `--confirm WORKSPACE/UUID` or `--confirm WORKSPACE/REPO/UUID`, including any braces in your arguments. Verify the exact target first. No prompt follows.
 
 ### search
 
@@ -210,6 +219,7 @@ bb --help
 # Group help
 bb repo --help
 bb project --help
+bb webhook --help
 bb pr --help
 bb pipeline --help
 
@@ -226,6 +236,9 @@ bb project permission remove --help
 bb project create --help
 bb project update --help
 bb project delete --help
+bb webhook create --help
+bb webhook update --help
+bb webhook delete --help
 bb search code --help
 bb snippet create --help
 bb snippet update --help
@@ -270,6 +283,8 @@ bb project list --workspace acme --all --output json
 bb project get APP --workspace acme --output json
 bb repo permission list -R acme/widgets --users --all --output json
 bb project permission get --workspace acme --key APP --group devs --output json
+bb webhook list -R acme/widgets --all --output json
+bb webhook get d40eb921-2a54-46c9-a7b4-5678abcdef01 --workspace acme --output json
 bb branch list -R acme/widgets --all --output json
 bb branch get feature/one -R acme/widgets --output json
 bb tag list -R acme/widgets --sort name --output json
@@ -308,6 +323,8 @@ bb commit comment get -R acme/widgets --commit 110daa97 --comment-id 7 --output 
 # Write operations
 bb project create --workspace acme --key APP --name Apps --output json
 bb project update APP --workspace acme --description "Mobile apps" --output json
+bb webhook create -R acme/widgets --url https://example.org/hooks --description Builds --active false --event repo:push --event pullrequest:created --output json
+bb webhook update d40eb921-2a54-46c9-a7b4-5678abcdef01 -R acme/widgets --active false --output json
 bb repo create -R acme/widgets --project-key APP --output json
 bb repo update -R acme/widgets --description "Widget library" --output json
 bb repo fork create -R acme/widgets --name widgets-fork --output json

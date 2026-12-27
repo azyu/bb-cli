@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ffi::OsString;
 
 use bb_core::{AuthRequest, Request};
@@ -15,6 +16,7 @@ mod repo;
 mod repository;
 mod search;
 mod snippet;
+mod webhook;
 
 #[cfg(test)]
 mod tests;
@@ -78,6 +80,11 @@ enum Commands {
         after_help = "Use the project key shown by list. Supply --workspace for delete and permission. Other commands can infer the workspace from the local Bitbucket origin. For deletion, repeat WORKSPACE/KEY with --confirm.\n\nExamples:\n  bb project list --workspace acme --all\n  bb project create --workspace acme --key APP --name Apps\n  bb project get APP --workspace acme\n  bb project update APP --workspace acme --description \"Mobile apps\""
     )]
     Project(project::ProjectArgs),
+    /// Manage repository or workspace webhooks on Bitbucket Cloud
+    #[command(
+        after_help = "Select a repository with -R WORKSPACE/REPO or both --workspace and --repo.\nUse --workspace alone for the entire workspace. Git inference is disabled.\nCommand output never includes the callback URL. The CLI never visits it.\n\nExamples:\n  bb webhook list -R acme/widgets --all\n  bb webhook list --workspace acme --output json\n  bb webhook create -R acme/widgets --url https://example.org/events --description Builds --active false --event repo:push"
+    )]
+    Webhook(webhook::WebhookArgs),
     /// Manage repository branches on Bitbucket Cloud
     #[command(
         after_help = "Examples:\n  bb branch list --all -R acme/widgets\n  bb branch create feature/one --target main"
@@ -148,21 +155,57 @@ where
     let mut matches = command
         .mut_subcommands(|group| match group.get_name() {
             "repo" => group.mut_subcommand("list", |list| list.arg(hidden_repository.clone())),
-            "branch" | "tag" | "pr" | "pipeline" | "commit" => group,
+            "webhook" | "branch" | "tag" | "pr" | "pipeline" | "commit" => group,
             _ => group.arg(hidden_repository.clone()),
         })
         .try_get_matches_from(&normalized)?;
     let mut cli = Cli::from_arg_matches_mut(&mut matches)?;
     let repository = cli.repository.take();
     let mut request = map_request(cli);
-    if matches!(request, Request::Permission(_)) {
-        permission::check_selectors(&normalized)?;
+    match &request {
+        Request::Permission(_) => check_selectors(&normalized, "permission")?,
+        Request::Webhook(_) => check_selectors(&normalized, "webhook")?,
+        _ => {}
     }
     if let Some(repository) = repository {
         repository::apply_repository_target(&mut request, repository)?;
     }
     require_switch_profile(&request)?;
     Ok(request)
+}
+
+// Clap propagates just the last global value across subcommand boundaries.
+fn check_selectors(args: &[OsString], group: &str) -> Result<(), clap::Error> {
+    let mut seen = HashSet::new();
+    let mut args = args.iter().skip(1).filter_map(|arg| arg.to_str());
+    while let Some(arg) = args.next() {
+        let (flag, attached) = if let Some(rest) = arg.strip_prefix("-R") {
+            ("--repository", (!rest.is_empty()).then_some(rest))
+        } else {
+            arg.split_once('=')
+                .map_or((arg, None), |(flag, value)| (flag, Some(value)))
+        };
+        if !matches!(
+            flag,
+            "--repository" | "--workspace" | "--repo" | "--profile"
+        ) {
+            continue;
+        }
+        if !seen.insert(flag) {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                format!("provide {flag} only once for {group} commands\n"),
+            ));
+        }
+        let value = attached.or_else(|| args.next()).unwrap_or_default();
+        if flag == "--repository" && value.contains(char::is_whitespace) {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::InvalidValue,
+                "use -R WORKSPACE/REPO without whitespace\n",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn normalize_args(args: Vec<OsString>) -> Vec<OsString> {
@@ -222,6 +265,7 @@ fn map_request(cli: Cli) -> Request {
         Some(Commands::Api(args)) => api::map_request(args, profile),
         Some(Commands::Repo { command }) => repo::map_request(command, profile),
         Some(Commands::Project(args)) => project::map_request(args, profile),
+        Some(Commands::Webhook(args)) => webhook::map_request(args, profile),
         Some(Commands::Branch(args)) => refs::branch_request(args, profile),
         Some(Commands::Tag(args)) => refs::tag_request(args, profile),
         Some(Commands::Search { command }) => search::map_request(command, profile),

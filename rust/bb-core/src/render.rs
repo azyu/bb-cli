@@ -66,7 +66,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  project    Manage workspace projects\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, branch, tag, pr, pipeline or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  project    Manage workspace projects\n  webhook    Manage repository and workspace webhooks\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, webhook, branch, tag, pr, pipeline or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
         version::display_version()
     )
 }
@@ -89,6 +89,10 @@ pub(crate) fn permission_usage() -> &'static str {
 
 pub(crate) fn project_usage() -> &'static str {
     "Workspace projects\n\nUsage:\n  bb project <command> [--workspace WORKSPACE] [options]\n\nCommands:\n  list [--all]                   List projects (first page by default)\n  get (view) KEY                 Show a project by key\n  create --key KEY --name NAME   Create a project (private by default)\n  update (edit) KEY              Change only the supplied settings\n  delete KEY                     Delete an empty project with --workspace and --confirm WORKSPACE/KEY\n  permission                     Manage direct user and group grants with --workspace and --key\n"
+}
+
+pub(crate) fn webhook_usage() -> &'static str {
+    "Repository and workspace webhooks\n\nUsage:\n  bb webhook <command> [options]\n\nCommands:\n  list [--all]        List webhooks (first page by default)\n  get (view) UUID     Show a webhook without its callback URL or signing key\n  create              Supply --url, --description, --active true|false and one or more --event flags\n  update (edit) UUID  Change at least one setting. Repeat --event to replace the event list\n  delete UUID         Delete without a prompt after --confirm TARGET/UUID\n\nUse -R WORKSPACE/REPO or --workspace WORKSPACE --repo REPO for a repository.\nUse --workspace WORKSPACE alone for the entire workspace. Git inference is disabled.\n"
 }
 
 pub fn ref_usage(kind: RefKind) -> String {
@@ -230,6 +234,21 @@ pub fn bash_completion_script() -> &'static str {
       update:*|edit:*) choices+=" --name --description --public --private";;
       delete:*) choices+=" --confirm";;
       *) choices="list get view create update edit delete permission --workspace --profile --help";;
+    esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
+    return
+  fi
+  if [[ "$group" == webhook ]]; then
+    choices="--workspace --repo -R --repository --profile --help"
+    case "$action:$prev" in
+      list:--output) choices="table json";;
+      *:--output) choices="text json";;
+      *:--active) choices="true false";;
+      list:*) choices+=" --all --output";;
+      get:*|view:*) choices+=" --output";;
+      create:*|update:*|edit:*) choices+=" --url --description --active --event --output";;
+      delete:*) choices+=" --confirm --output";;
+      *) choices+=" list get view create update edit delete";;
     esac
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
@@ -415,7 +434,7 @@ pub fn bash_completion_script() -> &'static str {
     pipeline)   COMPREPLY=($(compgen -W "list get steps step log run stop cancel" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
-  local cmds="auth api repo project branch tag search snippet pr pipeline commit completion version skill help"
+  local cmds="auth api repo project webhook branch tag search snippet pr pipeline commit completion version skill help"
   COMPREPLY=($(compgen -W "${cmds}" -- "${cur}"))
 }
 complete -F _bb_complete bb"#
@@ -468,6 +487,21 @@ _bb() {
       update:*|edit:*) subcmds+=(--name --description --public --private);;
       delete:*) subcmds+=(--confirm);;
       *) subcmds=(list get view create update edit delete permission --workspace --profile --help);;
+    esac
+    compadd -- $subcmds
+    return
+  fi
+  if [[ $group == webhook ]]; then
+    subcmds=(--workspace --repo -R --repository --profile --help)
+    case "$action:${words[CURRENT-1]}" in
+      list:--output) subcmds=(table json);;
+      *:--output) subcmds=(text json);;
+      *:--active) subcmds=(true false);;
+      list:*) subcmds+=(--all --output);;
+      get:*|view:*) subcmds+=(--output);;
+      create:*|update:*|edit:*) subcmds+=(--url --description --active --event --output);;
+      delete:*) subcmds+=(--confirm --output);;
+      *) subcmds+=(list get view create update edit delete);;
     esac
     compadd -- $subcmds
     return
@@ -637,7 +671,7 @@ _bb() {
     list:*:--*) compadd -- --state; return;;
     merge:*:--*) compadd -- --strategy; return;;
   esac
-  commands=(auth api repo project branch tag search snippet pr pipeline commit completion version skill help)
+  commands=(auth api repo project webhook branch tag search snippet pr pipeline commit completion version skill help)
   if [[ $words[2] == pipeline && $words[3] == list && CURRENT -gt 3 ]]; then
     shift 2 words
     (( CURRENT -= 2 ))
@@ -679,7 +713,7 @@ compdef _bb bb"#
 }
 
 pub fn fish_completion_script() -> &'static str {
-    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo project branch tag search snippet pr pipeline commit completion version skill help"
+    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo project webhook branch tag search snippet pr pipeline commit completion version skill help"
 complete -c bb -f -n '__bb_repo_at auth group' -a "login status list switch logout"
 complete -c bb -f -n '__bb_repo_at auth status' -l verify -l help
 complete -c bb -n '__bb_repo_at auth status' -x -l profile
@@ -725,6 +759,15 @@ complete -c bb -n '__bb_repo_at project create' -x -l key
 complete -c bb -n '__bb_repo_at project create update edit' -x -l name -l description
 complete -c bb -f -n '__bb_repo_at project create update edit' -l public -l private
 complete -c bb -n '__bb_repo_at project delete' -x -l confirm
+complete -c bb -f -n '__bb_repo_at webhook group' -a "list get view create update edit delete"
+complete -c bb -n '__bb_repo_at webhook' -x -s R -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__bb_repo_at webhook' -l help
+complete -c bb -n '__bb_repo_at webhook list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at webhook get view create update edit delete' -x -l output -a "text json"
+complete -c bb -f -n '__bb_repo_at webhook list' -l all
+complete -c bb -n '__bb_repo_at webhook create update edit' -x -l url -l description -l event
+complete -c bb -n '__bb_repo_at webhook create update edit' -x -l active -a "true false"
+complete -c bb -n '__bb_repo_at webhook delete' -x -l confirm
 complete -c bb -f -n '__bb_repo_at repo group' -a "list get view create update edit delete fork permission"
 complete -c bb -f -n '__bb_repo_at repo fork' -a "list create"
 complete -c bb -f -n '__bb_repo_at repo' -l help
@@ -859,6 +902,7 @@ pub fn powershell_completion_script() -> &'static str {
   $subcmds = @{
     'auth'       = @('login','status','list','switch','logout')
     'project'    = @('list','get','view','create','update','edit','delete','permission')
+    'webhook'    = @('list','get','view','create','update','edit','delete')
     'repo'       = @('list','get','view','create','update','edit','delete','fork','permission')
     'search'     = @('code')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
@@ -921,6 +965,20 @@ pub fn powershell_completion_script() -> &'static str {
       $choices += '--output','--confirm'
     } else {
       $choices += $subcmds['project']
+    }
+  } elseif ($group -eq 'webhook') {
+    $choices = '--workspace','--repo','-R','--repository','--profile','--help'
+    if ($previous.Extent.Text -eq '--output') {
+      $choices = if ($action -eq 'list') { 'table','json' } else { 'text','json' }
+    } elseif ($previous.Extent.Text -eq '--active') {
+      $choices = 'true','false'
+    } elseif ($action -in $subcmds['webhook']) {
+      $choices += '--output'
+      if ($action -eq 'list') { $choices += '--all' }
+      if ($action -in 'create','update','edit') { $choices += '--url','--description','--active','--event' }
+      if ($action -eq 'delete') { $choices += '--confirm' }
+    } else {
+      $choices += $subcmds['webhook']
     }
   } elseif ($group -eq 'repo') {
     if ($action -eq 'fork') { $action = "fork:$sub" }
@@ -1091,7 +1149,7 @@ pub fn powershell_completion_script() -> &'static str {
   } elseif ($tokens.Count -ge 2 -and $subcmds.ContainsKey($tokens[1])) {
     $choices = $subcmds[$tokens[1]]
   } else {
-    $choices = @('auth','api','repo','project','branch','tag','search','snippet','pr','pipeline','commit','completion','version','skill','help')
+    $choices = @('auth','api','repo','project','webhook','branch','tag','search','snippet','pr','pipeline','commit','completion','version','skill','help')
   }
   $choices |
     Where-Object { $_ -like "$wordToComplete*" } |
@@ -1924,7 +1982,7 @@ fn first_string_field<'a>(value: &'a Value, paths: &[&[&str]]) -> Option<&'a str
     paths.iter().find_map(|path| string_field(value, path))
 }
 
-fn compact_text(value: &str, limit: usize) -> String {
+pub(crate) fn compact_text(value: &str, limit: usize) -> String {
     let compact = value.split_whitespace().collect::<Vec<_>>().join(" ");
     if compact.is_empty() {
         return "-".to_string();
@@ -2050,7 +2108,7 @@ fn pad_right(value: &str, width: usize) -> String {
     format!("{value}{}", " ".repeat(width - current))
 }
 
-fn render_table(headers: &[&str], rows: &[Vec<String>]) -> String {
+pub(crate) fn render_table(headers: &[&str], rows: &[Vec<String>]) -> String {
     let mut widths = headers
         .iter()
         .map(|header| UnicodeWidthStr::width(*header))
