@@ -335,6 +335,7 @@ version = "0.6.0"
 dependencies = [
  "getrandom 0.4.2",
  "httpmock",
+ "percent-encoding",
  "reqwest",
  "security-framework",
  "security-framework-sys",

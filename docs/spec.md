@@ -168,6 +168,7 @@
 - For a partial update, GET the selected hook first. Keep omitted values verbatim, including `active: false`. Send only `url`, `description`, `active` and `events` on POST or PUT. Omit `secret` even if a read returns it. Cloud leaves a signing key unchanged when PUT omits the field.
 - Reject conflicting returned settings, including a change to `secret_set` when both the lookup and update return it. Event order alone does not indicate a change.
 - Restrict output to webhook metadata. Exclude URLs, links, secrets and server error details. Require exact target and UUID confirmation plus a direct HTTP 204 for deletion.
+- Redact descriptions in both output modes when the original or once-decoded text exposes a token, signing key or callback component. Check the submitted and returned settings and any existing partial-update lookup. Never change the request body or fetch a hook solely for redaction.
 
 ## Commit History and Comparisons
 - Fetch repository history across all refs unless the caller supplies one revision. For commit details, require a hexadecimal SHA-1 or prefix. Reject a returned hash that conflicts with the selector.

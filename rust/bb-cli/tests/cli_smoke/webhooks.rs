@@ -55,7 +55,12 @@ fn run(server: &MockServer, args: &[&str]) -> Output {
         .unwrap();
     for stream in [&output.stdout, &output.stderr] {
         let text = String::from_utf8_lossy(stream);
-        for private in ["hidden-", "token-123", "example.org"] {
+        for private in [
+            "hidden-",
+            "token-123",
+            "example.org",
+            "hooks.example.invalid",
+        ] {
             assert!(!text.contains(private), "unexpected sensitive output");
         }
     }
@@ -204,6 +209,249 @@ fn labels_cannot_echo_callback_credentials_signing_keys_or_the_profile_token() {
             .all(|hook| hook["description"] == "[redacted]")
     );
     list.assert();
+}
+
+fn description_mismatches(server: &MockServer, args: &[&str], expected: &str) -> usize {
+    let text = success(run(server, args));
+    let json = as_json(server, args);
+    let description = text.lines().find_map(|s| s.strip_prefix("Description: "));
+    usize::from(description != Some(expected)) + usize::from(json["description"] != expected)
+}
+
+fn synthetic_callback(user: &str, password: &str, route: &str) -> String {
+    format!("https://{user}:{password}@hooks.example.invalid/{route}")
+}
+
+#[test]
+fn get_redacts_encoded_and_decoded_callback_components() {
+    let pairs = [
+        ["fixture%40demo", "fixture@demo"],
+        ["item%2Bcheck", "item+check"],
+        ["chapter%3Dindex", "chapter=index"],
+        ["page%2Bnumber", "page+number"],
+    ];
+    let [account, item, segment, query] = pairs.map(|[encoded, _]| encoded);
+    let callback = synthetic_callback(account, item, &format!("{segment}?key={query}"));
+    let mut mismatches = 0;
+    for (target, collection) in [(REPO, REPO_HOOKS), (WORKSPACE, WORKSPACE_HOOKS)] {
+        for label in pairs.into_iter().flatten() {
+            let server = MockServer::start();
+            let get = server.mock(|when, then| {
+                when.method(GET)
+                    .path(path(collection))
+                    .matches(no_query_or_body);
+                let mut item = hook();
+                item["url"] = json!(callback);
+                item["description"] = json!(label);
+                then.json_body(item);
+            });
+            mismatches +=
+                description_mismatches(&server, &[&["get", ID], target].concat(), "[redacted]");
+            get.assert_hits(2);
+        }
+    }
+    assert_eq!(mismatches, 0);
+}
+
+#[test]
+fn list_redacts_each_callback_independently_without_hiding_ordinary_labels() {
+    let callback = synthetic_callback(
+        "team+sample%40studio",
+        "blue+tile%2Bbox",
+        concat!(
+            "part%2Ftwo/a%20path/topic%3dtitle/%ED%85%8C%EC%8A%A4%ED%8A%B8/plain+path?",
+            "key=paint%2Bbrush&&key=marker+pair&bare%3Dtoken&blank=+&empty=%20&tiny=Q"
+        ),
+    );
+    let private = [
+        "team+sample%40studio",
+        "team+sample@studio",
+        "blue+tile%2Bbox",
+        "blue+tile+box",
+        "blue%2btile%2bbox",
+        "HOOKS.Example.Invalid",
+        "part/two",
+        "part%2ftwo",
+        "a path",
+        "topic=title",
+        "topic%3Dtitle",
+        "테스트",
+        "plain+path",
+        "plain%2Bpath",
+        "paint%2bbrush",
+        "paint+brush",
+        "marker+pair",
+        "marker%2Bpair",
+        "marker pair",
+        "bare=token",
+        "bare%3dtoken",
+        "stage Q",
+        "hidden%2Dkey",
+        "token%2d123",
+    ];
+    let public = [
+        "CI + CD release notifications",
+        "Build notes for the branch",
+        "key blank empty",
+        "team sample@studio and blue tile+box",
+        "plain path",
+        "marker%252Bpair",
+    ];
+    for (target, collection) in [(REPO, REPO_HOOKS), (WORKSPACE, WORKSPACE_HOOKS)] {
+        let server = MockServer::start();
+        let list = server.mock(|when, then| {
+            when.method(GET).path(collection).matches(no_query_or_body);
+            let values = private
+                .iter()
+                .chain(&public)
+                .map(|label| {
+                    let mut item = hook();
+                    item["url"] = json!(callback);
+                    item["description"] = json!(label);
+                    item
+                })
+                .collect::<Vec<_>>();
+            then.json_body(json!({"values":values}));
+        });
+        let args = [&["list"][..], target].concat();
+        let table = success(run(&server, &args));
+        let json = as_json(&server, &args);
+        let rows = json.as_array().unwrap();
+        assert_eq!(rows.len(), private.len() + public.len());
+        assert_eq!(table.matches("[redacted]").count(), private.len());
+        assert!(
+            rows[..private.len()]
+                .iter()
+                .all(|v| v["description"] == "[redacted]")
+        );
+        for (row, label) in rows[private.len()..].iter().zip(public) {
+            assert!(table.contains(label) && row["description"] == label);
+        }
+        list.assert_hits(2);
+    }
+}
+
+#[test]
+fn partial_update_redacts_previous_secrets_and_both_callbacks_only_in_output() {
+    let old = "https://hooks.example.invalid/previous%2Froute";
+    let new = "https://hooks.example.invalid/current%2Broute";
+    let mut mismatches = 0;
+    for (target, collection) in [(REPO, REPO_HOOKS), (WORKSPACE, WORKSPACE_HOOKS)] {
+        for (label, replacement, change_url, expected) in [
+            ("prior+key", None, false, "[redacted]"),
+            ("previous/route", None, true, "[redacted]"),
+            ("Builds", Some("prior%2bkey"), false, "[redacted]"),
+            ("Builds", Some("previous%2froute"), true, "[redacted]"),
+            ("Builds", Some("current+route"), true, "[redacted]"),
+            ("Builds", None, true, "Builds"),
+        ] {
+            let server = MockServer::start();
+            let get = server.mock(|when, then| {
+                when.method(GET)
+                    .path(path(collection))
+                    .matches(no_query_or_body);
+                let mut current = hook();
+                current["url"] = json!(old);
+                current["secret"] = json!("prior+key");
+                current["description"] = json!(label);
+                then.json_body(current);
+            });
+            let put = server.mock(|when, then| {
+                let mut body = settings();
+                body["active"] = json!(!change_url);
+                body["url"] = json!(if change_url { new } else { old });
+                body["description"] = json!(replacement.unwrap_or(label));
+                when.method(PUT)
+                    .path(path(collection))
+                    .json_body(body.clone());
+                body["uuid"] = json!(ID);
+                body["secret_set"] = json!(true);
+                body["events"].as_array_mut().unwrap().reverse();
+                then.json_body(body);
+            });
+            let extra = server.mock(|_, then| {
+                then.status(500);
+            });
+            let mut args = [&["update", ID], target].concat();
+            args.extend(if change_url {
+                ["--url", new]
+            } else {
+                ["--active", "true"]
+            });
+            if let Some(description) = replacement {
+                args.extend(["--description", description]);
+            }
+            mismatches += description_mismatches(&server, &args, expected);
+            get.assert_hits(2);
+            put.assert_hits(2);
+            extra.assert_hits(0);
+        }
+    }
+    assert_eq!(mismatches, 0);
+}
+
+#[test]
+fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
+    let callback = "https://hooks.example.invalid/build%2Fchannel?sig=marker+pair";
+    let mut mismatches = 0;
+    for (target, collection) in [(REPO, REPO_HOOKS), (WORKSPACE, WORKSPACE_HOOKS)] {
+        for (command, method, endpoint, status, label) in [
+            (
+                &["create"][..],
+                POST,
+                collection.to_owned(),
+                201,
+                "build/channel",
+            ),
+            (&["update", ID], PUT, path(collection), 200, "marker%2Bpair"),
+        ] {
+            let server = MockServer::start();
+            let write = server.mock(|when, then| {
+                let mut body = json!({
+                    "url": callback, "description": label, "active": false, "events": ["repo:push"]
+                });
+                when.method(method).path(endpoint).json_body(body.clone());
+                body.as_object_mut().unwrap().remove("url");
+                body["uuid"] = json!(ID);
+                then.status(status).json_body(body);
+            });
+            let extra = server.mock(|_, then| {
+                then.status(500);
+            });
+            let flags = [
+                "--url",
+                callback,
+                "--description",
+                label,
+                "--active",
+                "false",
+                "--event",
+                "repo:push",
+            ];
+            mismatches +=
+                description_mismatches(&server, &[command, target, &flags].concat(), "[redacted]");
+            write.assert_hits(2);
+            extra.assert_hits(0);
+        }
+    }
+    assert_eq!(mismatches, 0);
+}
+
+#[test]
+fn malformed_callback_hides_the_description() {
+    let server = MockServer::start();
+    let get = server.mock(|when, then| {
+        when.method(GET).path(path(WORKSPACE_HOOKS));
+        let mut body = hook();
+        body["url"] = json!("https://[bad-host/opaque");
+        body["description"] = json!("opaque");
+        then.json_body(body);
+    });
+    assert_eq!(
+        description_mismatches(&server, &["get", ID, "--workspace", "acme"], "[redacted]"),
+        0
+    );
+    get.assert_hits(2);
 }
 
 #[test]

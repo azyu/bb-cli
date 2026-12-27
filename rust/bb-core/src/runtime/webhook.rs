@@ -1,5 +1,6 @@
 use std::io::Write;
 
+use percent_encoding::percent_decode_str;
 use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -52,20 +53,51 @@ fn valid_events(events: &[String]) -> bool {
             .all(|(i, event)| EVENTS.contains(&event.as_str()) && !events[..i].contains(event))
 }
 
-fn valid_url(raw: &str, existing: bool) -> bool {
-    let Some((scheme, authority)) = raw.split_once("://") else {
-        return false;
-    };
-    !authority.starts_with('/')
+fn callback_url(raw: &str, existing: bool) -> Option<Url> {
+    let (scheme, authority) = raw.split_once("://")?;
+    let url = Url::parse(raw).ok()?;
+    (!authority.starts_with('/')
         && !raw.contains('\\')
         && !raw.chars().any(|c| c.is_whitespace() || c.is_control())
-        && Url::parse(raw).is_ok_and(|url| {
-            scheme.eq_ignore_ascii_case(url.scheme())
-                && matches!(url.scheme(), "http" | "https")
-                && url.has_host()
-                && url.port() != Some(0)
-                && url.fragment().is_none()
-                && (existing || (url.username().is_empty() && url.password().is_none()))
+        && scheme.eq_ignore_ascii_case(url.scheme())
+        && matches!(url.scheme(), "http" | "https")
+        && url.has_host()
+        && url.port() != Some(0)
+        && url.fragment().is_none()
+        && (existing || (url.username().is_empty() && url.password().is_none())))
+    .then_some(url)
+}
+
+fn echoes_callback(label: &str, raw: &str) -> bool {
+    let Some(url) = callback_url(raw, true) else {
+        return true;
+    };
+    let component = |raw: &str| {
+        let Ok(decoded) = percent_decode_str(raw).decode_utf8() else {
+            return true;
+        };
+        !decoded.trim().is_empty() && (label.contains(raw) || label.contains(decoded.as_ref()))
+    };
+    // Only form decoding treats '+' as a space. Keep the literal value as well.
+    let fields = url
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|s| !s.is_empty());
+    component(url.username())
+        || url.password().is_some_and(component)
+        || url
+            .host_str()
+            .is_some_and(|host| label.to_ascii_lowercase().contains(host))
+        || url
+            .path_segments()
+            .is_some_and(|mut path| path.any(component))
+        || fields.zip(url.query_pairs()).any(|(field, (key, value))| {
+            let (raw, form) = match field.split_once('=') {
+                Some((_, raw)) => (raw, value),
+                None => (field, key),
+            };
+            !form.trim().is_empty() && (component(raw) || label.contains(form.as_ref()))
         })
 }
 
@@ -106,21 +138,25 @@ impl Hook {
         Ok(hook)
     }
 
-    fn redact(&mut self, token: &str) {
+    fn redact(&mut self, token: &str, previous: Option<&Hook>) {
+        let sensitive = |label: &str| {
+            let echoed = |value: &str| !value.trim().is_empty() && label.contains(value);
+            let exposes = |hook: &Hook| {
+                hook.secret.as_deref().is_some_and(echoed)
+                    || hook
+                        .url
+                        .as_deref()
+                        .is_some_and(|url| echoes_callback(label, url))
+            };
+            label.contains("://")
+                || label.chars().any(char::is_control)
+                || echoed(token)
+                || exposes(self)
+                || previous.is_some_and(exposes)
+        };
         let label = &self.description;
-        let echoed = |s: &str| !s.is_empty() && label.contains(s);
-        let callback = self.url.as_deref().and_then(|raw| Url::parse(raw).ok());
-        if label.contains("://")
-            || label.chars().any(char::is_control)
-            || echoed(token)
-            || self.secret.as_deref().is_some_and(echoed)
-            || callback.is_some_and(|url| {
-                echoed(url.username())
-                    || url.password().is_some_and(echoed)
-                    || url.host_str().is_some_and(echoed)
-                    || url.path_segments().is_some_and(|mut path| path.any(echoed))
-                    || url.query_pairs().any(|(_, value)| echoed(&value))
-            })
+        if sensitive(label)
+            || (label.contains('%') && sensitive(&percent_decode_str(label).decode_utf8_lossy()))
         {
             self.description = "[redacted]".into();
         }
@@ -170,7 +206,7 @@ pub(super) fn handle_webhook(
             .map(|v| Hook::parse(v, subject, None))
             .collect::<Result<Vec<_>, _>>()?;
         for hook in &mut hooks {
-            hook.redact(profile.token.trim());
+            hook.redact(profile.token.trim(), None);
         }
         return match output {
             ListOutput::Json => render::print_json(stdout, &hooks),
@@ -221,10 +257,10 @@ pub(super) fn handle_webhook(
         let value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
         Hook::parse(value, subject, selected)
     };
-    let (title, mut hook) = match &request.action {
-        WebhookAction::Get { .. } => ("Webhook", read()?),
+    let (title, mut hook, previous) = match &request.action {
+        WebhookAction::Get { .. } => ("Webhook", read()?, None),
         WebhookAction::Create { .. } | WebhookAction::Update { .. } => {
-            let (body, previous_secret_set) = settings(&request.action, read)?;
+            let (body, previous) = settings(&request.action, read)?;
             let (method, status, title) = if selected.is_some() {
                 (Method::PUT, StatusCode::OK, "Updated webhook")
             } else {
@@ -238,7 +274,9 @@ pub(super) fn handle_webhook(
             let mut hook = Hook::parse(value, subject, selected).map_err(|_| unconfirmed())?;
             if body["description"] != hook.description
                 || body["active"] != hook.active
-                || previous_secret_set
+                || previous
+                    .as_ref()
+                    .and_then(|old| old.secret_set)
                     .zip(hook.secret_set)
                     .is_some_and(|(before, after)| before != after)
                 || hook.url.as_ref().is_some_and(|url| body["url"] != *url)
@@ -252,11 +290,11 @@ pub(super) fn handle_webhook(
             if hook.url.is_none() {
                 hook.url = body["url"].as_str().map(str::to_owned);
             }
-            (title, hook)
+            (title, hook, previous)
         }
         _ => unreachable!(),
     };
-    hook.redact(profile.token.trim());
+    hook.redact(profile.token.trim(), previous.as_ref());
     match output {
         WriteOutput::Json => render::print_json(stdout, &hook),
         WriteOutput::Text => {
@@ -272,7 +310,7 @@ pub(super) fn handle_webhook(
 fn settings(
     action: &WebhookAction,
     read: impl FnOnce() -> Result<Hook, CliError>,
-) -> Result<(Value, Option<bool>), CliError> {
+) -> Result<(Value, Option<Hook>), CliError> {
     let (url, description, active, events) = match action {
         WebhookAction::Create {
             url,
@@ -289,7 +327,7 @@ fn settings(
         } => (url.as_ref(), description.as_ref(), *active, events),
         _ => unreachable!(),
     };
-    if url.is_some_and(|s| !valid_url(s, false)) {
+    if url.is_some_and(|s| callback_url(s, false).is_none()) {
         return Err(CliError::InvalidInput(
             "--url requires an absolute HTTP(S) URL without credentials or a fragment".into(),
         ));
@@ -323,7 +361,7 @@ fn settings(
     let current = read()?;
     let url = url
         .or(current.url.as_ref())
-        .filter(|s| valid_url(s, true))
+        .filter(|s| callback_url(s, true).is_some())
         .ok_or_else(|| CliError::Internal("could not preserve the webhook callback URL".into()))?;
     let body = json!({
         "url": url,
@@ -331,5 +369,5 @@ fn settings(
         "active": active.unwrap_or(current.active),
         "events": if events.is_empty() { &current.events } else { events },
     });
-    Ok((body, current.secret_set))
+    Ok((body, Some(current)))
 }
