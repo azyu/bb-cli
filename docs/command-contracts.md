@@ -786,7 +786,7 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
 ### `bb pipeline list`
 List matching pipelines for a repository. Bitbucket applies all filters except `--commit` before pagination.
 
-With `--commit`, the CLI compares each pipeline's `target.commit.hash` locally, ignoring case. Pipelines with missing or null hashes do not match. The CLI preserves the API order and follows `next` until it finds enough matches or reaches the end. Even a small limit can require every page.
+With `--commit`, the CLI requests 100 pipelines on the first page, even for a small limit. It compares each pipeline's `target.commit.hash` locally, ignoring case. Pipelines with missing or null hashes do not match. The CLI preserves the API order and follows `next` until it finds enough matches or reaches the end. Sparse matches can require every page.
 
 - Required flags:
   - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
@@ -800,7 +800,7 @@ With `--commit`, the CLI compares each pipeline's `target.commit.hash` locally, 
   - `--status` accepts `PARSING`, `PENDING`, `PAUSED`, `HALTED`, `BUILDING`, `ERROR`, `PASSED`, `FAILED`, `STOPPED` or `UNKNOWN`.
   - `--trigger-type` accepts `PUSH`, `MANUAL`, `SCHEDULED` or `PARENT_STEP`. The CLI sends both `status` and `trigger_type` in uppercase regardless of input case.
   - `--sort` defaults to `-created_on` (newest first). An explicit value overrides the default.
-  - `--fields` selects API response fields. With `--commit`, omit `--fields` or include `values.target.commit.hash` and `next` explicitly without exclusions.
+  - `--fields` selects API response fields. With `--commit`, include `next` and at least one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash`. Wildcards alone do not satisfy this requirement. Exclusions are invalid. The CLI keeps your selectors and appends `values.target.commit.hash` if absent.
   - `--json-fields` requires `--output json` and selects output fields after matching. For build numbers alone, use `--json-fields build_number`.
 - Output:
   - `table`: `BUILD`, `UUID`, `STATE`, `REF`

@@ -19,8 +19,8 @@ use crate::{
 
 use super::refs::valid_ref_name;
 use super::support::{
-    bare_uuid, client_from_profile, collect_query, parse_json_fields, parse_list_output,
-    parse_write_output, print_json_list, print_json_object, required_string,
+    bare_uuid, client_from_profile, collect_query, optional_trimmed, parse_json_fields,
+    parse_list_output, parse_write_output, print_json_list, print_json_object, required_string,
 };
 
 mod runner;
@@ -85,6 +85,25 @@ pub(super) fn handle_pipeline<R: Read, O: Write>(
     }
 }
 
+fn pipeline_commit_fields(fields: &str) -> Result<String, CliError> {
+    const HASH: &str = "values.target.commit.hash";
+    if valid_page_fields(fields, &["next"]) {
+        let mut selectors = fields.split(',').map(str::trim);
+        if selectors.clone().any(|field| field == HASH) {
+            return Ok(fields.into());
+        }
+        if selectors
+            .any(|field| matches!(field, "values" | "values.target" | "values.target.commit"))
+        {
+            // Cloud can condense nested objects even when the caller selects a parent.
+            return Ok(format!("{fields},{HASH}"));
+        }
+    }
+    Err(CliError::InvalidInput(
+        "with --commit, omit --fields or include next and one of values, values.target, values.target.commit or values.target.commit.hash without exclusions".into(),
+    ))
+}
+
 fn handle_pipeline_list<O: Write>(
     request: &PipelineListRequest,
     stdout: &mut O,
@@ -105,28 +124,27 @@ fn handle_pipeline_list<O: Write>(
             return Err(CliError::InvalidInput(format!("{flag} must not be empty")));
         }
     }
-    if let Some(commit) = &request.commit {
-        if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(CliError::InvalidInput(
-                "--commit requires a full commit hash (40 hexadecimal characters)".into(),
-            ));
-        }
-        if let Some(fields) = &request.fields
-            && !valid_page_fields(fields, &["values.target.commit.hash", "next"])
-        {
-            return Err(CliError::InvalidInput(
-                "with --commit, omit --fields or include values.target.commit.hash and next without exclusions".into(),
-            ));
-        }
-    }
     let mut query = collect_query([
         ("target.branch", request.branch.as_deref()),
         ("status", request.status.as_deref()),
         ("target.ref_name", request.ref_name.as_deref()),
         ("trigger_type", request.trigger_type.as_deref()),
         ("sort", request.sort.as_deref()),
-        ("fields", request.fields.as_deref()),
     ]);
+    if let Some(commit) = &request.commit {
+        if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(CliError::InvalidInput(
+                "--commit requires a full commit hash (40 hexadecimal characters)".into(),
+            ));
+        }
+        // Even a single match can require scanning the entire pipeline history.
+        query.push(("pagelen".into(), "100".into()));
+        if let Some(fields) = &request.fields {
+            query.push(("fields".into(), pipeline_commit_fields(fields.trim())?));
+        }
+    } else if let Some(fields) = optional_trimmed(request.fields.as_deref()) {
+        query.push(("fields".into(), fields.into()));
+    }
     if let Some(pattern) = &request.selector_pattern {
         // Preserve spaces in quoted YAML keys that collect_query would trim.
         query.push(("target.selector.pattern".to_string(), pattern.clone()));

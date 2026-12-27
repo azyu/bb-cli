@@ -2249,6 +2249,20 @@ fn pipeline_list_without_filters_sends_only_default_sort() {
 }
 
 #[test]
+fn pipeline_list_small_limit_without_commit_uses_the_standard_page_size() {
+    let server = MockServer::start();
+    let first = server.mock(|when, then| {
+        when.method(GET)
+            .path(PIPELINES_PATH)
+            .matches(|r| query_is(r, &[("sort", "-created_on"), ("pagelen", "10")]));
+        then.json_body(json!({"values": []}));
+    });
+    let output = run_pipeline_list(&server, &["--limit", "1"]);
+    assert!(output.status.success(), "{output:?}");
+    first.assert();
+}
+
+#[test]
 fn pipeline_list_rejects_empty_branch_without_calling_server() {
     let server = MockServer::start();
     let pipelines = server.mock(|when, then| {
@@ -2333,13 +2347,13 @@ fn pipeline_list_commit_requires_a_full_hash_before_http() {
 #[test]
 fn pipeline_list_commit_finds_mixed_case_matches_after_a_sparse_page() {
     let server = MockServer::start();
-    let fields = "values.build_number,values.target.commit.hash,next";
+    let fields = "values.target.commit,values.build_number,values.target.commit.hash,next";
     let first = server.mock(|when, then| {
         when.method(GET)
             .path(PIPELINES_PATH)
             .query_param("fields", fields)
             .query_param("sort", "-created_on")
-            .query_param("pagelen", "10")
+            .query_param("pagelen", "100")
             .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(3));
         then.json_body(json!({
             "values": [
@@ -2383,7 +2397,8 @@ fn pipeline_list_commit_counts_matches_and_stops_at_the_requested_limit() {
             when.method(GET)
                 .path(PIPELINES_PATH)
                 .query_param("target.branch", "main")
-                .query_param("sort", "created_on");
+                .query_param("sort", "created_on")
+                .query_param("pagelen", "100");
             then.json_body(json!({
                 "values": [rows[0], {"build_number": 0}, rows[1]], "next": "/more"
             }));
@@ -2415,6 +2430,49 @@ fn pipeline_list_commit_counts_matches_and_stops_at_the_requested_limit() {
 }
 
 #[test]
+fn pipeline_list_commit_keeps_parent_fields_and_requests_the_hash_explicitly() {
+    for parent in ["values", "values.target", "values.target.commit"] {
+        for (extra, projection) in [("", "target"), (",values.build_number", "build_number")] {
+            let server = MockServer::start();
+            let fields = format!("{parent}{extra},next");
+            let first = server.mock(|when, then| {
+                when.method(GET)
+                    .path(PIPELINES_PATH)
+                    .query_param("fields", format!("{fields},values.target.commit.hash"))
+                    .query_param("pagelen", "100");
+                then.json_body(json!({
+                    "values": [pipeline_for_commit(8, &"f".repeat(40))],
+                    "next": "?cursor=a%2Bb"
+                }));
+            });
+            let second = server.mock(|when, then| {
+                when.method(GET)
+                    .path(PIPELINES_PATH)
+                    .matches(|r| query_is(r, &[("cursor", "a+b")]));
+                then.json_body(json!({"values": [pipeline_for_commit(7, PIPELINE_HASH)]}));
+            });
+            let output = run_pipeline_list(
+                &server,
+                &[
+                    "--commit",
+                    "A1b2C3d4e5F6789012345678901234567890AbCd",
+                    "--fields",
+                    &fields,
+                    "--json-fields",
+                    projection,
+                ],
+            );
+            assert!(output.status.success(), "{fields}: {output:?}");
+            let rows: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            let matched = pipeline_for_commit(7, PIPELINE_HASH);
+            assert_eq!(rows, json!([{(projection): matched[projection]}]));
+            first.assert();
+            second.assert();
+        }
+    }
+}
+
+#[test]
 fn pipeline_list_commit_requires_fields_for_filtering_and_pagination() {
     let server = MockServer::start();
     let unexpected = server.mock(|_, then| {
@@ -2423,8 +2481,14 @@ fn pipeline_list_commit_requires_fields_for_filtering_and_pagination() {
     for fields in [
         "values.build_number,next",
         "values.target.commit.hash",
+        "values.target.commit",
         "values.target.commit.hash_extra,next",
+        "values.target.commits,next",
+        "values.targets,next",
+        "values2,next",
+        "values.target.commit.*,next",
         "values.target.commit.hash,next,-values.target",
+        "values,next,-values.target.commit.hash",
     ] {
         let output = run_pipeline_list(&server, &["--commit", PIPELINE_HASH, "--fields", fields]);
         assert_eq!(output.status.code(), Some(1), "{fields}: {output:?}");
@@ -2473,10 +2537,10 @@ fn pipeline_list_sends_every_supported_status_and_trigger_in_uppercase() {
 #[test]
 fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
     let fields = "values.build_number,values.target.commit.hash,next";
-    for (flags, pagelen, count) in [
-        (&["--limit", "1"][..], "10", 1),
-        (&["-L", "2"], "10", 2),
-        (&["--all"], "100", 3),
+    for (flags, count) in [
+        (&["--limit", "1"][..], 1),
+        (&["-L", "2"], 2),
+        (&["--all"], 3),
     ] {
         let server = MockServer::start();
         let first = server.mock(|when, then| {
@@ -2488,7 +2552,7 @@ fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
                 .query_param("trigger_type", "MANUAL")
                 .query_param("sort", "-created_on")
                 .query_param("fields", fields)
-                .query_param("pagelen", pagelen)
+                .query_param("pagelen", "100")
                 .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(7));
             then.json_body(json!({
                 "values": [

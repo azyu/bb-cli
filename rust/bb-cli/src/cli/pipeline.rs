@@ -11,9 +11,13 @@ mod runner;
 pub(super) enum PipelineCommands {
     /// List pipelines by branch, status, commit or trigger
     #[command(after_help = "\
-With --commit, bb compares hashes locally without regard to case. It may read
-every page to find enough matches. Other filters narrow the search on Bitbucket.
-If you also use --fields, include values.target.commit.hash and next without exclusions.")]
+With --commit, bb requests 100 pipelines on the first page and compares hashes
+locally, ignoring case. Even a small limit can require every page. Other filters
+narrow the search on Bitbucket.
+
+When combining --fields and --commit, include next and one of values,
+values.target, values.target.commit or values.target.commit.hash. Omit exclusions.
+If you select a parent, bb keeps it and also requests the hash explicitly.")]
     List(PipelineListArgs),
     /// Get a pipeline
     Get(PipelineGetArgs),
