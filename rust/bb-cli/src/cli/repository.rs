@@ -1,4 +1,7 @@
-use bb_core::{CommitRequest, PipelineRequest, PrRequest, RepoRequest, Request};
+use bb_core::{
+    CommitRequest, PermissionRequest, PermissionScope, PipelineRequest, PrRequest, RepoRequest,
+    Request,
+};
 
 #[derive(Debug, Clone)]
 pub(super) struct RepositoryTarget {
@@ -29,6 +32,11 @@ pub(super) fn apply_repository_target(
     target: RepositoryTarget,
 ) -> Result<(), clap::Error> {
     match request {
+        Request::Permission(PermissionRequest {
+            workspace,
+            scope: PermissionScope::Repo(repo),
+            ..
+        }) => set_repository_target(workspace, repo, target),
         Request::Repo(RepoRequest::Target(request)) => {
             set_repository_target(&mut request.workspace, &mut request.repo, target)
         }

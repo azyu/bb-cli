@@ -183,6 +183,36 @@ pub enum ProjectAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct PermissionRequest {
+    pub workspace: Option<String>,
+    pub scope: PermissionScope,
+    pub kind: PrincipalKind,
+    pub action: PermissionAction,
+    pub output: String,
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum PermissionScope {
+    Repo(Option<String>),
+    Project(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrincipalKind {
+    User,
+    Group,
+}
+
+#[derive(Debug, Clone)]
+pub enum PermissionAction {
+    List { all: bool },
+    Get { id: String },
+    Set { id: String, permission: String },
+    Remove { id: String, confirm: String },
+}
+
+#[derive(Debug, Clone)]
 pub struct RefRequest {
     pub kind: RefKind,
     pub workspace: Option<String>,
@@ -959,6 +989,8 @@ pub enum Request {
     Repo(RepoRequest),
     ProjectHelp,
     Project(ProjectRequest),
+    PermissionHelp,
+    Permission(PermissionRequest),
     RefHelp(RefKind),
     Ref(RefRequest),
     Search(SearchRequest),

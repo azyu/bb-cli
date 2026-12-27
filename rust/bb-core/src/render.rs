@@ -76,15 +76,19 @@ pub fn auth_usage() -> &'static str {
 }
 
 pub fn repo_usage() -> &'static str {
-    "Repository operations\n\nUsage:\n  bb repo <command> [options]\n\nCommands:\n  list            List repositories in a workspace\n  get (view)      Show one repository\n  create          Create a private Git repository unless --public is set\n  update (edit)   Change only the supplied settings\n  delete          Permanently delete an explicit target with --confirm WORKSPACE/REPO\n  fork            List forks or create a fork in the parent workspace\n\nUse --workspace for list. For one repository, use -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create and repo delete.\n"
+    "Repository operations\n\nUsage:\n  bb repo <command> [options]\n\nCommands:\n  list            List repositories in a workspace\n  get (view)      Show one repository\n  create          Create a private Git repository unless --public is set\n  update (edit)   Change only the supplied settings\n  delete          Permanently delete an explicit target with --confirm WORKSPACE/REPO\n  fork            List forks or create a fork in the parent workspace\n  permission      Manage direct user and group grants on an explicit repository\n\nUse --workspace for list. For one repository, use -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create, repo delete and repo permission.\n"
 }
 
 pub fn repo_fork_usage() -> &'static str {
     "Repository forks\n\nUsage:\n  bb repo fork <command> [options]\n\nCommands:\n  list [--all]          List forks of the selected repository\n  create --name SLUG    Create a fork in the parent workspace (private by default)\n\nExample:\n  bb repo fork create -R acme/widgets --name widgets-fork\n"
 }
 
+pub(crate) fn permission_usage() -> &'static str {
+    "Direct user and group permissions\n\nUsage:\n  bb repo permission <command> -R WORKSPACE/REPO\n  bb project permission <command> --workspace WORKSPACE --key KEY\n\nCommands:\n  list    --users or --groups [--all]\n  get     --user ID or --group SLUG\n  set     --user ID or --group SLUG, plus --permission LEVEL\n  remove  --user ID or --group SLUG, plus --confirm SCOPE/WORKSPACE/RESOURCE/KIND/ID\n\nUse read, write or admin. Projects also accept create-repo. A direct grant of none or removal can leave inherited access intact.\n"
+}
+
 pub(crate) fn project_usage() -> &'static str {
-    "Workspace projects\n\nUsage:\n  bb project <command> [--workspace WORKSPACE] [options]\n\nCommands:\n  list [--all]                   List projects (first page by default)\n  get (view) KEY                 Show a project by key\n  create --key KEY --name NAME   Create a project (private by default)\n  update (edit) KEY              Change only the supplied settings\n  delete KEY                     Delete an empty project with --workspace and --confirm WORKSPACE/KEY\n"
+    "Workspace projects\n\nUsage:\n  bb project <command> [--workspace WORKSPACE] [options]\n\nCommands:\n  list [--all]                   List projects (first page by default)\n  get (view) KEY                 Show a project by key\n  create --key KEY --name NAME   Create a project (private by default)\n  update (edit) KEY              Change only the supplied settings\n  delete KEY                     Delete an empty project with --workspace and --confirm WORKSPACE/KEY\n  permission                     Manage direct user and group grants with --workspace and --key\n"
 }
 
 pub fn ref_usage(kind: RefKind) -> String {
@@ -181,7 +185,7 @@ pub fn bash_completion_script() -> &'static str {
     if [[ "$action" == report && "${COMP_WORDS[i]}" == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n "$action" ]]; then sub="${COMP_WORDS[i]}"; break; fi
     action="${COMP_WORDS[i]}"
-    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork ]] || break
+    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission ]] || break
   done
   if [[ "$group" == pipeline && "$action" == run ]]; then
     case "${prev}" in
@@ -199,6 +203,22 @@ pub fn bash_completion_script() -> &'static str {
     COMPREPLY=($(compgen -W "--verify --profile --help" -- "$cur"))
     return
   fi
+  if [[ ( "$group" == repo || "$group" == project ) && "$action" == permission ]]; then
+    choices="--workspace --output --profile --help"
+    if [[ "$group" == repo ]]; then choices+=" --repo -R --repository"; else choices+=" --key"; fi
+    case "$sub:$prev" in
+      list:--output) choices="table json";;
+      *:--output) choices="text json";;
+      set:--permission) choices="read write admin"; [[ "$group" == project ]] && choices+=" create-repo";;
+      list:*) choices+=" --users --groups --all";;
+      get:*) choices+=" --user --group";;
+      set:*) choices+=" --user --group --permission";;
+      remove:*) choices+=" --user --group --confirm";;
+      *) choices="list get set remove";;
+    esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
+    return
+  fi
   if [[ "$group" == project ]]; then
     choices="--workspace --output --profile --help"
     case "$action:$prev" in
@@ -209,7 +229,7 @@ pub fn bash_completion_script() -> &'static str {
       create:*) choices+=" --key --name --description --public --private";;
       update:*|edit:*) choices+=" --name --description --public --private";;
       delete:*) choices+=" --confirm";;
-      *) choices="list get view create update edit delete --workspace --profile --help";;
+      *) choices="list get view create update edit delete permission --workspace --profile --help";;
     esac
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
@@ -227,7 +247,7 @@ pub fn bash_completion_script() -> &'static str {
       update:*|edit:*|fork:create:*) choices+=" --name --description --project-key --public --private";;
       delete:*) choices+=" --confirm";;
       fork:*) choices="list create";;
-      *) choices="list get view create update edit delete fork";;
+      *) choices="list get view create update edit delete fork permission";;
     esac
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
@@ -415,10 +435,26 @@ _bb() {
     if [[ $action == report && $words[i] == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n $action ]]; then sub=$words[i]; break; fi
     action=$words[i]
-    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork ]] || break
+    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission ]] || break
   done
   if [[ $group == auth && $action == status ]]; then
     compadd -- --verify --profile --help
+    return
+  fi
+  if [[ ( $group == repo || $group == project ) && $action == permission ]]; then
+    subcmds=(--workspace --output --profile --help)
+    if [[ $group == repo ]]; then subcmds+=(--repo -R --repository); else subcmds+=(--key); fi
+    case "$sub:${words[CURRENT-1]}" in
+      list:--output) subcmds=(table json);;
+      *:--output) subcmds=(text json);;
+      set:--permission) subcmds=(read write admin); [[ $group == project ]] && subcmds+=(create-repo);;
+      list:*) subcmds+=(--users --groups --all);;
+      get:*) subcmds+=(--user --group);;
+      set:*) subcmds+=(--user --group --permission);;
+      remove:*) subcmds+=(--user --group --confirm);;
+      *) subcmds=(list get set remove);;
+    esac
+    compadd -- $subcmds
     return
   fi
   if [[ $group == project ]]; then
@@ -431,7 +467,7 @@ _bb() {
       create:*) subcmds+=(--key --name --description --public --private);;
       update:*|edit:*) subcmds+=(--name --description --public --private);;
       delete:*) subcmds+=(--confirm);;
-      *) subcmds=(list get view create update edit delete --workspace --profile --help);;
+      *) subcmds=(list get view create update edit delete permission --workspace --profile --help);;
     esac
     compadd -- $subcmds
     return
@@ -449,7 +485,7 @@ _bb() {
       update:*|edit:*|fork:create:*) subcmds+=(--name --description --project-key --public --private);;
       delete:*) subcmds+=(--confirm);;
       fork:*) subcmds=(list create);;
-      *) subcmds=(list get view create update edit delete fork);;
+      *) subcmds=(list get view create update edit delete fork permission);;
     esac
     compadd -- $subcmds
     return
@@ -660,7 +696,7 @@ function __bb_repo_at
     argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
     if not set -q argv[1]
         contains -- group $wanted
-    else if contains -- "$kind:$argv[1]" commit:comment commit:report repo:fork
+    else if contains -- "$kind:$argv[1]" commit:comment commit:report repo:fork repo:permission project:permission
         set -l resource $argv[1]
         argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
         set -l operation $argv[1]
@@ -678,7 +714,7 @@ function __bb_repo_at
         contains -- $argv[1] $wanted; or contains -- "$kind:$argv[1]" $wanted
     end
 end
-complete -c bb -f -n '__bb_repo_at project group' -a "list get view create update edit delete"
+complete -c bb -f -n '__bb_repo_at project group' -a "list get view create update edit delete permission"
 complete -c bb -n '__bb_repo_at project' -x -l workspace -l profile
 complete -c bb -f -n '__bb_repo_at project' -l help
 complete -c bb -n '__bb_repo_at project list' -x -l output -a "table json"
@@ -689,7 +725,7 @@ complete -c bb -n '__bb_repo_at project create' -x -l key
 complete -c bb -n '__bb_repo_at project create update edit' -x -l name -l description
 complete -c bb -f -n '__bb_repo_at project create update edit' -l public -l private
 complete -c bb -n '__bb_repo_at project delete' -x -l confirm
-complete -c bb -f -n '__bb_repo_at repo group' -a "list get view create update edit delete fork"
+complete -c bb -f -n '__bb_repo_at repo group' -a "list get view create update edit delete fork permission"
 complete -c bb -f -n '__bb_repo_at repo fork' -a "list create"
 complete -c bb -f -n '__bb_repo_at repo' -l help
 complete -c bb -n '__bb_repo_at repo' -x -l profile
@@ -704,6 +740,16 @@ complete -c bb -n '__bb_repo_at repo create update edit fork:create' -x -l descr
 complete -c bb -f -n '__bb_repo_at repo create update edit fork:create' -l public -l private
 complete -c bb -n '__bb_repo_at repo update edit fork:create' -x -l name
 complete -c bb -n '__bb_repo_at repo delete' -x -l confirm
+complete -c bb -f -n '__bb_repo_at repo,project permission' -a "list get set remove"
+complete -c bb -n '__bb_repo_at repo permission:list permission:get permission:set permission:remove' -x -s R -l workspace -l repo -l repository
+complete -c bb -n '__bb_repo_at project permission:list permission:get permission:set permission:remove' -x -l key
+complete -c bb -f -n '__bb_repo_at repo,project permission:list' -l users -l groups -l all
+complete -c bb -n '__bb_repo_at repo,project permission:list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at repo,project permission:get permission:set permission:remove' -x -l user -l group
+complete -c bb -n '__bb_repo_at repo,project permission:get permission:set permission:remove' -x -l output -a "text json"
+complete -c bb -n '__bb_repo_at repo permission:set' -x -l permission -a "read write admin"
+complete -c bb -n '__bb_repo_at project permission:set' -x -l permission -a "read write admin create-repo"
+complete -c bb -n '__bb_repo_at repo,project permission:remove' -x -l confirm
 complete -c bb -n '__bb_repo_at api' -x -l method -a "GET POST PUT PATCH DELETE HEAD OPTIONS"
 complete -c bb -n '__bb_repo_at api' -r -F -l input -l file
 complete -c bb -n '__bb_repo_at api' -x -l branch -l message -l q -l sort -l fields -l profile
@@ -812,8 +858,8 @@ pub fn powershell_completion_script() -> &'static str {
   $tokens = $commandAst.ToString() -split '\s+'
   $subcmds = @{
     'auth'       = @('login','status','list','switch','logout')
-    'project'    = @('list','get','view','create','update','edit','delete')
-    'repo'       = @('list','get','view','create','update','edit','delete','fork')
+    'project'    = @('list','get','view','create','update','edit','delete','permission')
+    'repo'       = @('list','get','view','create','update','edit','delete','fork','permission')
     'search'     = @('code')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','merge-status','merge-queue','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
@@ -839,10 +885,28 @@ pub fn powershell_completion_script() -> &'static str {
     if ($action -eq 'report' -and $tokens[$i] -eq 'annotation') { $action = 'report:annotation'; continue }
     if ($action) { $sub = $tokens[$i]; break }
     $action = $tokens[$i]
-    if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork') { break }
+    if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork','repo:permission','project:permission') { break }
   }
   if ($group -eq 'auth' -and $action -eq 'status') {
     $choices = '--verify','--profile','--help'
+  } elseif ($group -in 'repo','project' -and $action -eq 'permission') {
+    if (!$sub -or $sub -eq $wordToComplete) {
+      $choices = 'list','get','set','remove'
+    } elseif ($previous.Extent.Text -eq '--output') {
+      $choices = if ($sub -eq 'list') { 'table','json' } else { 'text','json' }
+    } elseif ($sub -eq 'set' -and $previous.Extent.Text -eq '--permission') {
+      $choices = 'read','write','admin'
+      if ($group -eq 'project') { $choices += 'create-repo' }
+    } else {
+      $choices = '--workspace','--output','--profile','--help'
+      if ($group -eq 'repo') { $choices += '--repo','-R','--repository' } else { $choices += '--key' }
+      $choices += switch ($sub) {
+        'list'   { '--users','--groups','--all' }
+        'get'    { '--user','--group' }
+        'set'    { '--user','--group','--permission' }
+        'remove' { '--user','--group','--confirm' }
+      }
+    }
   } elseif ($group -eq 'project') {
     $choices = '--workspace','--profile','--help'
     if ($previous.Extent.Text -eq '--output') {
@@ -1072,6 +1136,24 @@ pub fn render_repo_table(values: &[Value]) -> String {
         })
         .collect::<Vec<_>>();
     format!("{}\n", render_table(&["SLUG", "FULL_NAME"], &rows))
+}
+
+pub(crate) fn permission_table(kind: &str, values: &[Value]) -> String {
+    let rows = values
+        .iter()
+        .map(|value| {
+            let principal = &value[kind];
+            let id = ["account_id", "uuid", "username", "slug"]
+                .iter()
+                .find_map(|field| principal[field].as_str())
+                .unwrap_or("-");
+            vec![
+                id.to_string(),
+                value["permission"].as_str().unwrap_or("-").to_string(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    render_table(&[&kind.to_ascii_uppercase(), "DIRECT_PERMISSION"], &rows)
 }
 
 pub(crate) fn project_table(values: &[Value]) -> String {

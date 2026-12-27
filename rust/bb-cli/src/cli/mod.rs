@@ -6,6 +6,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 mod api;
 mod auth;
 mod commit;
+mod permission;
 mod pipeline;
 mod pr;
 mod project;
@@ -66,7 +67,7 @@ enum Commands {
     Api(api::ApiArgs),
     /// Work with Bitbucket repositories
     #[command(
-        after_help = "Use --workspace alone for list. Select one repository with -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create and repo delete.\n\nExamples:\n  bb repo list --workspace acme\n  bb repo create -R acme/widgets --project-key APP\n  bb repo get -R acme/widgets\n  bb repo update -R acme/widgets --description \"Widget library\"\n  bb repo fork create -R acme/widgets --name widgets-fork\n  bb repo fork list -R acme/widgets --all"
+        after_help = "Use --workspace alone for list. Select one repository with -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create, repo delete and repo permission.\n\nExamples:\n  bb repo list --workspace acme\n  bb repo create -R acme/widgets --project-key APP\n  bb repo get -R acme/widgets\n  bb repo update -R acme/widgets --description \"Widget library\"\n  bb repo fork create -R acme/widgets --name widgets-fork\n  bb repo fork list -R acme/widgets --all"
     )]
     Repo {
         #[command(subcommand)]
@@ -74,7 +75,7 @@ enum Commands {
     },
     /// Manage projects in a Bitbucket Cloud workspace
     #[command(
-        after_help = "Use the project key shown by list. Only the workspace can come from the local Bitbucket origin. For deletion, supply --workspace and repeat WORKSPACE/KEY with --confirm.\n\nExamples:\n  bb project list --workspace acme --all\n  bb project create --workspace acme --key APP --name Apps\n  bb project get APP --workspace acme\n  bb project update APP --workspace acme --description \"Mobile apps\""
+        after_help = "Use the project key shown by list. Supply --workspace for delete and permission. Other commands can infer the workspace from the local Bitbucket origin. For deletion, repeat WORKSPACE/KEY with --confirm.\n\nExamples:\n  bb project list --workspace acme --all\n  bb project create --workspace acme --key APP --name Apps\n  bb project get APP --workspace acme\n  bb project update APP --workspace acme --description \"Mobile apps\""
     )]
     Project(project::ProjectArgs),
     /// Manage repository branches on Bitbucket Cloud
@@ -150,10 +151,13 @@ where
             "branch" | "tag" | "pr" | "pipeline" | "commit" => group,
             _ => group.arg(hidden_repository.clone()),
         })
-        .try_get_matches_from(normalized)?;
+        .try_get_matches_from(&normalized)?;
     let mut cli = Cli::from_arg_matches_mut(&mut matches)?;
     let repository = cli.repository.take();
     let mut request = map_request(cli);
+    if matches!(request, Request::Permission(_)) {
+        permission::check_selectors(&normalized)?;
+    }
     if let Some(repository) = repository {
         repository::apply_repository_target(&mut request, repository)?;
     }

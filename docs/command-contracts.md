@@ -175,7 +175,7 @@ Use ASCII letters, digits, `-` or `_` in workspace IDs. Use a [Cloud slug](https
 
 ## `bb project`
 
-Use `--workspace ID` or a brace-wrapped workspace UUID. Except for deletion, the CLI can infer the workspace from the local Bitbucket origin. Project commands reject `-R` and `--repo`. Use the exact project key from `list`. The CLI accepts ASCII letters, digits, `-`, `_`, `.` and `~` in keys. Empty keys, `.` and `..` are invalid.
+Use `--workspace ID` or a brace-wrapped workspace UUID. Except for `delete` and `permission`, the CLI can infer the workspace from the local Bitbucket origin. Project commands reject `-R` and `--repo`. Use the exact project key from `list`. The CLI accepts ASCII letters, digits, `-`, `_`, `.` and `~` in keys. Empty keys, `.` and `..` are invalid.
 
 | Command after `bb project` | Behavior |
 |---|---|
@@ -190,6 +190,33 @@ Use `--workspace ID` or a brace-wrapped workspace UUID. Except for deletion, the
 - Single-project commands default to `--output text`. Details include the workspace, key, name, visibility, description and web URL when available. JSON preserves the API object. On HTTP 204, deletion prints the target or JSON such as `{"workspace":"acme","key":"OLD","action":"deleted","ok":true}`.
 - An update checks the key with GET first. A missing, redirected or conflicting result stops the update. PUT sends `If-Match: *`. HTTP 200 confirms an update. HTTP 201 means Bitbucket created a project. The CLI reports the creation and exits 1. Inspect the project before retrying.
 - Missing required arguments, conflicting visibility flags and repository selectors exit 2. Invalid keys, blank names, empty updates, missing explicit deletion workspace and mismatched confirmation exit 1 before HTTP. Unexpected statuses, conflicting project identities and conflicting returned settings exit 1. The CLI never follows write redirects or retries a write.
+
+## `bb repo permission` and `bb project permission`
+
+These commands address direct grants only. A user can retain access through group membership or an inherited grant after `remove` or a result of `none`.
+
+- For a repository, supply `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. A brace-wrapped UUID can replace either slug.
+- For a project, supply `--workspace WORKSPACE --key KEY`. Use the exact project key. Both scopes require an explicit target even inside a clone.
+- For a single grant, pass exactly one of `--user ID` or `--group SLUG`. Use a case-sensitive Atlassian account ID (1–128 ASCII letters, digits, `-` or `:` with at least one letter or digit) or a brace-wrapped account UUID. Projects also accept a username of up to 128 characters. Use a group slug without the workspace prefix. Slugs and usernames allow ASCII letters, digits, `_`, `.` and `-`. Empty strings, `.` and `..` are invalid.
+
+| Action | Behavior |
+|---|---|
+| `list --users` or `list --groups` | Return the first page or use `--all` to follow `next`. The API has no BBQL support. |
+| `get` | Read one direct permission. HTTP 200 with `none` means no direct grant. HTTP 404 remains an error. |
+| `set --permission LEVEL` | Grant or replace `read`, `write` or `admin`. Projects also accept `create-repo`. Use `remove` to revoke a grant. |
+| `remove --confirm SCOPE/WORKSPACE/RESOURCE/KIND/ID` | Repeat the exact target. Use `repo` or `project` for the scope and `user` or `group` for the kind. The CLI sends DELETE without another prompt. |
+
+```bash
+bb repo permission list -R acme/widgets --users --all --output json
+bb repo permission get -R acme/widgets --user 557058:ba8948b2-49da-43a9-9e8b-e7249b8e324a
+bb project permission set --workspace acme --key APP --group devs --permission create-repo
+bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs
+```
+
+- Lists default to `--output table` with `USER` or `GROUP` and `DIRECT_PERMISSION`. Other actions default to `--output text` with the full target. Removal warns that inherited access can remain.
+- `--output json` returns an array for lists or one object for `get` and `set`. The CLI keeps `permission`, the returned `type` and selection identifiers under `user` (`account_id`, `uuid` or project `username`) or `group` (`slug`). A `none` response can omit the principal. The removal example returns `{"workspace":"acme","key":"APP","group":"devs","action":"removed","ok":true}`. Repository results use `repo` in place of `key`.
+- Use an administrator's personal API token. Repository, project and workspace access tokens cannot query or change grants. HTTP 403 reports the relevant token scopes. Check the administrator's access as well.
+- Missing principal flags, ambiguous selectors or missing `--confirm` exit 2. Missing explicit scope values, unsafe identifiers, invalid levels or mismatched confirmation fail before HTTP. Runtime failures exit 1. GET and PUT require HTTP 200. PUT must confirm the selected principal and level. Only HTTP 204 confirms removal. Check the direct grant before retrying a failed write.
 
 ## `bb branch` and `bb tag`
 

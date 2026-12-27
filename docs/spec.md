@@ -132,20 +132,26 @@
 - Require a direct HTTP 200 with a saved annotation for PUT or one returned object per submitted finding for POST. Preserve response order and additional fields in JSON. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
 
 ## Repositories and Forks
-- Require a workspace ID and repository slug for a single repository. Require both values explicitly for `repo create` and `repo delete`. Before deletion, require `--confirm` to match the full target exactly. Never infer either component from Git for those commands.
+- Require a workspace ID and repository slug for a single repository. Require both values explicitly for `repo create`, `repo delete` and `repo permission`. Before deletion, require `--confirm` to match the full target exactly. Never infer either component from Git for those commands.
 - Require HTTP 200 on repository lookup and each fork page. Follow `next` for `repo fork list --all`. Do not filter returned forks by workspace. Partial reads may omit identity fields.
 - Create a Git repository with POST and require HTTP 200. Fork with POST on the parent’s `/forks` path and require HTTP 201. Send the parent workspace in `workspace.slug` and a different `name`. Both operations default to `is_private: true`.
 - Cloud PUT can create a repository. Confirm the target with a direct GET before PUT. Send `If-Match: *` and only the requested fields. Require HTTP 200 for an update. Report HTTP 201 as unexpected creation. Never attempt rollback.
 - Verify the returned repository identity. A rename or fork can return a new `Location`. Report a safe link without fetching it. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
 
 ## Workspace Projects
-- Infer the workspace from the Bitbucket origin when `--workspace` is omitted, except for `delete`. Reject repository selectors.
+- Infer the workspace from the Bitbucket origin when `--workspace` is omitted, except for `delete` and `permission`. Reject repository selectors.
 - Select projects by key within a workspace. Never infer the key from a repository slug. Validate each key as a single path segment without trimming or rewriting it.
 - Require HTTP 200 for each list page and lookup. Follow the supplied `next` links. Reject conflicting identities. Partial reads may omit the key.
 - Create with POST and an explicit key and name. The CLI defaults to `is_private: true`. Require a direct HTTP 201 with the selected project.
 - Cloud PUT can create a project. Confirm the exact key with a direct GET before PUT. Send `If-Match: *` and only the requested settings. Keep the key out of the body. Only HTTP 200 confirms an update. Report HTTP 201 as unexpected creation without rollback.
 - Reject a successful write response if the key, project UUID or returned settings conflict with the requested changes or the original settings for omitted fields.
 - Require an explicit workspace and key plus an exact `--confirm WORKSPACE/KEY` before deletion. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
+
+## Direct Repository and Project Permissions
+- Require an explicit workspace and repository or project key on every permission command. Never infer a target from Git. Reject duplicate selectors across command levels. Select one principal kind and validate each identifier as a single URL segment.
+- Use only `permissions-config/users` and `permissions-config/groups`. List the first page by default. Follow opaque `next` links with `--all`. Omit BBQL. Require HTTP 200 for each page and lookup. A direct permission of `none` says nothing about inherited access.
+- Send one PUT with just `permission`. Accept `read`, `write` and `admin` for either scope. Only projects accept `create-repo`. Require HTTP 200 with the requested permission and principal. Reject conflicting resource or principal identities. Limit output to the permission, its type and selection identifiers.
+- Require an exact confirmation of the scope, workspace, resource, principal kind and identifier before a bodyless DELETE. Only HTTP 204 confirms removal. Never follow a write redirect or retry a write.
 
 ## Repository Branches and Tags
 - Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.

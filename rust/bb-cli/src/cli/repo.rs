@@ -1,6 +1,8 @@
 use bb_core::{RepoAction, RepoListRequest, RepoRequest, RepoSettings, RepoTargetRequest, Request};
 use clap::{Args, Subcommand};
 
+use super::permission::{self, PermissionCommand};
+
 #[derive(Debug, Subcommand)]
 pub(super) enum RepoCommands {
     /// List repositories in a workspace
@@ -50,6 +52,14 @@ pub(super) enum RepoCommands {
     Fork {
         #[command(subcommand)]
         command: Option<ForkCommands>,
+    },
+    /// Inspect or change direct user and group grants on an explicit repository
+    #[command(
+        after_help = "Supply -R WORKSPACE/REPO or both --workspace and --repo. Inherited access can remain after removal.\n\nExamples\n  bb repo permission list -R acme/widgets --users --all\n  bb repo permission set -R acme/widgets --group devs --permission write\n  bb repo permission remove -R acme/widgets --group devs --confirm repo/acme/widgets/group/devs"
+    )]
+    Permission {
+        #[command(subcommand)]
+        command: Option<PermissionCommand<permission::Repository>>,
     },
 }
 
@@ -144,6 +154,14 @@ pub(super) struct RepoListArgs {
 pub(super) fn map_request(command: Option<RepoCommands>, profile: Option<String>) -> Request {
     let (target, action) = match command {
         None => return Request::Repo(RepoRequest::Help),
+        Some(RepoCommands::Permission { command }) => {
+            return permission::map_request(command, profile, |target| {
+                (
+                    target.workspace,
+                    bb_core::PermissionScope::Repo(target.repo),
+                )
+            });
+        }
         Some(RepoCommands::List(args)) => {
             return Request::Repo(RepoRequest::List(args.into_request(profile)));
         }

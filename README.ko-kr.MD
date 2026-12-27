@@ -143,6 +143,19 @@ bb project update APP --workspace acme --description "Mobile apps"
 
 주의: 삭제한 프로젝트는 복구할 수 없습니다. 저장소가 없는 프로젝트만 삭제할 수 있습니다. `bb project delete OLD --workspace acme --confirm acme/OLD`처럼 워크스페이스와 키를 정확히 입력하면 추가 확인 없이 삭제합니다.
 
+#### 직접 부여한 권한
+
+관리자의 개인 API 토큰을 사용하세요. 로컬 저장소에서도 대상 저장소나 프로젝트를 직접 지정하세요. 목록을 조회할 때는 `--users`나 `--groups` 중 하나를 선택하세요. 사용자 1명의 권한을 조회하거나 변경할 때는 `--user`에 Atlassian 계정 ID 또는 중괄호로 감싼 UUID를 입력하세요. 그룹은 `--group`에 그룹 슬러그를 입력하세요.
+
+```bash
+bb repo permission list -R acme/widgets --users --all --output json
+bb repo permission get -R acme/widgets --group devs
+bb project permission set --workspace acme --key APP --group devs --permission create-repo
+bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs
+```
+
+`set`에는 `read`, `write`, `admin`을 사용할 수 있습니다. 프로젝트에는 `create-repo`도 지정할 수 있습니다. 조회 결과가 `none`이면 직접 부여한 권한이 없습니다. 권한을 회수하려면 `--confirm`에 전체 대상을 다시 입력하세요. 추가 확인 없이 직접 부여한 권한을 회수합니다. 상속한 권한은 그대로 남을 수 있습니다.
+
 #### 브랜치와 태그
 
 `bb branch`와 `bb tag`로 Bitbucket Cloud의 브랜치와 태그를 관리합니다. `-R <workspace>/<repo>`로 저장소를 지정하세요. 생략하면 로컬 Bitbucket 저장소의 `origin`을 사용합니다. 목록은 기본으로 첫 페이지만 표시합니다.
@@ -307,6 +320,7 @@ bb completion zsh
 | `bb repo` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo fork` | `list`, `create` |
 | `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
+| `bb repo permission`, `bb project permission` | `list`, `get`, `set`, `remove` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
@@ -349,7 +363,7 @@ bb completion zsh
 
 `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
-`repo delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`repo delete`, `repo permission remove`, `project permission remove`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 GET 요청에 `--all`, `--limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
@@ -428,6 +442,12 @@ bb auth status --profile work
 | `bb project list/get` | `read:project:bitbucket` |
 | `bb project create/delete` | `admin:project:bitbucket` |
 | `bb project update` | `read:project:bitbucket`, `admin:project:bitbucket` |
+| `bb repo permission list/get` | `read:repository:bitbucket` |
+| `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket` |
+| `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket` |
+| `bb project permission list/get` | `read:project:bitbucket` |
+| `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket` |
+| `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |

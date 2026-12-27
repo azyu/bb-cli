@@ -420,6 +420,9 @@ mod repositories;
 #[path = "cli_smoke/projects.rs"]
 mod projects;
 
+#[path = "cli_smoke/permissions.rs"]
+mod permissions;
+
 #[path = "cli_smoke/refs.rs"]
 mod refs;
 

@@ -143,6 +143,19 @@ New projects are private by default. Use `--public` to make a project public. Up
 
 **Deletion is irreversible.** Only empty projects can be deleted. `bb project delete OLD --workspace acme --confirm acme/OLD` requires the exact workspace and key and runs without a prompt.
 
+#### Direct permissions
+
+Use an administrator's personal API token. Specify the repository or project explicitly, even in a clone. Choose `--users` or `--groups` for a list. For one grant, pass `--user` with an Atlassian account ID or brace-wrapped UUID, or `--group` with a group slug.
+
+```bash
+bb repo permission list -R acme/widgets --users --all --output json
+bb repo permission get -R acme/widgets --group devs
+bb project permission set --workspace acme --key APP --group devs --permission create-repo
+bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs
+```
+
+Use `read`, `write` or `admin` with `set`. Projects also accept `create-repo`. A result of `none` means there is no direct grant. To revoke a direct grant, repeat the full target with `--confirm`. The command runs without another prompt. Inherited access can remain.
+
 #### Branches and tags
 
 Use `bb branch` and `bb tag` to manage refs on Bitbucket Cloud. Select a repository with `-R <workspace>/<repo>` or use the local Bitbucket origin. Lists show the first page by default.
@@ -307,6 +320,7 @@ bb completion zsh
 | `bb repo` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo fork` | `list`, `create` |
 | `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
+| `bb repo permission`, `bb project permission` | `list`, `get`, `set`, `remove` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
@@ -349,7 +363,7 @@ After a pending merge, pass the last path segment of `status_url` to `bb pr merg
 
 Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
-`repo delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+`repo delete`, `repo permission remove`, `project permission remove`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
@@ -428,6 +442,12 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb project list/get` | `read:project:bitbucket` |
 | `bb project create/delete` | `admin:project:bitbucket` |
 | `bb project update` | `read:project:bitbucket`, `admin:project:bitbucket` |
+| `bb repo permission list/get` | `read:repository:bitbucket` |
+| `bb repo permission set` | `admin:repository:bitbucket`, `write:permission:bitbucket` |
+| `bb repo permission remove` | `admin:repository:bitbucket`, `delete:permission:bitbucket` |
+| `bb project permission list/get` | `read:project:bitbucket` |
+| `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket` |
+| `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |
