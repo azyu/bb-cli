@@ -96,6 +96,7 @@ Required client capabilities:
 - Pagination support (`values`, `next`, `pagelen` model)
 - Follow server-provided `next` link, not manual page URL construction
 - Keep authenticated requests on the configured API origin, including redirects and pagination
+- Check the original response for PR comment creation and deletion and for all PR task writes. A redirected GET cannot confirm a write.
 - Use the same client for JSON requests and multipart snippet uploads
 - Require `next` in partial responses for multi-page reads and validate each page's `values` array
 - Common query parameters support (`q`, `sort`, `fields`)
@@ -141,11 +142,17 @@ Operational UX:
 - `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/request-changes`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/decline`
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments`
+  - Send `content.raw` with optional `parent.id` for a reply. For file comments, send `inline.path`. The [comment schema](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) defines `inline.from` on the old file and `inline.to` on the new file. HTTP 201 returns the created comment.
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`
 - `PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`
+- [`DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-delete) returns HTTP 204.
 - `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}/resolve`
 - `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}/resolve`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments`
+- [`GET|POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/tasks`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-tasks-get)
+  - GET supports `q`, `sort` and `pagelen`. Follow the returned `next` link. [POST](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-tasks-post) takes `content.raw` and an optional `comment.id`. HTTP 201 returns the task.
+- [`GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/tasks/{task_id}`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-tasks-task-id-put)
+  - PUT accepts `content.raw` and `state` (`RESOLVED` or `UNRESOLVED`) independently. GET and PUT return HTTP 200 with the task. DELETE returns HTTP 204.
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diff`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diffstat`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/statuses`
@@ -189,7 +196,7 @@ General developer preset (recommended):
 - `read:user:bitbucket`
 - `read:workspace:bitbucket`
 
-The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) and [update comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) endpoints each list `read:pullrequest:bitbucket` for API tokens.
+The [create comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) and [update comment](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) endpoints each list `read:pullrequest:bitbucket` for API tokens. Comment deletion and all five PR task operations list the same scope.
 
 Add only when needed:
 - To list snippets, inspect metadata or download files, add `read:snippet:bitbucket`.
@@ -218,7 +225,8 @@ Rust migration decisions:
   - `bb api`
   - `bb repo list`
   - `bb snippet list|get|file|create|update|delete`
-  - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|mergeability|activity`
+  - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-delete|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|mergeability|activity`
+  - `bb pr task list|get|create|update|delete`
   - `bb pipeline list|get|steps|log|run|stop`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`
   - `bb completion`

@@ -83,7 +83,11 @@ pub fn snippet_usage() -> &'static str {
 }
 
 pub fn pr_usage() -> &'static str {
-    "Pull request operations\n\nUsage:\n  bb pr <command>\n\nCommands:\n  list                    List pull requests\n  create                  Create a pull request or draft from a branch or fork\n  merge                   Merge a pull request\n  get                     Get a pull request (alias: view)\n  update                  Update a pull request (alias: edit)\n  approve                 Approve a pull request\n  unapprove               Unapprove a pull request\n  request-changes         Request changes on a pull request\n  remove-request-changes  Remove change request for a pull request\n  decline                 Decline a pull request (alias: close)\n  comment                 Create a new pull request comment\n  comment-update          Update an existing pull request comment\n  comment-resolve         Resolve a pull request comment thread\n  comment-reopen          Reopen a resolved pull request comment thread\n  comments                List pull request comments\n  diff                    Get the diff for a pull request\n  diffstat                List pull request file changes and line counts\n  statuses                List commit statuses for a pull request (alias: checks)\n  mergeability            Show pull request mergeability checks and blocking reasons\n  activity                List pull request activity\n"
+    "Pull request operations\n\nUsage:\n  bb pr <command>\n\nCommands:\n  list                    List pull requests\n  create                  Create a pull request or draft from a branch or fork\n  merge                   Merge a pull request\n  get                     Get a pull request (alias: view)\n  update                  Update a pull request (alias: edit)\n  approve                 Approve a pull request\n  unapprove               Unapprove a pull request\n  request-changes         Request changes on a pull request\n  remove-request-changes  Remove change request for a pull request\n  decline                 Decline a pull request (alias: close)\n  comment                 Create a new pull request comment\n  comment-update          Update an existing pull request comment\n  comment-delete          Delete a pull request comment without prompting\n  comment-resolve         Resolve a pull request comment thread\n  comment-reopen          Reopen a resolved pull request comment thread\n  comments                List pull request comments\n  task                    Manage review tasks on a pull request\n  diff                    Get the diff for a pull request\n  diffstat                List pull request file changes and line counts\n  statuses                List commit statuses for a pull request (alias: checks)\n  mergeability            Show pull request mergeability checks and blocking reasons\n  activity                List pull request activity\n"
+}
+
+pub fn pr_task_usage() -> &'static str {
+    "Pull request review tasks\n\nUsage:\n  bb pr task <command> <PR_ID> [options]\n\nCommands:\n  list           List review tasks\n  get (view)     Get a task by --task-id\n  create         Create a task with --content and optional --comment-id\n  update (edit)  Change --content or --state by --task-id\n  delete         Delete a task by --task-id without prompting\n"
 }
 
 pub fn pipeline_usage() -> &'static str {
@@ -142,6 +146,24 @@ pub fn bash_completion_script() -> &'static str {
       pr:list:--state:*) choices="OPEN MERGED DECLINED SUPERSEDED";;
       pr:merge:--strategy:*) choices="merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge";;
       pr:create:*:--*) choices="--title --source --source-repo --destination --draft --reviewer --description --body --close-branch --output --workspace --repo --repository --profile --help";;
+      pr:comment:*:--*) choices="--id --content --body --parent --path --from --to --output --workspace --repo --repository --profile --help";;
+      pr:comment-delete:*:--*) choices="--id --comment-id --output --workspace --repo --repository --profile --help";;
+      pr:task:*:*)
+        if (( COMP_CWORD == i + 2 )); then
+          choices="list get view create update edit delete"
+        elif [[ "${prev}" == --state ]]; then
+          choices="RESOLVED UNRESOLVED"
+        else
+          choices="--id --output --workspace --repo --repository --profile --help"
+          case "${COMP_WORDS[i+2]}" in
+            list)        choices+=" --all --q --sort --fields";;
+            get|view)    choices+=" --task-id --fields";;
+            create)      choices+=" --content --body --comment-id";;
+            update|edit) choices+=" --task-id --content --body --state";;
+            delete)      choices+=" --task-id";;
+          esac
+        fi
+        ;;
       pr:list:*:--*) choices="--state";;
       pr:merge:*:--*) choices="--strategy";;
       *) continue;;
@@ -160,7 +182,7 @@ pub fn bash_completion_script() -> &'static str {
     auth)       COMPREPLY=($(compgen -W "login status list switch logout" -- "${cur}")); return;;
     repo)       COMPREPLY=($(compgen -W "list" -- "${cur}")); return;;
     snippet)    COMPREPLY=($(compgen -W "list get view file create update edit delete" -- "${cur}")); return;;
-    pr)         COMPREPLY=($(compgen -W "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks mergeability activity" -- "${cur}")); return;;
+    pr)         COMPREPLY=($(compgen -W "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity" -- "${cur}")); return;;
     pipeline)   COMPREPLY=($(compgen -W "list get steps log run stop cancel" -- "${cur}")); return;;
     commit)     COMPREPLY=($(compgen -W "report status" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
@@ -180,6 +202,24 @@ _bb() {
     list:--state:*) compadd -- OPEN MERGED DECLINED SUPERSEDED; return;;
     merge:--strategy:*) compadd -- merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge; return;;
     create:*:--*) compadd -- --title --source --source-repo --destination --draft --reviewer --description --body --close-branch --output --workspace --repo --repository --profile --help; return;;
+    comment:*:--*) compadd -- --id --content --body --parent --path --from --to --output --workspace --repo --repository --profile --help; return;;
+    comment-delete:*:--*) compadd -- --id --comment-id --output --workspace --repo --repository --profile --help; return;;
+    task:--state:*) compadd -- RESOLVED UNRESOLVED; return;;
+    task:*:*)
+      if (( CURRENT == pr + 2 )); then
+        compadd -- list get view create update edit delete
+      else
+        local -a flags
+        case "${words[pr+2]}" in
+          list)        flags=(--all --q --sort --fields);;
+          get|view)    flags=(--task-id --fields);;
+          create)      flags=(--content --body --comment-id);;
+          update|edit) flags=(--task-id --content --body --state);;
+          delete)      flags=(--task-id);;
+        esac
+        compadd -- --id --output --workspace --repo --repository --profile --help "${flags[@]}"
+      fi
+      return;;
     list:*:--*) compadd -- --state; return;;
     merge:*:--*) compadd -- --strategy; return;;
   esac
@@ -214,7 +254,7 @@ _bb() {
     auth)       subcmds=(login status list switch logout);;
     repo)       subcmds=(list);;
     snippet)    subcmds=(list get view file create update edit delete);;
-    pr)         subcmds=(list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks mergeability activity);;
+    pr)         subcmds=(list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity);;
     pipeline)   subcmds=(list get steps log run stop cancel);;
     commit)
       case $words[2] in
@@ -235,10 +275,21 @@ pub fn fish_completion_script() -> &'static str {
 complete -c bb -f -n '__fish_seen_subcommand_from auth' -a "login status list switch logout"
 complete -c bb -f -n '__fish_seen_subcommand_from repo' -a "list"
 complete -c bb -f -n '__fish_seen_subcommand_from snippet' -a "list get view file create update edit delete"
-complete -c bb -f -n '__fish_seen_subcommand_from pr' -a "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-resolve comment-reopen comments diff diffstat statuses checks mergeability activity"
-complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from create' -x -l title -l source -l source-repo -l destination -l reviewer -l description -l body -l output -l workspace -l repo -l repository -l profile
-complete -c bb -f -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from create' -l draft -l close-branch -l help
-complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from list' -l state -x -a "OPEN MERGED DECLINED SUPERSEDED"
+complete -c bb -f -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from task comment comment-delete' -a "list create merge get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity"
+complete -c bb -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from task; and __fish_seen_subcommand_from create' -x -l title -l source -l source-repo -l destination -l reviewer -l description -l body -l output -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from task; and __fish_seen_subcommand_from create' -l draft -l close-branch -l help
+complete -c bb -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from task; and __fish_seen_subcommand_from list' -l state -x -a "OPEN MERGED DECLINED SUPERSEDED"
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from comment' -x -l content -l body -l parent -l path -l from -l to
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from comment-delete' -x -l comment-id
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from comment comment-delete task' -x -l id -l output -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and not __fish_seen_subcommand_from list get view create update edit delete' -a "list get view create update edit delete"
+complete -c bb -f -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from list' -l all
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from list' -x -l q -l sort
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from list get view' -x -l fields
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from get view update edit delete' -x -l task-id
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from create' -x -l comment-id
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from create update edit' -x -l content -l body
+complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from update edit' -x -l state -a "RESOLVED UNRESOLVED"
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from merge' -l strategy -x -a "merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge"
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list run' -a "list get steps log run stop cancel"
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l status -a "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN"
@@ -263,7 +314,7 @@ pub fn powershell_completion_script() -> &'static str {
     'auth'       = @('login','status','list','switch','logout')
     'repo'       = @('list')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
-    'pr'         = @('list','create','merge','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-resolve','comment-reopen','comments','diff','diffstat','statuses','checks','mergeability','activity')
+    'pr'         = @('list','create','merge','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
     'pipeline'   = @('list','get','steps','log','run','stop','cancel')
     'commit'     = @('report','status')
     'completion' = @('bash','zsh','fish','powershell')
@@ -293,6 +344,28 @@ pub fn powershell_completion_script() -> &'static str {
     $choices = @('merge_commit','squash','fast_forward','squash_fast_forward','rebase_fast_forward','rebase_merge')
   } elseif ($prCommand -eq 'create' -and $wordToComplete -like '--*') {
     $choices = '--title --source --source-repo --destination --draft --reviewer --description --body --close-branch --output --workspace --repo --repository --profile --help' -split ' '
+  } elseif ($prCommand -eq 'comment' -and $wordToComplete -like '--*') {
+    $choices = '--id --content --body --parent --path --from --to --output --workspace --repo --repository --profile --help' -split ' '
+  } elseif ($prCommand -eq 'comment-delete' -and $wordToComplete -like '--*') {
+    $choices = '--id --comment-id --output --workspace --repo --repository --profile --help' -split ' '
+  } elseif ($prCommand -eq 'task') {
+    $taskCommand = $tokens[$prIndex + 2]
+    if ($previous.Extent.Text -eq '--state') {
+      $choices = @('RESOLVED','UNRESOLVED')
+    } elseif ($wordToComplete -like '--*') {
+      $choices = '--id --output --workspace --repo --repository --profile --help' -split ' '
+      $choices += switch ($taskCommand) {
+        'list'   { '--all','--q','--sort','--fields' }
+        'get'    { '--task-id','--fields' }
+        'view'   { '--task-id','--fields' }
+        'create' { '--content','--body','--comment-id' }
+        'update' { '--task-id','--content','--body','--state' }
+        'edit'   { '--task-id','--content','--body','--state' }
+        'delete' { '--task-id' }
+      }
+    } else {
+      $choices = @('list','get','view','create','update','edit','delete')
+    }
   } elseif ($prCommand -eq 'list' -and $wordToComplete -like '--*') {
     $choices = @('--state')
   } elseif ($prCommand -eq 'merge' -and $wordToComplete -like '--*') {
@@ -487,6 +560,29 @@ pub fn render_pr_comments_table(values: &[Value]) -> String {
     format!(
         "{}\n",
         render_table(&["ID", "AUTHOR", "CREATED AT", "CONTENT"], &rows)
+    )
+}
+
+pub fn render_pr_tasks_table(values: &[Value]) -> String {
+    let rows = values
+        .iter()
+        .map(|value| {
+            let id = |v: &Value| {
+                v.as_u64()
+                    .map(|id| id.to_string())
+                    .unwrap_or_else(|| "-".into())
+            };
+            vec![
+                id(&value["id"]),
+                value["state"].as_str().unwrap_or("-").to_string(),
+                id(&value["comment"]["id"]),
+                compact_text(value["content"]["raw"].as_str().unwrap_or("-"), 60),
+            ]
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "{}\n",
+        render_table(&["ID", "STATE", "COMMENT", "CONTENT"], &rows)
     )
 }
 

@@ -223,6 +223,9 @@ pub struct PrCommentRequest {
     pub id: Option<String>,
     pub content: Option<String>,
     pub parent: Option<String>,
+    pub path: Option<String>,
+    pub from: Option<std::num::NonZeroU32>,
+    pub to: Option<std::num::NonZeroU32>,
     pub profile: Option<String>,
     pub output: String,
 }
@@ -238,15 +241,50 @@ pub struct PrCommentUpdateRequest {
     pub output: String,
 }
 
-/// Shared by `comment-resolve` and `comment-reopen`, which take the same inputs.
 #[derive(Debug, Clone)]
-pub struct PrCommentResolutionRequest {
+pub struct PrCommentTargetRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
     pub id: Option<String>,
     pub comment_id: Option<String>,
     pub profile: Option<String>,
     pub output: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PrTaskRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub id: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: PrTaskAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum PrTaskAction {
+    List {
+        all: bool,
+        q: Option<String>,
+        sort: Option<String>,
+        fields: Option<String>,
+    },
+    Get {
+        task_id: Option<String>,
+        fields: Option<String>,
+    },
+    Create {
+        content: Option<String>,
+        comment_id: Option<String>,
+    },
+    Update {
+        task_id: Option<String>,
+        content: Option<String>,
+        state: Option<String>,
+    },
+    Delete {
+        task_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -491,9 +529,12 @@ pub enum PrRequest {
     Decline(PrDeclineRequest),
     Comment(PrCommentRequest),
     CommentUpdate(PrCommentUpdateRequest),
-    CommentResolve(PrCommentResolutionRequest),
-    CommentReopen(PrCommentResolutionRequest),
+    CommentDelete(PrCommentTargetRequest),
+    CommentResolve(PrCommentTargetRequest),
+    CommentReopen(PrCommentTargetRequest),
     Comments(PrCommentsRequest),
+    TaskHelp,
+    Task(PrTaskRequest),
     Diff(PrDiffRequest),
     Diffstat(PrDiffstatRequest),
     Statuses(PrStatusesRequest),

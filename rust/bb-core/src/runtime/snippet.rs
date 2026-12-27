@@ -10,8 +10,8 @@ use crate::error::CliError;
 use crate::{ListOutput, SnippetAction, SnippetRequest, WriteOutput, context, render};
 
 use super::support::{
-    client_from_profile, collect_query, parse_json_fields, parse_list_output, parse_write_output,
-    print_json_list, print_json_object,
+    client_from_profile, collect_query, is_relative_file_path, parse_json_fields,
+    parse_list_output, parse_write_output, print_json_list, print_json_object,
 };
 
 const SNIPPET_JSON_FIELDS: &[&str] = &[
@@ -239,10 +239,7 @@ fn print_write(
 }
 
 fn validate_file_path(path: &str) -> Result<(), CliError> {
-    if path.contains('\\')
-        || path.chars().any(char::is_control)
-        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
-    {
+    if !is_relative_file_path(path) {
         return Err(CliError::InvalidInput(
             "expected a relative snippet file path without empty, '.' or '..' segments, backslashes or control characters".to_string(),
         ));

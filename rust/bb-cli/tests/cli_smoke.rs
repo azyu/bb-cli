@@ -3633,7 +3633,7 @@ fn pr_comment_with_parent_sends_reply_body() {
                     "id": 7
                 }
             }));
-        then.json_body(json!({
+        then.status(201).json_body(json!({
             "id": 9,
             "links": {
                 "html": {
@@ -4045,6 +4045,9 @@ fn pr_comment_get_rejects_list_flags() {
     let stderr = String::from_utf8(output.stderr).expect("stderr should be utf-8");
     assert!(stderr.contains("--comment-id cannot be combined with --all, --q, or --sort"));
 }
+
+#[path = "cli_smoke/pr_review.rs"]
+mod pr_review;
 
 fn run_write(server: &MockServer, args: &[&str], mode: &str) -> std::process::Output {
     let (_temp, config) = report_config(server);

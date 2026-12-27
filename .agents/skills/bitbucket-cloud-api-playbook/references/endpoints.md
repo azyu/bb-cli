@@ -18,9 +18,12 @@
 - Pull request comment create: `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments`
 - Pull request comment get: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`
 - Pull request comment update: `PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}`
+- Pull request comment deletion: `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}` (204)
 - Pull request comment resolve: `POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}/resolve`
 - Pull request comment reopen: `DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments/{comment_id}/resolve`
 - Pull request comments list: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/comments`
+- Pull request task list and creation: `GET|POST /repositories/{workspace}/{repo_slug}/pullrequests/{id}/tasks`
+- Pull request task lookup, update and deletion: `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/pullrequests/{id}/tasks/{task_id}`
 - Pull request diff: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diff`
 - Pull request diffstat: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diffstat`
 - Pull request statuses: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/statuses`

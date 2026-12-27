@@ -28,7 +28,7 @@ bb version
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
 - `bb pr comment` only creates a new comment. To edit an existing one use `bb pr comment-update <PR_ID> --comment-id <id> --content ...`.
-- Both comment creation and comment updates require the API token scope `read:pullrequest:bitbucket`.
+- Comment creation, updates, deletion and all PR task operations require the API token scope `read:pullrequest:bitbucket`.
 - Resolve a comment thread with `bb pr comment-resolve <PR_ID> --comment-id <id>` and reopen it with `bb pr comment-reopen`. Only top-level comments can be resolved (a reply ID returns 403), and resolving an already-resolved thread returns 409.
 - For write operations, do not guess IDs, branch names, or target repos. Resolve them first.
 - `bb pr create` uses `--destination`; `--body` is an accepted alias for `--description`, but `--base` and `--dest` are not accepted.
@@ -45,14 +45,16 @@ bb version
 - `bb pipeline run` takes `--branch` or `--tag` with an optional `--commit <hex>`. Bitbucket picks the pipeline unless you add `--custom <name>`. Without a ref, use `--commit <hex> --custom <name>`. Quote selector patterns to preserve spaces and wildcards.
 - For PR runs use `--pr <id>` with `--source`, `--commit` (source hash), `--destination` and `--destination-commit`. The PR pattern defaults to `**`. Override it with `--selector-pattern`. Omit `--branch`, `--tag` and `--custom`.
 - Only `--custom` accepts `--variables <file>` or `--variables -` (stdin). Supply a JSON array with unique string keys, string values and an optional boolean `secured`. Set `secured` to `true` for secrets. Keep values out of command arguments. With variables, output includes only the pipeline UUID, build number and state name when available. Check pipeline status before retrying an unconfirmed run.
-- Use `bb pr comment --parent <comment-id>` for PR comment replies.
+- Use `bb pr comment --path <file>` for a file comment. Add `--from <line>` for the old side or `--to <line>` for the new side. Line numbers start at 1. Replies use `--parent <comment-id>` without any location flags.
+- `bb pr comment-delete <PR_ID> --comment-id <id>` deletes a comment. `bb pr task delete <PR_ID> --task-id <id>` deletes a task. Neither command prompts. Verify both IDs before deletion.
+- `pr comment`, `pr comment-delete` and task writes reject redirects. Check the PR before retrying an unconfirmed write.
 - `bb pr comments <PR_ID>` without `--all` returns only the first API page (typically 10 comments), which on a long PR silently drops the newest review round. A full first page is the tell: pass `--all`, or use `bb pr activity <PR_ID>`, which lists the newest events first.
 - `bb pr statuses <PR_ID>` returning no rows means no pipeline or build has registered a status yet, not that checks passed. States are `INPROGRESS`, `SUCCESSFUL`, `FAILED`, `STOPPED`.
 - `bb commit report` and `bb commit status` require `--commit <sha>` (hex only; local `HEAD` is never assumed). Path-segment identifiers (`--id` on reports, `--key` on status `get`/`update`) accept only ASCII letters, digits, `-` `_` `.` `~` `{` `}`; for any other value use `bb api`.
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -82,7 +84,12 @@ bb version
 
 - `list`, `get`, `create`, `update`, `merge`
 - `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`
-- `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `mergeability`, `activity`
+- `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses`, `mergeability`, `activity`
+- `task list`, `task get`, `task create`, `task update`, `task delete`
+
+`bb pr task list <PR_ID>` returns the first page. Add `--all` for every page. Use `--task-id` for `get`, `update` and `delete`. All IDs must be positive integers.
+
+Create a task with `--content` and optional `--comment-id`. Update only the fields you intend to change. Use `--state RESOLVED` to complete a task or `--state UNRESOLVED` to reopen it. The comment thread has its own resolution status.
 
 `bb pr list` returns open PRs by default. Repeat `--state` to include any of `OPEN`, `MERGED`, `DECLINED` and `SUPERSEDED`. Use `--all` to fetch every page of the selected states.
 
@@ -140,6 +147,10 @@ bb snippet update --help
 bb snippet delete --help
 bb pr create --help
 bb pr comment --help
+bb pr comment-delete --help
+bb pr task create --help
+bb pr task update --help
+bb pr task delete --help
 bb pr get --help
 bb pr comments --help
 bb pipeline log --help
@@ -167,6 +178,8 @@ bb pr get 123 --workspace acme --repo widgets --output json
 bb pr mergeability 123 -R acme/widgets --output json
 bb pr comments 123 --workspace acme --repo widgets --output json
 bb pr comments 123 --comment-id 456 --workspace acme --repo widgets --output json
+bb pr task list 123 -R acme/widgets --all --output json
+bb pr task get 123 -R acme/widgets --task-id 789 --output json
 bb pipeline list --workspace acme --repo widgets --output json
 bb pipeline get "{pipeline-uuid}" --workspace acme --repo widgets --output json
 bb pipeline log "{pipeline-uuid}" --workspace acme --repo widgets --step "{step-uuid}"
@@ -180,6 +193,9 @@ bb snippet update B4 --workspace acme --file notes.txt --remove-file out.log --o
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main
 bb pr create -R acme/widgets --source-repo dev/widgets --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70 --output json
 bb pr comment 123 --workspace acme --repo widgets --content "Reply text" --parent 456
+bb pr comment 123 -R acme/widgets --path src/lib.rs --to 17 --content "Check this condition" --output json
+bb pr task create 123 -R acme/widgets --comment-id 456 --content "Test empty input" --output json
+bb pr task update 123 -R acme/widgets --task-id 789 --state RESOLVED --output json
 bb pr comment-resolve 123 --comment-id 456 --workspace acme --repo widgets --output json
 bb pr create --workspace acme --repo widgets --title "Add widget support" --source feature/widgets --destination main --description "$(cat ./pr-body.md)"
 bb pipeline run -R acme/widgets --tag v1.0 --commit ce5b743 --output json

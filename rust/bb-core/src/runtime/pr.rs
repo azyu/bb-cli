@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::client::{Client, MergeResponse};
@@ -8,17 +8,17 @@ use crate::context;
 use crate::error::CliError;
 use crate::render::{self, PrTableRow};
 use crate::{
-    ListOutput, PrActivityRequest, PrApproveRequest, PrCommentRequest, PrCommentResolutionRequest,
+    ListOutput, PrActivityRequest, PrApproveRequest, PrCommentRequest, PrCommentTargetRequest,
     PrCommentUpdateRequest, PrCommentsRequest, PrCreateRequest, PrDeclineRequest, PrDiffRequest,
     PrDiffstatRequest, PrGetRequest, PrListRequest, PrMergeRequest, PrMergeabilityRequest,
     PrRemoveRequestChangesRequest, PrRequest, PrRequestChangesRequest, PrStatusesRequest,
-    PrUnapproveRequest, PrUpdateRequest, WriteOutput,
+    PrTaskAction, PrTaskRequest, PrUnapproveRequest, PrUpdateRequest, WriteOutput,
 };
 
 use super::support::{
-    STATUS_JSON_FIELDS, client_from_profile, collect_query, optional_trimmed, parse_json_fields,
-    parse_list_output, parse_write_output, print_json_list, print_json_object, required_string,
-    set_optional_string,
+    STATUS_JSON_FIELDS, client_from_profile, collect_query, is_relative_file_path,
+    optional_trimmed, parse_json_fields, parse_list_output, parse_write_output, print_json_list,
+    print_json_object, required_string, set_optional_string,
 };
 
 const PR_STATES: &[&str] = &["OPEN", "MERGED", "DECLINED", "SUPERSEDED"];
@@ -113,9 +113,14 @@ pub(super) fn handle_pr<O: Write, E: Write>(
         PrRequest::Decline(request) => handle_pr_decline(request, stdout),
         PrRequest::Comment(request) => handle_pr_comment(request, stdout),
         PrRequest::CommentUpdate(request) => handle_pr_comment_update(request, stdout),
+        PrRequest::CommentDelete(request) => handle_pr_comment_delete(request, stdout),
         PrRequest::CommentResolve(request) => handle_pr_comment_resolve(request, stdout),
         PrRequest::CommentReopen(request) => handle_pr_comment_reopen(request, stdout),
         PrRequest::Comments(request) => handle_pr_comments(request, stdout),
+        PrRequest::TaskHelp => {
+            write!(stdout, "{}", render::pr_task_usage()).map_err(CliError::from)
+        }
+        PrRequest::Task(request) => handle_pr_task(request, stdout),
         PrRequest::Diff(request) => handle_pr_diff(request, stdout),
         PrRequest::Diffstat(request) => handle_pr_diffstat(request, stdout),
         PrRequest::Statuses(request) => handle_pr_statuses(request, stdout),
@@ -611,34 +616,44 @@ fn handle_pr_comment<O: Write>(request: &PrCommentRequest, stdout: &mut O) -> Re
     let output = parse_write_output(&request.output)?;
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
-    let id = parse_pr_numeric_id(request.id.as_deref())?;
+    let id = review_id("pull request id", request.id.as_deref())?;
     let content = required_string("--content is required", request.content.as_deref())?;
-    let parent = parse_parent_comment_id(request.parent.as_deref())?;
-    let client = client_from_profile(request.profile.as_deref())?;
-    let mut body = json!({
-        "content": {
-            "raw": content,
-        }
-    });
-    if let Some(parent) = parent {
+    let mut body = json!({"content": {"raw": content}});
+    if let Some(parent) = request.parent.as_deref() {
+        let parent = review_id("--parent", Some(parent)).map_err(|_| {
+            CliError::InvalidInput("--parent must be a numeric comment ID".to_string())
+        })?;
         body["parent"] = json!({ "id": parent });
     }
-    let value = client.request_value(
+    if let Some(path) = request.path.as_deref() {
+        if path.trim().is_empty() || !is_relative_file_path(path) {
+            return Err(CliError::InvalidInput(
+                "--path must be a repository-relative file path".into(),
+            ));
+        }
+        let mut inline = json!({"path": path});
+        if let Some(from) = request.from {
+            inline["from"] = json!(from);
+        }
+        if let Some(to) = request.to {
+            inline["to"] = json!(to);
+        }
+        body["inline"] = inline;
+    }
+    let client = client_from_profile(request.profile.as_deref())?;
+    let value = client.request_object(
         Method::POST,
         &format!("/repositories/{workspace}/{repo}/pullrequests/{id}/comments"),
         &[],
         Some(body),
+        StatusCode::CREATED,
     )?;
+    let comment_id = created_review_id(&value, "comment")?;
 
     match output {
         WriteOutput::Json => render::print_json(stdout, &value),
         WriteOutput::Text => {
-            writeln!(
-                stdout,
-                "Created comment #{} on PR #{}",
-                render::int_field(&value, &["id"]).unwrap_or_default(),
-                id
-            )?;
+            writeln!(stdout, "Created comment #{comment_id} on PR #{id}")?;
             if let Some(url) = render::string_field(&value, &["links", "html", "href"]) {
                 if !url.trim().is_empty() {
                     writeln!(stdout, "URL: {url}")?;
@@ -686,8 +701,32 @@ fn handle_pr_comment_update<O: Write>(
     }
 }
 
+fn handle_pr_comment_delete<O: Write>(
+    request: &PrCommentTargetRequest,
+    stdout: &mut O,
+) -> Result<(), CliError> {
+    let output = parse_write_output(&request.output)?;
+    let pr_id = review_id("pull request id", request.id.as_deref())?;
+    let comment_id = review_id("--comment-id", request.comment_id.as_deref())?;
+    let (workspace, repo) =
+        context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
+    let client = client_from_profile(request.profile.as_deref())?;
+    client.delete_without_redirects(&format!(
+        "/repositories/{workspace}/{repo}/pullrequests/{pr_id}/comments/{comment_id}"
+    ))?;
+    match output {
+        WriteOutput::Text => {
+            writeln!(stdout, "Deleted comment #{comment_id} on PR #{pr_id}").map_err(CliError::from)
+        }
+        WriteOutput::Json => render::print_json(
+            stdout,
+            &json!({"id":pr_id, "comment_id":comment_id, "action":"Deleted comment", "ok":true}),
+        ),
+    }
+}
+
 fn handle_pr_comment_resolve<O: Write>(
-    request: &PrCommentResolutionRequest,
+    request: &PrCommentTargetRequest,
     stdout: &mut O,
 ) -> Result<(), CliError> {
     let output = parse_write_output(&request.output)?;
@@ -713,7 +752,7 @@ fn handle_pr_comment_resolve<O: Write>(
 }
 
 fn handle_pr_comment_reopen<O: Write>(
-    request: &PrCommentResolutionRequest,
+    request: &PrCommentTargetRequest,
     stdout: &mut O,
 ) -> Result<(), CliError> {
     let output = parse_write_output(&request.output)?;
@@ -793,6 +832,178 @@ fn handle_pr_comments<O: Write>(
             write!(stdout, "{}", render::render_pr_comments_table(&values)).map_err(CliError::from)
         }
     }
+}
+
+fn handle_pr_task<O: Write>(request: &PrTaskRequest, stdout: &mut O) -> Result<(), CliError> {
+    let pr_id = review_id("pull request id", request.id.as_deref())?;
+    let (workspace, repo) =
+        context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
+    let base = format!("/repositories/{workspace}/{repo}/pullrequests/{pr_id}/tasks");
+    let client = || client_from_profile(request.profile.as_deref());
+    match &request.action {
+        PrTaskAction::List {
+            all,
+            q,
+            sort,
+            fields,
+        } => {
+            let output = parse_list_output(&request.output)?;
+            let query = collect_query([
+                ("q", q.as_deref()),
+                ("sort", sort.as_deref()),
+                ("fields", fields.as_deref()),
+            ]);
+            let values = fetch_values(&client()?, &base, &query, *all)?;
+            if !values.iter().all(Value::is_object) {
+                return Err(CliError::Internal(
+                    "expected a values array of tasks".into(),
+                ));
+            }
+            match output {
+                ListOutput::Json => render::print_json(stdout, &values),
+                ListOutput::Table => write!(stdout, "{}", render::render_pr_tasks_table(&values))
+                    .map_err(CliError::from),
+            }
+        }
+        PrTaskAction::Get { task_id, fields } => {
+            let output = parse_write_output(&request.output)?;
+            let id = review_id("--task-id", task_id.as_deref())?;
+            let query = collect_query([("fields", fields.as_deref())]);
+            let value = client()?.request_object(
+                Method::GET,
+                &format!("{base}/{id}"),
+                &query,
+                None,
+                StatusCode::OK,
+            )?;
+            if query.is_empty() || value.get("id").is_some() {
+                check_task_id(&value, id)?;
+            }
+            write_task(stdout, output, pr_id, &format!("Task #{id}"), &value)
+        }
+        PrTaskAction::Create {
+            content,
+            comment_id,
+        } => {
+            let output = parse_write_output(&request.output)?;
+            let mut body = json!({"content": {"raw": task_content(content.as_deref())?}});
+            if let Some(comment_id) = comment_id {
+                body["comment"] = json!({"id": review_id("--comment-id", Some(comment_id))?});
+            }
+            let value = client()?.request_object(
+                Method::POST,
+                &base,
+                &[],
+                Some(body),
+                StatusCode::CREATED,
+            )?;
+            let id = created_review_id(&value, "task")?;
+            write_task(
+                stdout,
+                output,
+                pr_id,
+                &format!("Created task #{id}"),
+                &value,
+            )
+        }
+        PrTaskAction::Update {
+            task_id,
+            content,
+            state,
+        } => {
+            let output = parse_write_output(&request.output)?;
+            let id = review_id("--task-id", task_id.as_deref())?;
+            if content.is_none() && state.is_none() {
+                return Err(CliError::InvalidInput(
+                    "provide --content, --state or both".into(),
+                ));
+            }
+            let mut body = json!({});
+            if let Some(content) = content {
+                body["content"] = json!({"raw": task_content(Some(content))?});
+            }
+            if let Some(state) = state {
+                body["state"] = Value::String(normalize_pr_option(
+                    "--state",
+                    state,
+                    &["RESOLVED", "UNRESOLVED"],
+                )?);
+            }
+            let value = client()?.request_object(
+                Method::PUT,
+                &format!("{base}/{id}"),
+                &[],
+                Some(body),
+                StatusCode::OK,
+            )?;
+            check_task_id(&value, id)?;
+            write_task(
+                stdout,
+                output,
+                pr_id,
+                &format!("Updated task #{id}"),
+                &value,
+            )
+        }
+        PrTaskAction::Delete { task_id } => {
+            let output = parse_write_output(&request.output)?;
+            let id = review_id("--task-id", task_id.as_deref())?;
+            client()?.delete_without_redirects(&format!("{base}/{id}"))?;
+            match output {
+                WriteOutput::Text => {
+                    writeln!(stdout, "Deleted task #{id} on PR #{pr_id}").map_err(CliError::from)
+                }
+                WriteOutput::Json => render::print_json(
+                    stdout,
+                    &json!({"id": pr_id, "task_id": id, "action": "Deleted task", "ok": true}),
+                ),
+            }
+        }
+    }
+}
+
+fn check_task_id(value: &Value, id: u64) -> Result<(), CliError> {
+    if value["id"].as_u64() != Some(id) {
+        return Err(CliError::Api {
+            status: 200,
+            body: format!("expected task #{id}"),
+        });
+    }
+    Ok(())
+}
+
+fn write_task<O: Write>(
+    stdout: &mut O,
+    output: WriteOutput,
+    pr_id: u64,
+    label: &str,
+    value: &Value,
+) -> Result<(), CliError> {
+    match output {
+        WriteOutput::Json => render::print_json(stdout, value),
+        WriteOutput::Text => {
+            writeln!(stdout, "{label} on PR #{pr_id}")?;
+            if let Some(state) = value["state"].as_str() {
+                writeln!(stdout, "State: {state}")?;
+            }
+            if let Some(comment_id) = value["comment"]["id"].as_u64() {
+                writeln!(stdout, "Comment: #{comment_id}")?;
+            }
+            if let Some(url) = value["links"]["html"]["href"].as_str() {
+                writeln!(stdout, "URL: {url}")?;
+            }
+            if let Some(content) = value["content"]["raw"].as_str() {
+                writeln!(stdout, "\n{content}")?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn task_content(value: Option<&str>) -> Result<&str, CliError> {
+    value
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| CliError::InvalidInput("--content must contain task text".into()))
 }
 
 fn handle_pr_diff<O: Write>(request: &PrDiffRequest, stdout: &mut O) -> Result<(), CliError> {
@@ -1029,15 +1240,24 @@ fn write_pr_no_content_action<O: Write>(
         ),
     }
 }
-fn parse_parent_comment_id(parent: Option<&str>) -> Result<Option<u64>, CliError> {
-    let Some(parent) = optional_trimmed(parent) else {
-        return Ok(None);
-    };
 
-    let parent = parent
+fn review_id(name: &str, value: Option<&str>) -> Result<u64, CliError> {
+    let value = required_string(&format!("{name} is required"), value)?;
+    value
         .parse::<u64>()
-        .map_err(|_| CliError::InvalidInput("--parent must be a numeric comment ID".to_string()))?;
-    Ok(Some(parent))
+        .ok()
+        .filter(|id| *id > 0 && value.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or_else(|| CliError::InvalidInput(format!("{name} must be a positive integer")))
+}
+
+fn created_review_id(value: &Value, resource: &str) -> Result<u64, CliError> {
+    value["id"]
+        .as_u64()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| CliError::Api {
+            status: 201,
+            body: format!("expected a created {resource} with an ID"),
+        })
 }
 
 fn normalize_pr_option(flag: &str, value: &str, choices: &[&str]) -> Result<String, CliError> {

@@ -30,7 +30,7 @@ pub(super) fn apply_repository_target(
 ) -> Result<(), clap::Error> {
     match request {
         Request::Pr(request) => match request {
-            PrRequest::Help => unsupported_repository_target(),
+            PrRequest::Help | PrRequest::TaskHelp => unsupported_repository_target(),
             PrRequest::List(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
@@ -67,7 +67,12 @@ pub(super) fn apply_repository_target(
             PrRequest::CommentUpdate(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
-            PrRequest::CommentResolve(request) | PrRequest::CommentReopen(request) => {
+            PrRequest::CommentDelete(request)
+            | PrRequest::CommentResolve(request)
+            | PrRequest::CommentReopen(request) => {
+                set_repository_target(&mut request.workspace, &mut request.repo, target)
+            }
+            PrRequest::Task(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
             PrRequest::Comments(request) => {

@@ -84,9 +84,13 @@ Use `-R <workspace>/<repo>` with `pr`, `pipeline` or `commit` commands to select
 bb pr list
 bb pr comments 123
 bb pr comments 123 --comment-id 456 --output json
+bb pr comment 123 --path src/lib.rs --to 17 --content "Check this condition"
 bb pr comment 123 --content "Reply text" --parent 456
 bb pr comment-update 123 --comment-id 456 --content "Updated reply text"
 bb pr comment-resolve 123 --comment-id 456
+bb pr task create 123 --comment-id 456 --content "Test empty input"
+bb pr task list 123 --all
+bb pr task update 123 --task-id 789 --state RESOLVED
 bb pr create --title "My PR" --source feature --destination main
 bb pr create -R acme/widgets --source-repo dev/widgets --title "Add widgets" --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
@@ -152,7 +156,8 @@ bb completion zsh
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
-| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
+| `bb pr` | `list`, `get`, `create`, `update`, `merge`, `approve`, `unapprove`, `request-changes`, `remove-request-changes`, `decline`, `comment`, `comment-update`, `comment-delete`, `comment-resolve`, `comment-reopen`, `comments`, `diff`, `diffstat`, `statuses` (`checks`), `mergeability`, `activity` |
+| `bb pr task` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb commit` | `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb api` | Direct Bitbucket Cloud API requests |
@@ -165,7 +170,8 @@ bb completion zsh
 > - For a PR from a fork, use `-R` for the destination repository and `--source-repo` for the fork. Add `--draft` for a draft. Repeat `--reviewer <UUID>` for each reviewer or omit it to keep the default reviewers.
 > - Run `bb pr merge --help` for the available `--strategy` values. Omit the flag to use Bitbucket's default.
 > - Under `bb pr`, pass an existing PR ID positionally or with `--id` (`bb pr comments 123` and `bb pr comments --id 123` are equivalent). Use `--pr` for `bb pipeline run`.
-> - In `bb pr comments`, `comment-update`, `comment-resolve`, and `comment-reopen`, pass `--comment-id` to select a comment. `--id` always refers to the pull request.
+> - Use `--task-id` for a task and `--comment-id` for a comment. `--id` always refers to the pull request.
+> - Add `--path` to `bb pr comment` for a file-level comment. Add `--from` for an old line or `--to` for a new line. For replies, use `--parent` without a location.
 > - Pipeline commands targeting a run (`get`, `steps`, `log`, `stop`) accept a positional build number or `{uuid}`, or `--build`/`--uuid`.
 > - Combine `--output json` with `--json-fields` when scripts or agents only need a subset of fields.
 
@@ -181,7 +187,7 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 
 `bb pr checks` lists commit statuses. Use `bb pr mergeability` to inspect merge checks. Exit 0 means the query succeeded. A failed check blocks the merge only when `blocking` is `true`. An empty list or an unknown result cannot confirm that the PR can merge.
 
-`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+`pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit report delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For `--all`, `pr list --limit`, `pipeline list --limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Pagination requires a `values` array on each page. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
@@ -258,6 +264,8 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb pr create/update/merge/approve/unapprove/request-changes/remove-request-changes/decline` | `read:repository`, `read:pullrequest`, `write:pullrequest` |
 | [`bb pr comment`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-post) | `read:pullrequest:bitbucket` |
 | [`bb pr comment-update`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-put) | `read:pullrequest:bitbucket` |
+| [`bb pr comment-delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-comments-comment-id-delete) | `read:pullrequest:bitbucket` |
+| [`bb pr task list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-tasks-get) | `read:pullrequest:bitbucket` |
 | `bb pr comment-resolve/comment-reopen` | `read:repository`, `read:pullrequest` |
 | `bb pipeline list/get/steps/log` | `read:repository`, `read:pipeline` |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
