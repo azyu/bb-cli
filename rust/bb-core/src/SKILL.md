@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Use the local bb CLI for Bitbucket Cloud repositories, projects, webhooks, branches, tags, code search, snippets, pull requests, pipelines, commits and raw REST endpoints."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, projects, webhooks, branches, tags, code search, snippets, pull requests, pipelines, deployments, deployment environments, commits and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -23,7 +23,7 @@ bb version
 
 - Prefer `--output json` for automation.
 - Use `--json-fields` only on commands that explicitly support it.
-- For a single repository, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. This applies to `repo`, `branch`, `tag`, `pr`, `pipeline` and `commit`. Use `--workspace` alone for `repo list`, `project` and `snippet`.
+- For a single repository, pass either `-R <workspace>/<repo>` or both `--workspace` and `--repo`. This applies to `repo`, `branch`, `tag`, `pr`, `pipeline`, `deployment` and `commit`. Use `--workspace` alone for `repo list`, `project` and `snippet`.
 - Before any write operation, inspect the exact subcommand help in the current session and use only documented flags.
 - Existing-PR commands accept positional `ID` or `--id`; passing both is an error.
 - For `bb pr comments`, `ID`/`--id` always mean the pull request ID. Use `--comment-id` to target a single comment; never pass a comment ID via `--id`.
@@ -174,6 +174,14 @@ Use `bb pipeline log` for the whole step log. For `--log-uuid`, supply the step 
 
 Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSED` or `HALTED`. A successful request returns `http_status: 202` and an optional `location` in JSON. Check progress with `step get`. The CLI does not poll or retry. HTTP 409 means the current step state prevents a start.
 
+### deployment
+
+- Use `list` and `get UUID` (alias `view`) for deployment history. Use `environment list` and `environment get UUID` for environments. Use the UUID from the corresponding list, with or without braces. Both lists return one page unless you pass `--all`. Include `next` with `--fields` and `--all`.
+- `environment create --name NAME --type TEST` creates an environment. The other types are `STAGING` and `PRODUCTION`. HTTP 201 returns the environment.
+- `environment update UUID --input FILE` (alias `edit`) submits the complete JSON object to `/changes`. Use `--input -` for stdin. Cloud publishes no ordering fields. HTTP 202 with `state: "ACCEPTED"` confirms only submission. Use `environment get` to check the result.
+- `environment delete UUID` requires an explicit repository plus `--confirm WORKSPACE/REPO/UUID`. Repeat the exact UUID, including any braces. The CLI reads the environment first and exits 1 without a DELETE if it does not exist. It never prompts. Deletion needs both the read scope and the admin scope.
+- Use `read:pipeline:bitbucket` for API token reads or `pipeline` for access token reads. Writes require `admin:pipeline:bitbucket` for API tokens or `repository:admin` for access tokens. On HTTP 403 or 410 check permissions before another write. See [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517).
+
 ### commit
 
 - `list` covers all branches and tags. Pass `--revision` with a hash or an unencoded short ref name such as `feature/widgets`. `get <SHA>` (alias `view`) requires a hexadecimal hash.
@@ -255,6 +263,9 @@ bb pipeline log --help
 bb pipeline step start --help
 bb pipeline run --help
 bb pipeline stop --help
+bb deployment environment create --help
+bb deployment environment update --help
+bb deployment environment delete --help
 bb commit report put --help
 bb commit report annotation put --help
 bb commit report annotation bulk --help
@@ -305,6 +316,8 @@ bb pr comments 123 --comment-id 456 --workspace acme --repo widgets --output jso
 bb pr task list 123 -R acme/widgets --all --output json
 bb pr task get 123 -R acme/widgets --task-id 789 --output json
 bb pipeline list --workspace acme --repo widgets --output json
+bb deployment list -R acme/widgets --all --output json
+bb deployment environment list -R acme/widgets --output json
 bb pipeline get "{pipeline-uuid}" --workspace acme --repo widgets --output json
 bb pipeline log "{pipeline-uuid}" --workspace acme --repo widgets --step "{step-uuid}"
 bb commit list -R acme/widgets --revision feature/widgets --limit 10 --output json --json-fields hash,message

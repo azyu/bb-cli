@@ -13,7 +13,7 @@ This document is the contract baseline for `bb` command behavior.
   - `ssh://git@ssh.bitbucket.org/<workspace>/<repo>.git`
   - `ssh://git@bitbucket.org/<workspace>/<repo>.git`
 - Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
-- Single-repository `repo` operations and `branch`, `tag`, `pr`, `pipeline` and `commit` accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
+- Single-repository `repo` operations and `branch`, `tag`, `pr`, `pipeline`, `deployment` and `commit` accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
 - Profile selector: every command accepts global `--profile <name>`, before or after the subcommand (`bb --profile work pr list` and `bb pr list --profile work` are equivalent). It overrides the active profile for that invocation only. Two commands read it as their subject rather than as an override: `bb auth login` writes to it (falling back to `default`), and `bb auth switch` makes it active (required, missing value is a clap parse error)
 - Root help behavior: `bb` and top-level `bb --help` print the same top-level help with a short quick-start block for auth and common PR flows (`pr create`, `pr comments`) plus a note about `--output json`
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
@@ -895,6 +895,29 @@ Output and errors
   - Passing positional `<selector>` together with `--uuid` or `--build` -> non-zero exit
   - Invalid positional `<selector>`, `--uuid`, or `--build` value -> non-zero exit before any API request
   - Unsupported output -> non-zero exit
+
+## `bb deployment` and `bb deployment environment`
+
+Select the repository with `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Except for deletion, missing values come from the local Bitbucket origin. Use a workspace ID and repository slug or brace-wrapped UUIDs. Pass the deployment or environment UUID from the corresponding list, with or without braces.
+
+| Command after `bb deployment` | Behavior |
+|---|---|
+| `list` | Show `UUID`, `STATE`, `STATUS`, `ENVIRONMENT` and `RELEASE`. |
+| `get UUID` (alias `view`) | Show one deployment. The status gives the outcome of a completed deployment. |
+| `environment list` | Show `UUID`, `NAME` and `TYPE`. |
+| `environment get UUID` (alias `view`) | Show one environment. |
+| `environment create --name NAME --type TYPE` | Create an environment. Use `TEST`, `STAGING` or `PRODUCTION`, case-insensitive. |
+| `environment update UUID --input FILE` (alias `edit`) | Submit a change to `POST /environments/{environment_uuid}/changes`. Use `-` for stdin. |
+| `environment delete UUID --confirm WORKSPACE/REPO/UUID` | Repeat the full explicit target exactly, including any braces. The CLI reads the environment first and deletes it without another prompt. |
+
+- Both lists default to the first page and `--output table`. Use `--all` to follow every `next` link. Other commands default to `--output text`. All commands accept `--output json`.
+- All reads accept `--fields`. Include `next` without exclusions with `--all`. Each page or detail requires HTTP 200. JSON preserves the API objects and returns an array for lists. Invalid pages and conflicting identities fail without partial output.
+- Creation sends the nonblank name and the uppercase type in `environment_type.name`. Only HTTP 201 with the requested environment confirms creation. JSON includes the environment and adds `location` for a safe `Location` header. HTTP 400 or 409 can mean the name is taken. HTTP 400 can also mean the repository has reached its environment limit.
+- For `update`, provide the entire request as a nonempty JSON object. If present, `change` must be a nonempty object and `change.name` must be a nonblank string. Bitbucket determines which fields it accepts. The CLI preserves array order and adds no fields. The [API reference](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-deployments/) defines no change body or ordering fields. A [community example](https://community.atlassian.com/forums/discussion/1305657/post-method-docs-to-update-environment-seems-incomplete) uses `{"change":{"name":"Preview"}}`.
+- HTTP 202 exits 0 for acceptance only. JSON returns `workspace`, `repo`, `environment_uuid`, `state: "ACCEPTED"` and `http_status: 202`. Check the result with `environment get`. The CLI does not poll.
+- Before deletion, one GET must return HTTP 200 with the selected environment. Otherwise the command exits 1 without a DELETE. Bitbucket can answer HTTP 204 for a UUID that matches no environment. After the GET, only HTTP 204 confirms deletion. JSON returns `workspace`, `repo`, `environment_uuid`, `action: "deleted"` and `ok: true`. Both update and deletion omit braces from `environment_uuid`.
+- Missing arguments, duplicate selectors, incompatible flags and unsupported environment types exit 2. Invalid UUIDs, blank names, unusable input, unsupported output modes and mismatched confirmations fail before HTTP. Runtime errors exit 1. Writes never follow redirects or retry.
+- Reads need `read:pipeline:bitbucket` for API tokens and Forge or `pipeline` for access tokens, OAuth and Connect. Writes need `admin:pipeline:bitbucket` or `repository:admin` respectively. Deletion needs the read scope as well. Check those scopes on HTTP 403 or 410. [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517) schedules intermittent HTTP 410 responses for insufficient write permissions on January 17–28, 2027 UTC and continuous rejection from January 29.
 
 ## `bb commit`
 

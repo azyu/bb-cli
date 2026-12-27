@@ -851,6 +851,12 @@ fn help_contract_examples_parse_with_the_real_parser() {
         parse_from(["bb", "pipeline", "step", "start", "--help"])
             .unwrap_err()
             .to_string(),
+        parse_from(["bb", "deployment", "--help"])
+            .unwrap_err()
+            .to_string(),
+        parse_from(["bb", "deployment", "environment", "--help"])
+            .unwrap_err()
+            .to_string(),
         parse_from(["bb", "commit", "list", "--help"])
             .unwrap_err()
             .to_string(),

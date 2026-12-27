@@ -1370,6 +1370,8 @@ fn help_contract_limits_repository_to_supported_groups() {
         (&["skill"], false),
         (&["pr", "list"], true),
         (&["pipeline", "get"], true),
+        (&["deployment", "get"], true),
+        (&["deployment", "environment", "delete"], true),
         (&["commit", "report", "list"], true),
     ] {
         let output = bb_command().args(args).arg("--help").output().unwrap();
@@ -2048,6 +2050,9 @@ fn api_malformed_json_response_emits_internal_error() {
     );
     broken.assert();
 }
+
+#[path = "cli_smoke/deployments.rs"]
+mod deployments;
 
 #[path = "cli_smoke/pipeline_step.rs"]
 mod pipeline_step;

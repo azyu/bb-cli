@@ -6,9 +6,9 @@ use serde_json::{Map, Value};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_width::UnicodeWidthStr;
 
-use crate::RefKind;
 use crate::error::CliError;
 use crate::version;
+use crate::{DeploymentResource, RefKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorOutput {
@@ -66,7 +66,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  project    Manage workspace projects\n  webhook    Manage repository and workspace webhooks\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, webhook, branch, tag, pr, pipeline or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  project    Manage workspace projects\n  webhook    Manage repository and workspace webhooks\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  deployment Inspect deployments and manage environments\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, webhook, branch, tag, pr, pipeline, deployment or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
         version::display_version()
     )
 }
@@ -137,6 +137,41 @@ pub fn pipeline_step_usage() -> &'static str {
     "Pipeline step operations\n\nUsage:\n  bb pipeline step <command> <selector> --step <UUID> [options]\n\nCommands:\n  get (view)         Show step details\n  test-report        Show the test report summary\n  test-cases         List test cases (first page by default, --all for every page)\n  test-case-reasons  Show test output for --test-case <UUID>\n  start              Request a start for a paused or halted step (HTTP 202)\n"
 }
 
+pub(crate) fn deployment_usage(resource: DeploymentResource) -> &'static str {
+    match resource {
+        DeploymentResource::Deployment => "\
+Repository deployments
+
+Usage:
+  bb deployment <command> [options]
+
+Commands:
+  list [--all]    Show the first page or all deployments
+  get UUID        Show one deployment (alias: view)
+  environment     Inspect or manage deployment environments
+
+Select the repository with -R WORKSPACE/REPO or use the local Bitbucket origin.
+",
+        DeploymentResource::Environment => "\
+Deployment environments
+
+Usage:
+  bb deployment environment <command> [options]
+
+Commands:
+  list [--all]                    Show the first page or all environments
+  get UUID                        Show one environment (alias: view)
+  create --name NAME --type TYPE  Use TEST, STAGING or PRODUCTION
+  update UUID --input FILE        Submit a JSON change (alias: edit, - for stdin). HTTP 202 confirms acceptance only.
+  delete UUID                     Require an explicit repository and --confirm WORKSPACE/REPO/UUID
+
+Reads need read:pipeline:bitbucket or pipeline. Writes need admin:pipeline:bitbucket
+for API tokens or repository:admin for access tokens. Deletion needs the read scope as well.
+Check scopes on HTTP 403 or 410.
+",
+    }
+}
+
 pub fn commit_usage() -> &'static str {
     "Commit operations\n\nUsage:\n  bb commit <command>\n\nCommands:\n  list       List history across all refs or from --revision\n  get        Show a commit by hash (alias: view)\n  diff       Write raw diff bytes\n  diffstat   List changed files and line counts\n  patch      Write raw patch bytes or a patch series\n  comment    Manage comments on a specific commit\n  approve    Approve a commit with --commit <SHA>\n  unapprove  Withdraw your approval with --commit <SHA>\n  report     Manage Code Insights reports on a commit\n  status     Manage build statuses on a commit\n\nCompare one revision with its first parent or pass SOURCE..DESTINATION (source first).\n"
 }
@@ -189,7 +224,7 @@ pub fn bash_completion_script() -> &'static str {
     if [[ "$action" == report && "${COMP_WORDS[i]}" == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n "$action" ]]; then sub="${COMP_WORDS[i]}"; break; fi
     action="${COMP_WORDS[i]}"
-    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission ]] || break
+    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == deployment:environment ]] || break
   done
   if [[ "$group" == pipeline && "$action" == run ]]; then
     case "${prev}" in
@@ -219,6 +254,30 @@ pub fn bash_completion_script() -> &'static str {
       set:*) choices+=" --user --group --permission";;
       remove:*) choices+=" --user --group --confirm";;
       *) choices="list get set remove";;
+    esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
+    return
+  fi
+  if [[ "$group" == deployment ]]; then
+    [[ "$action" == environment ]] && action="environment:$sub"
+    choices="--workspace --repo -R --repository --profile --help"
+    case "$action:$prev" in
+      list:--output|environment:list:--output) choices="table json";;
+      *:--output) choices="text json";;
+      environment:create:--type) choices="TEST STAGING PRODUCTION";;
+      environment:update:--input|environment:edit:--input)
+        local file
+        COMPREPLY=()
+        while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
+        return
+        ;;
+      list:*|environment:list:*) choices+=" --all --fields --output";;
+      get:*|view:*|environment:get:*|environment:view:*) choices+=" --fields --output";;
+      environment:create:*) choices+=" --name --type --output";;
+      environment:update:*|environment:edit:*) choices+=" --input --output";;
+      environment:delete:*) choices+=" --confirm --output";;
+      environment:*) choices+=" list get view create update edit delete";;
+      *) choices+=" list get view environment";;
     esac
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
@@ -434,7 +493,7 @@ pub fn bash_completion_script() -> &'static str {
     pipeline)   COMPREPLY=($(compgen -W "list get steps step log run stop cancel" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
-  local cmds="auth api repo project webhook branch tag search snippet pr pipeline commit completion version skill help"
+  local cmds="auth api repo project webhook branch tag search snippet pr pipeline deployment commit completion version skill help"
   COMPREPLY=($(compgen -W "${cmds}" -- "${cur}"))
 }
 complete -F _bb_complete bb"#
@@ -454,7 +513,7 @@ _bb() {
     if [[ $action == report && $words[i] == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n $action ]]; then sub=$words[i]; break; fi
     action=$words[i]
-    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission ]] || break
+    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == deployment:environment ]] || break
   done
   if [[ $group == auth && $action == status ]]; then
     compadd -- --verify --profile --help
@@ -472,6 +531,25 @@ _bb() {
       set:*) subcmds+=(--user --group --permission);;
       remove:*) subcmds+=(--user --group --confirm);;
       *) subcmds=(list get set remove);;
+    esac
+    compadd -- $subcmds
+    return
+  fi
+  if [[ $group == deployment ]]; then
+    [[ $action == environment ]] && action="environment:$sub"
+    subcmds=(--workspace --repo -R --repository --profile --help)
+    case "$action:$words[CURRENT-1]" in
+      list:--output|environment:list:--output) subcmds=(table json);;
+      *:--output) subcmds=(text json);;
+      environment:create:--type) subcmds=(TEST STAGING PRODUCTION);;
+      environment:update:--input|environment:edit:--input) _files; return;;
+      list:*|environment:list:*) subcmds+=(--all --fields --output);;
+      get:*|view:*|environment:get:*|environment:view:*) subcmds+=(--fields --output);;
+      environment:create:*) subcmds+=(--name --type --output);;
+      environment:update:*|environment:edit:*) subcmds+=(--input --output);;
+      environment:delete:*) subcmds+=(--confirm --output);;
+      environment:*) subcmds+=(list get view create update edit delete);;
+      *) subcmds+=(list get view environment);;
     esac
     compadd -- $subcmds
     return
@@ -671,7 +749,7 @@ _bb() {
     list:*:--*) compadd -- --state; return;;
     merge:*:--*) compadd -- --strategy; return;;
   esac
-  commands=(auth api repo project webhook branch tag search snippet pr pipeline commit completion version skill help)
+  commands=(auth api repo project webhook branch tag search snippet pr pipeline deployment commit completion version skill help)
   if [[ $words[2] == pipeline && $words[3] == list && CURRENT -gt 3 ]]; then
     shift 2 words
     (( CURRENT -= 2 ))
@@ -713,7 +791,7 @@ compdef _bb bb"#
 }
 
 pub fn fish_completion_script() -> &'static str {
-    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo project webhook branch tag search snippet pr pipeline commit completion version skill help"
+    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo project webhook branch tag search snippet pr pipeline deployment commit completion version skill help"
 complete -c bb -f -n '__bb_repo_at auth group' -a "login status list switch logout"
 complete -c bb -f -n '__bb_repo_at auth status' -l verify -l help
 complete -c bb -n '__bb_repo_at auth status' -x -l profile
@@ -730,7 +808,7 @@ function __bb_repo_at
     argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
     if not set -q argv[1]
         contains -- group $wanted
-    else if contains -- "$kind:$argv[1]" commit:comment commit:report repo:fork repo:permission project:permission
+    else if contains -- "$kind:$argv[1]" commit:comment commit:report repo:fork repo:permission project:permission deployment:environment
         set -l resource $argv[1]
         argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
         set -l operation $argv[1]
@@ -748,6 +826,18 @@ function __bb_repo_at
         contains -- $argv[1] $wanted; or contains -- "$kind:$argv[1]" $wanted
     end
 end
+complete -c bb -f -n '__bb_repo_at deployment group' -a "list get view environment"
+complete -c bb -f -n '__bb_repo_at deployment environment' -a "list get view create update edit delete"
+complete -c bb -n '__bb_repo_at deployment' -x -s R -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__bb_repo_at deployment' -l help
+complete -c bb -f -n '__bb_repo_at deployment list environment:list' -l all
+complete -c bb -n '__bb_repo_at deployment list environment:list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at deployment list get view environment:list environment:get environment:view' -x -l fields
+complete -c bb -n '__bb_repo_at deployment get view environment:get environment:view environment:create environment:update environment:edit environment:delete' -x -l output -a "text json"
+complete -c bb -n '__bb_repo_at deployment environment:create' -x -l name
+complete -c bb -n '__bb_repo_at deployment environment:create' -x -l type -a "TEST STAGING PRODUCTION"
+complete -c bb -n '__bb_repo_at deployment environment:update environment:edit' -r -F -l input
+complete -c bb -n '__bb_repo_at deployment environment:delete' -x -l confirm
 complete -c bb -f -n '__bb_repo_at project group' -a "list get view create update edit delete permission"
 complete -c bb -n '__bb_repo_at project' -x -l workspace -l profile
 complete -c bb -f -n '__bb_repo_at project' -l help
@@ -908,6 +998,7 @@ pub fn powershell_completion_script() -> &'static str {
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','merge-status','merge-queue','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
     'pipeline'   = @('list','get','steps','step','log','run','stop','cancel')
+    'deployment' = @('list','get','view','environment')
     'commit'     = @('list','get','view','diff','diffstat','patch','report','status','comment','approve','unapprove')
     'completion' = @('bash','zsh','fish','powershell')
   }
@@ -929,7 +1020,7 @@ pub fn powershell_completion_script() -> &'static str {
     if ($action -eq 'report' -and $tokens[$i] -eq 'annotation') { $action = 'report:annotation'; continue }
     if ($action) { $sub = $tokens[$i]; break }
     $action = $tokens[$i]
-    if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork','repo:permission','project:permission') { break }
+    if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork','repo:permission','project:permission','deployment:environment') { break }
   }
   if ($group -eq 'auth' -and $action -eq 'status') {
     $choices = '--verify','--profile','--help'
@@ -950,6 +1041,30 @@ pub fn powershell_completion_script() -> &'static str {
         'set'    { '--user','--group','--permission' }
         'remove' { '--user','--group','--confirm' }
       }
+    }
+  } elseif ($group -eq 'deployment') {
+    if ($action -eq 'environment') { $action = "environment:$sub" }
+    $choices = '--workspace','--repo','-R','--repository','--profile','--help'
+    if ($previous.Extent.Text -eq '--output') {
+      $choices = if ($action -in 'list','environment:list') { 'table','json' } else { 'text','json' }
+    } elseif ($action -eq 'environment:create' -and $previous.Extent.Text -eq '--type') {
+      $choices = 'TEST','STAGING','PRODUCTION'
+    } elseif ($previous.Extent.Text -eq '--input') {
+      return
+    } elseif ($action -in 'list','environment:list') {
+      $choices += '--all','--fields','--output'
+    } elseif ($action -in 'get','view','environment:get','environment:view') {
+      $choices += '--fields','--output'
+    } elseif ($action -eq 'environment:create') {
+      $choices += '--name','--type','--output'
+    } elseif ($action -in 'environment:update','environment:edit') {
+      $choices += '--input','--output'
+    } elseif ($action -eq 'environment:delete') {
+      $choices += '--confirm','--output'
+    } elseif ($action -like 'environment:*') {
+      $choices += 'list','get','view','create','update','edit','delete'
+    } else {
+      $choices += $subcmds['deployment']
     }
   } elseif ($group -eq 'project') {
     $choices = '--workspace','--profile','--help'
@@ -1149,7 +1264,7 @@ pub fn powershell_completion_script() -> &'static str {
   } elseif ($tokens.Count -ge 2 -and $subcmds.ContainsKey($tokens[1])) {
     $choices = $subcmds[$tokens[1]]
   } else {
-    $choices = @('auth','api','repo','project','webhook','branch','tag','search','snippet','pr','pipeline','commit','completion','version','skill','help')
+    $choices = @('auth','api','repo','project','webhook','branch','tag','search','snippet','pr','pipeline','deployment','commit','completion','version','skill','help')
   }
   $choices |
     Where-Object { $_ -like "$wordToComplete*" } |
@@ -1695,6 +1810,60 @@ pub fn render_pr_activity_table(values: &[Value]) -> String {
         "{}\n",
         render_table(&["TYPE", "USER", "CREATED AT", "DETAIL"], &rows)
     )
+}
+
+fn deployment_fields(resource: DeploymentResource) -> &'static [(&'static str, &'static str)] {
+    match resource {
+        DeploymentResource::Deployment => &[
+            ("State", "/state/name"),
+            ("Status", "/state/status/name"),
+            ("Environment", "/environment/name"),
+            ("Release", "/release/name"),
+        ],
+        DeploymentResource::Environment => &[("Name", "/name"), ("Type", "/environment_type/name")],
+    }
+}
+
+pub(crate) fn deployment_table(resource: DeploymentResource, values: &[Value]) -> String {
+    let fields = deployment_fields(resource);
+    let mut headers = vec!["UUID".to_string()];
+    headers.extend(fields.iter().map(|(label, _)| label.to_ascii_uppercase()));
+    let rows = values
+        .iter()
+        .map(|value| {
+            let mut row = vec![value["uuid"].as_str().unwrap_or("-").to_owned()];
+            row.extend(fields.iter().map(|(_, path)| {
+                compact_text(
+                    value.pointer(path).and_then(Value::as_str).unwrap_or("-"),
+                    80,
+                )
+            }));
+            row
+        })
+        .collect::<Vec<_>>();
+    render_table(
+        &headers.iter().map(String::as_str).collect::<Vec<_>>(),
+        &rows,
+    )
+}
+
+pub(crate) fn deployment_detail(
+    stdout: &mut impl Write,
+    resource: DeploymentResource,
+    value: &Value,
+    uuid: &str,
+) -> Result<(), CliError> {
+    let title = match resource {
+        DeploymentResource::Deployment => "Deployment",
+        DeploymentResource::Environment => "Environment",
+    };
+    writeln!(stdout, "{title} {}", value["uuid"].as_str().unwrap_or(uuid))?;
+    for (label, path) in deployment_fields(resource) {
+        if let Some(field) = value.pointer(path).and_then(Value::as_str) {
+            writeln!(stdout, "{label}: {field}")?;
+        }
+    }
+    Ok(())
 }
 
 pub fn render_pipeline_table(values: &[Value]) -> String {
