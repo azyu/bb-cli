@@ -134,6 +134,7 @@ pub(super) fn apply_repository_target(
             CommitRequest::Help
             | CommitRequest::CommentHelp
             | CommitRequest::ReportHelp
+            | CommitRequest::AnnotationHelp
             | CommitRequest::StatusHelp => unsupported_repository_target(),
             CommitRequest::Review(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
@@ -142,6 +143,9 @@ pub(super) fn apply_repository_target(
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
             CommitRequest::Report(request) => {
+                set_repository_target(&mut request.workspace, &mut request.repo, target)
+            }
+            CommitRequest::Annotation(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
             CommitRequest::Status(request) => {

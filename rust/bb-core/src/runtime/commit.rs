@@ -18,6 +18,7 @@ use super::support::{
     set_optional_string,
 };
 
+mod annotation;
 mod history;
 mod review;
 
@@ -37,6 +38,10 @@ pub(super) fn handle_commit<R: Read, O: Write>(
             write!(stdout, "{}", render::commit_report_usage()).map_err(CliError::from)
         }
         CommitRequest::Report(request) => handle_commit_report(request, stdin, stdout),
+        CommitRequest::AnnotationHelp => {
+            write!(stdout, "{}", render::commit_annotation_usage()).map_err(CliError::from)
+        }
+        CommitRequest::Annotation(request) => annotation::handle_annotation(request, stdin, stdout),
         CommitRequest::StatusHelp => {
             write!(stdout, "{}", render::commit_status_usage()).map_err(CliError::from)
         }

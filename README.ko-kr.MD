@@ -149,6 +149,19 @@ bb commit approve --commit 110daa97
 
 `bb commit comment delete`는 `--comment-id`로 지정한 댓글을 확인 없이 삭제합니다. `bb commit unapprove`는 본인의 커밋 승인을 취소합니다. PR 승인에는 영향을 주지 않습니다.
 
+#### Code Insights 리포트에 주석 추가
+
+`--commit`과 `--id`로 기존 리포트를 선택하세요. 주석 1개를 지정할 때는 `--annotation-id`를 쓰세요. 다음 예시는 `src/lib.rs`의 42번째 줄에 주석을 추가합니다.
+
+```bash
+printf '%s\n' '{"annotation_type":"BUG","summary":"반환값을 확인하세요","path":"src/lib.rs","line":42}' | bb commit report annotation put --commit 110daa97 --id lint --annotation-id lint-42 --input -
+bb commit report annotation list --commit 110daa97 --id lint --all
+bb commit report annotation get --commit 110daa97 --id lint --annotation-id lint-42 --output json
+bb commit report annotation bulk --commit 110daa97 --id lint --input ./findings.json
+```
+
+`bulk`에는 객체 1~100개를 담은 JSON 배열을 전달하세요. 객체마다 `annotation_type`과 `summary`가 필요합니다. `external_id`는 객체마다 다른 값을 지정하세요. 파일 전체에 주석을 달려면 `line`을 생략하세요. 리포트 전체에 주석을 달려면 `path`와 `line`을 모두 생략하세요. `annotation delete`는 선택한 주석만 삭제합니다.
+
 #### 파이프라인 단계 조회와 재개
 
 `steps`로 단계 UUID를 확인하세요. 실패한 테스트 케이스의 UUID는 `test-cases --all`로 찾을 수 있습니다.
@@ -233,6 +246,7 @@ bb completion zsh
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
 | `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `approve`, `unapprove`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb commit comment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
+| `bb commit report annotation` | `list`, `get`, `put`, `bulk`, `delete` |
 | `bb api` | Bitbucket Cloud raw API 엔드포인트 직접 호출 |
 | `bb completion` | `bash`, `zsh`, `fish`, `powershell` |
 | `bb version` | 빌드 정보 출력 |
@@ -243,7 +257,7 @@ bb completion zsh
 > - 포크에서 PR을 만들 때는 `-R`로 대상 저장소를 지정하세요. 포크는 `--source-repo`로 지정합니다. 초안으로 만들려면 `--draft`를 추가하세요. 리뷰어마다 `--reviewer <UUID>`를 한 번씩 쓰세요. 이 옵션을 생략하면 기본 리뷰어를 유지합니다.
 > - `bb pr merge --help`에서 `--strategy`에 쓸 수 있는 값을 확인하세요. 이 옵션을 생략하면 Bitbucket의 기본 병합 전략을 사용합니다.
 > - `bb pr`에서 기존 PR ID는 위치 인자(`<id>`)나 `--id`로 넘길 수 있습니다. `bb pr comments 123`과 `bb pr comments --id 123`은 같게 동작합니다. `bb pipeline run`에서는 `--pr`을 쓰세요.
-> - 리뷰 작업은 `--task-id`로 지정하세요. 댓글은 `--comment-id`로 지정합니다. `--id`는 항상 PR ID입니다.
+> - `bb pr`에서 `--id`는 PR ID입니다. 리뷰 작업은 `--task-id`로 지정하세요. 댓글은 `--comment-id`로 지정하세요.
 > - `bb pr comment`에 `--path`만 추가하면 파일 전체에 댓글을 답니다. 변경 전 줄은 `--from`, 변경 후 줄은 `--to`로 지정하세요. 답글을 쓸 때는 위치 옵션을 빼고 `--parent`를 쓰세요.
 > - 특정 파이프라인을 대상으로 하는 명령(`get`, `steps`, `step` 하위 명령, `log`, `stop`)은 위치 인자(빌드 번호 또는 `{uuid}`)나 `--build`/`--uuid`로 대상을 지정합니다.
 > - 스크립트나 에이전트가 응답의 일부 필드만 필요하다면 `--output json`과 `--json-fields`를 함께 쓰세요.
@@ -264,7 +278,7 @@ bb completion zsh
 
 `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
-`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
+`branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
 GET 요청에 `--all`, `--limit`, `api --paginate`를 쓸 때는 `--fields`를 생략하거나 제외 항목 없이 `next`를 포함하세요. GET 응답의 각 페이지에는 `values` 배열이 필요합니다. `bb search code`에 `--limit`이나 `--all`을 지정하면 POST 요청에 커서를 넣어 다음 페이지를 조회합니다. `bb api --paginate`는 입력 본문이 없는 GET만 지원합니다. 절대 URL, 다음 페이지 링크, 리디렉션 대상의 스킴·호스트·포트는 설정한 API 주소와 일치해야 합니다.
 
@@ -359,6 +373,7 @@ bb auth status --profile work
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
+| [`bb commit report annotation list/get/put/bulk/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/) | `read:repository:bitbucket` |
 | `bb commit status list/get/create/update` | `read:repository` |
 | [`bb commit comment list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit approve` | `read:repository:bitbucket`, `write:repository:bitbucket` |

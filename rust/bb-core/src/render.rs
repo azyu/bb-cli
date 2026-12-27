@@ -130,7 +130,11 @@ pub fn commit_comment_usage() -> &'static str {
 }
 
 pub fn commit_report_usage() -> &'static str {
-    "Code Insights report operations\n\nUsage:\n  bb commit report <command> --commit <SHA> [--id <REPORT_ID>]\n\nCommands:\n  list    List reports on a commit\n  get     Get a report\n  put     Create or update a report from a JSON body\n  delete  Delete a report\n"
+    "Code Insights report operations\n\nUsage:\n  bb commit report <command> --commit <SHA> [--id <REPORT_ID>]\n\nCommands:\n  list        List reports on a commit\n  get         Get a report\n  put         Create or update a report from a JSON body\n  delete      Delete a report\n  annotation  Manage findings on an existing report\n"
+}
+
+pub(crate) fn commit_annotation_usage() -> &'static str {
+    "Code Insights report annotations\n\nUsage:\n  bb commit report annotation <command> --commit <SHA> --id <REPORT_ID> [options]\n\nCommands:\n  list [--all]                 List findings (first page by default)\n  get --annotation-id <ID>     Show one annotation\n  put --annotation-id <ID>     Save one JSON object\n  bulk                         Submit an array of 1–100 annotations with unique external_id values\n  delete --annotation-id <ID>  Delete one annotation without prompting\n\nFor put and bulk, use --input <FILE> (- for stdin). Each annotation needs annotation_type and summary.\n"
 }
 
 pub fn commit_status_usage() -> &'static str {
@@ -178,9 +182,10 @@ pub fn bash_completion_script() -> &'static str {
       --*=*|-R?*) continue;;
     esac
     if [[ -z "$group" ]]; then group="${COMP_WORDS[i]}"; continue; fi
+    if [[ "$action" == report && "${COMP_WORDS[i]}" == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n "$action" ]]; then sub="${COMP_WORDS[i]}"; break; fi
     action="${COMP_WORDS[i]}"
-    [[ "$group" == commit && "$action" == comment ]] || break
+    [[ "$group" == commit && ( "$action" == comment || "$action" == report ) ]] || break
   done
   if [[ "$group" == commit ]]; then
     choices="--workspace --repo -R --repository --profile --help"
@@ -212,7 +217,26 @@ pub fn bash_completion_script() -> &'static str {
           *) [[ "$action" == comment ]] && choices="list get view create update edit delete";;
         esac
         ;;
-      report:*)   choices="list get put delete";;
+      report:annotation:*)
+        choices+=" --commit --id --output"
+        case "$sub:$prev" in
+          list:--output) choices="table json";;
+          *:--output)    choices="text json";;
+          *:--input)
+            local file
+            COMPREPLY=()
+            while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
+            return
+            ;;
+          list:*)   choices+=" --all --fields";;
+          get:*)    choices+=" --annotation-id --fields";;
+          put:*)    choices+=" --annotation-id --input";;
+          bulk:*)   choices+=" --input";;
+          delete:*) choices+=" --annotation-id";;
+          *)        choices="list get put bulk delete";;
+        esac
+        ;;
+      report:*)   choices="list get put delete annotation";;
       status:*)   choices="list get view create update edit";;
       *)          choices="list get view diff diffstat patch report status comment approve unapprove";;
     esac
@@ -324,9 +348,10 @@ _bb() {
       --*=*|-R?*) continue;;
     esac
     if [[ -z $group ]]; then group=$words[i]; continue; fi
+    if [[ $action == report && $words[i] == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n $action ]]; then sub=$words[i]; break; fi
     action=$words[i]
-    [[ $group == commit && $action == comment ]] || break
+    [[ $group == commit && ( $action == comment || $action == report ) ]] || break
   done
   if [[ $group == commit ]]; then
     subcmds=(--workspace --repo -R --repository --profile --help)
@@ -353,7 +378,21 @@ _bb() {
           *) [[ $action == comment ]] && subcmds=(list get view create update edit delete);;
         esac
         ;;
-      report:*)   subcmds=(list get put delete);;
+      report:annotation:*)
+        subcmds+=(--commit --id --output)
+        case "$sub:${words[CURRENT-1]}" in
+          list:--output) subcmds=(table json);;
+          *:--output)    subcmds=(text json);;
+          *:--input)     _files; return;;
+          list:*)   subcmds+=(--all --fields);;
+          get:*)    subcmds+=(--annotation-id --fields);;
+          put:*)    subcmds+=(--annotation-id --input);;
+          bulk:*)   subcmds+=(--input);;
+          delete:*) subcmds+=(--annotation-id);;
+          *)        subcmds=(list get put bulk delete);;
+        esac
+        ;;
+      report:*)   subcmds=(list get put delete annotation);;
       status:*)   subcmds=(list get view create update edit);;
       *)          subcmds=(list get view diff diffstat patch report status comment approve unapprove);;
     esac
@@ -503,12 +542,19 @@ function __bb_repo_at
     argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
     if not set -q argv[1]
         contains -- group $wanted
-    else if test "$kind" = commit; and test "$argv[1]" = comment
+    else if test "$kind" = commit; and contains -- "$argv[1]" comment report
+        set -l resource $argv[1]
         argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
-        if set -q argv[1]
-            contains -- "comment:$argv[1]" $wanted
+        set -l operation $argv[1]
+        if test "$resource" = report; and test "$operation" = annotation
+            set resource annotation
+            argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
+            set operation $argv[1]
+        end
+        if set -q operation[1]
+            contains -- "$resource:$operation" $wanted
         else
-            contains -- comment $wanted
+            contains -- "$resource" $wanted
         end
     else
         contains -- $argv[1] $wanted; or contains -- "$kind:$argv[1]" $wanted
@@ -574,7 +620,16 @@ complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcomm
 complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -x -l output -a "text json"
 complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -l help
 complete -c bb -f -n '__bb_repo_at commit group' -a "list get view diff diffstat patch report status comment approve unapprove"
-complete -c bb -f -n '__bb_repo_at commit report' -a "list get put delete"
+complete -c bb -f -n '__bb_repo_at commit report' -a "list get put delete annotation"
+complete -c bb -f -n '__bb_repo_at commit annotation' -a "list get put bulk delete"
+complete -c bb -n '__bb_repo_at commit annotation:list annotation:get annotation:put annotation:bulk annotation:delete' -x -s R -l repository -l profile -l workspace -l repo -l commit -l id
+complete -c bb -f -n '__bb_repo_at commit annotation:list annotation:get annotation:put annotation:bulk annotation:delete' -l help
+complete -c bb -f -n '__bb_repo_at commit annotation:list' -l all
+complete -c bb -n '__bb_repo_at commit annotation:list annotation:get' -x -l fields
+complete -c bb -n '__bb_repo_at commit annotation:get annotation:put annotation:delete' -x -l annotation-id
+complete -c bb -n '__bb_repo_at commit annotation:put annotation:bulk' -r -F -l input
+complete -c bb -n '__bb_repo_at commit annotation:list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at commit annotation:get annotation:put annotation:bulk annotation:delete' -x -l output -a "text json"
 complete -c bb -f -n '__bb_repo_at commit status' -a "list get view create update edit"
 complete -c bb -n '__bb_repo_at commit list get view diff diffstat patch' -x -s R -l workspace -l repo -l repository -l profile
 complete -c bb -f -n '__bb_repo_at commit list get view diff diffstat patch' -l help
@@ -615,7 +670,7 @@ pub fn powershell_completion_script() -> &'static str {
     'completion' = @('bash','zsh','fish','powershell')
   }
   $commitSubcmds = @{
-    'report' = @('list','get','put','delete')
+    'report' = @('list','get','put','delete','annotation')
     'status' = @('list','get','view','create','update','edit')
   }
   $pipelineIndex = [array]::IndexOf($tokens, 'pipeline')
@@ -629,9 +684,10 @@ pub fn powershell_completion_script() -> &'static str {
     if ($tokens[$i] -in '-R','--repository','--profile','--workspace','--repo') { $i++; continue }
     if ($tokens[$i] -match '^--.+=' -or $tokens[$i] -like '-R?*') { continue }
     if (!$group) { $group = $tokens[$i]; continue }
+    if ($action -eq 'report' -and $tokens[$i] -eq 'annotation') { $action = 'report:annotation'; continue }
     if ($action) { $sub = $tokens[$i]; break }
     $action = $tokens[$i]
-    if ($group -ne 'commit' -or $action -ne 'comment') { break }
+    if ($group -ne 'commit' -or $action -notin 'comment','report') { break }
   }
   if ($group -eq 'commit') {
     if ($action -in 'report','status') {
@@ -640,8 +696,19 @@ pub fn powershell_completion_script() -> &'static str {
       $choices = 'true','false'
     } elseif ($previous.Extent.Text -eq '--output') {
       $choices = if ($action -in 'list','diffstat' -or $sub -eq 'list') { 'table','json' } else { 'text','json' }
-    } elseif ($action -eq 'comment' -and $previous.Extent.Text -eq '--input') {
+    } elseif ($action -in 'comment','report:annotation' -and $previous.Extent.Text -eq '--input') {
       return
+    } elseif ($action -eq 'report:annotation' -and (!$sub -or $sub -eq $wordToComplete)) {
+      $choices = 'list','get','put','bulk','delete'
+    } elseif ($action -eq 'report:annotation') {
+      $choices = '--commit --id --output --workspace --repo -R --repository --profile --help' -split ' '
+      $choices += switch ($sub) {
+        'list'   { '--all','--fields' }
+        'get'    { '--annotation-id','--fields' }
+        'put'    { '--annotation-id','--input' }
+        'bulk'   { '--input' }
+        'delete' { '--annotation-id' }
+      }
     } elseif ($action -eq 'comment' -and (!$sub -or $sub -eq $wordToComplete)) {
       $choices = 'list','get','view','create','update','edit','delete'
     } elseif ($action -in 'comment','approve','unapprove') {
@@ -1462,6 +1529,69 @@ pub fn render_commit_report_table(values: &[Value]) -> String {
         "{}\n",
         render_table(&["ID", "RESULT", "TYPE", "TITLE", "UPDATED AT"], &rows)
     )
+}
+
+fn annotation_location(value: &Value) -> Option<String> {
+    let path = value["path"].as_str().filter(|s| !s.is_empty())?;
+    Some(match value["line"].as_u64().filter(|n| *n > 0) {
+        Some(line) => format!("{path}:{line}"),
+        None => path.to_owned(),
+    })
+}
+
+pub(crate) fn annotation_table(values: &[Value]) -> String {
+    let rows = values
+        .iter()
+        .map(|value| {
+            vec![
+                first_string_field(value, &[&["external_id"], &["uuid"]])
+                    .unwrap_or("-")
+                    .to_owned(),
+                value["annotation_type"].as_str().unwrap_or("-").to_owned(),
+                value["severity"].as_str().unwrap_or("-").to_owned(),
+                value["result"].as_str().unwrap_or("-").to_owned(),
+                annotation_location(value).unwrap_or_else(|| "-".into()),
+                compact_text(value["summary"].as_str().unwrap_or_default(), 80),
+            ]
+        })
+        .collect::<Vec<_>>();
+    render_table(
+        &["ID", "TYPE", "SEVERITY", "RESULT", "LOCATION", "SUMMARY"],
+        &rows,
+    )
+}
+
+pub(crate) fn write_annotation(
+    stdout: &mut impl Write,
+    value: &Value,
+    id: &str,
+    saved: bool,
+) -> Result<(), CliError> {
+    let title = if saved {
+        "Saved annotation"
+    } else {
+        "Annotation"
+    };
+    writeln!(
+        stdout,
+        "{title} {id}: {}",
+        value["summary"].as_str().unwrap_or("-")
+    )?;
+    if let Some(location) = annotation_location(value) {
+        writeln!(stdout, "Location: {location}")?;
+    }
+    for (label, key) in [
+        ("Type", "annotation_type"),
+        ("Severity", "severity"),
+        ("Result", "result"),
+        ("Details", "details"),
+        ("Link", "link"),
+    ] {
+        if let Some(s) = value[key].as_str().filter(|s| !s.is_empty()) {
+            writeln!(stdout, "{label}: {s}")?;
+        }
+    }
+    Ok(())
 }
 
 pub fn string_field<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {

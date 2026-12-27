@@ -779,7 +779,7 @@ Send one JSON `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WO
 
 ## `bb commit`
 
-Use `-R WORKSPACE/REPO`, `--workspace` and `--repo`, or the local Bitbucket origin. `bb commit`, `bb commit comment`, `bb commit report` and `bb commit status` without a subcommand print their usage.
+Use `-R WORKSPACE/REPO`, `--workspace` and `--repo`, or the local Bitbucket origin. `bb commit`, `bb commit comment`, `bb commit report`, `bb commit report annotation` and `bb commit status` without a subcommand print their usage.
 
 `list` and `diffstat` return the first page by default. Use `--all` for every page or `-L, --limit <N>` for up to N items. Empty JSON lists return `[]`. A nonpositive limit or combining the two flags exits 2.
 
@@ -808,7 +808,7 @@ Use a single revision for changes against its first parent. A pair uses `SOURCE.
 Shared flags for every `bb commit report` subcommand:
 - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url` (or `-R WORKSPACE/REPO`)
 - `--commit <SHA>` (required): hexadecimal commit hash. Local `HEAD` is never used as a default, so a report cannot land on an unpushed commit.
-- `--id <REPORT_ID>` (required except for `list`): the report's external id or UUID. Only ASCII letters, digits, `-`, `_`, `.`, `~`, `{`, `}` are accepted, and `.`/`..` are rejected, because the id is a URL path segment and the HTTP client treats `\` as `/` and resolves dot segments (a blocklist let `..\..\widgets` retarget a DELETE at the repository). Ids outside this set need `bb api`.
+- `--id <REPORT_ID>` (required except for `bb commit report list`): the report's external id or UUID. Only ASCII letters, digits, `-`, `_`, `.`, `~`, `{`, `}` are accepted, and `.`/`..` are rejected, because the id is a URL path segment and the HTTP client treats `\` as `/` and resolves dot segments (a blocklist let `..\..\widgets` retarget a DELETE at the repository). Ids outside this set need `bb api`.
 - `--commit` and `--id` are validated before config is read or any request is sent.
 
 ### `bb commit report list`
@@ -860,6 +860,25 @@ Shared flags for every `bb commit report` subcommand:
   - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing `--commit` or `--id`, or an invalid value -> non-zero exit
   - API error -> non-zero exit with HTTP status
+
+### `bb commit report annotation`
+
+Every command requires `--commit <SHA>` (1–40 hexadecimal characters) and `--id <REPORT_ID>` for the existing report. Use `--annotation-id <ANNOTATION_ID>` for one finding. Each ID can be an external ID or a UUID. The report ID character rules also apply to annotation IDs and input `external_id` values.
+
+| Command | Request and output |
+|---|---|
+| `list` | Fetch the first page or use `--all` to follow `next`. The default table shows `ID`, `TYPE`, `SEVERITY`, `RESULT`, `LOCATION` and `SUMMARY`. JSON returns an array. |
+| `get --annotation-id <ID>` | Show the finding and its location, when present. JSON returns the annotation object. |
+| `put --annotation-id <ID> --input <FILE>` | Create or update one annotation from a JSON object. A supplied external ID must agree with an external ID selector. JSON returns the saved object. |
+| `bulk --input <FILE>` | Send one POST with a bare JSON array of 1–100 annotations. Each needs a distinct `external_id`. Text reports the count. JSON returns the saved array in server order. |
+| `delete --annotation-id <ID>` | Delete one annotation without prompting. Only HTTP 204 confirms deletion. JSON returns `{"commit":"110daa97","id":"lint","annotation_id":"lint-42","action":"deleted","ok":true}` for those IDs. |
+
+- `list` accepts `--output table|json`. The other commands accept `--output text|json`. The first format is the default. Use `--fields` on `list` or `get` for a partial API response. Include `next` with `--all`.
+- `--input -` reads JSON from stdin. Require a nonblank `summary` and an `annotation_type` of `VULNERABILITY`, `CODE_SMELL` or `BUG`. Optional `severity` accepts `CRITICAL`, `HIGH`, `MEDIUM` or `LOW`. Optional `result` accepts `PASSED`, `FAILED`, `IGNORED` or `SKIPPED`.
+- Omit `path` for a report-wide finding. Supply a repository-relative `path` for a file. An explicit `line` must be a positive integer. The table shows `path:line` for a line finding and `path` for a file finding. The ID column prefers `external_id` over `uuid`.
+- Missing required flags or an option on the wrong command exit 2. Invalid values and malformed input exit 1 before any request. Failed reads emit no partial results. Writes reject redirects. Check the report before retrying an unconfirmed write.
+
+### `bb commit status`
 
 Shared flags for every `bb commit status` subcommand:
 - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url` (or `-R WORKSPACE/REPO`)

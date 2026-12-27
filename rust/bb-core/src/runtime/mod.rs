@@ -198,6 +198,9 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Commit(CommitRequest::Report(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")
         }
+        Request::Commit(CommitRequest::Annotation(req)) => {
+            req.output.trim().eq_ignore_ascii_case("json")
+        }
         Request::Commit(CommitRequest::Status(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")
         }

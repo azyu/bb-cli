@@ -744,6 +744,39 @@ pub struct CommitReportRequest {
     pub profile: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct CommitAnnotationRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub commit: String,
+    pub report_id: String,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: CommitAnnotationAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum CommitAnnotationAction {
+    List {
+        all: bool,
+        fields: Option<String>,
+    },
+    Get {
+        annotation_id: String,
+        fields: Option<String>,
+    },
+    Put {
+        annotation_id: String,
+        input: String,
+    },
+    Bulk {
+        input: String,
+    },
+    Delete {
+        annotation_id: String,
+    },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitStatusAction {
     List,
@@ -822,6 +855,8 @@ pub enum CommitRequest {
     Review(CommitReviewRequest),
     ReportHelp,
     Report(CommitReportRequest),
+    AnnotationHelp,
+    Annotation(CommitAnnotationRequest),
     StatusHelp,
     Status(CommitStatusRequest),
 }

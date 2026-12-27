@@ -54,7 +54,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -149,6 +149,8 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 - `approve` and `unapprove` affect only your approval of `--commit <hex>`. PR approvals are separate. Commit review writes reject redirects. Check the commit before retrying an unconfirmed write.
 - API tokens need `read:repository:bitbucket` for commit comments, `read:repository:bitbucket` and `write:repository:bitbucket` for approval, and `write:repository:bitbucket` to withdraw approval.
 - `report list`, `report get`, `report put`, `report delete` - Code Insights reports on a commit.
+- `report annotation list|get|put|bulk|delete` requires `--commit <hex>` and `--id <REPORT_ID>` for the existing report. Use `list --all` to find annotation IDs across pages. Pass `--annotation-id` for `get`, `put` and `delete`. Deletion needs no confirmation.
+- `put` reads one JSON object with `--input <file|->`. `bulk` reads a bare array of 1–100 objects with distinct `external_id` values. Each finding needs `annotation_type` and `summary`. Add a repository-relative `path` for a file and a positive `line` for a specific line. Check the report before retrying a failed write.
 - `status list`, `status get` (alias: `view`), `status create`, `status update` (alias: `edit`) - Build statuses on a commit.
 
 ### api
@@ -198,6 +200,9 @@ bb pipeline step start --help
 bb pipeline run --help
 bb pipeline stop --help
 bb commit report put --help
+bb commit report annotation put --help
+bb commit report annotation bulk --help
+bb commit report annotation delete --help
 bb commit status create --help
 bb commit comment create --help
 bb commit comment update --help
@@ -243,6 +248,8 @@ bb commit diffstat 3a8b42..9ff173 -R acme/widgets --all --output json
 bb commit diff 3a8b42..9ff173 -R acme/widgets --topic false > changes.diff
 bb commit patch 3a8b42..9ff173 -R acme/widgets > changes.patch
 bb commit report list --workspace acme --repo widgets --commit 110daa97 --output json
+bb commit report annotation list -R acme/widgets --commit 110daa97 --id lint --all --output json
+bb commit report annotation get -R acme/widgets --commit 110daa97 --id lint --annotation-id lint-42 --output json
 bb commit status list --workspace acme --repo widgets --commit 110daa97 --output json
 bb commit status get --workspace acme --repo widgets --commit 110daa97 --key ci-build --output json
 bb commit comment list -R acme/widgets --commit 110daa97 --all --output json
@@ -267,6 +274,8 @@ bb pipeline run -R acme/widgets --pr 3 --source topic --commit 1a372fc --destina
 bb pipeline stop 14588 --workspace acme --repo widgets --output json
 bb pipeline step start 14588 --step "{step-uuid}" -R acme/widgets --output json
 bb commit report put --workspace acme --repo widgets --commit 110daa97 --id mysystem-001 --input ./report.json
+bb commit report annotation put -R acme/widgets --commit 110daa97 --id lint --annotation-id lint-42 --input ./finding.json
+bb commit report annotation bulk -R acme/widgets --commit 110daa97 --id lint --input ./findings.json
 bb commit status create --workspace acme --repo widgets --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 bb commit status update --workspace acme --repo widgets --commit 110daa97 --key ci-build --state FAILED --url https://ci.example.com/builds/123
 bb commit comment create -R acme/widgets --commit 110daa97 --parent 7 --content "Added a test"

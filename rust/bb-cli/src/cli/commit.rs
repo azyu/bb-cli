@@ -5,6 +5,8 @@ use bb_core::{
 };
 use clap::{Args, Subcommand};
 
+mod annotation;
+
 #[derive(Debug, Subcommand)]
 pub(super) enum CommitCommands {
     /// List repository history across all branches and tags or from one revision
@@ -219,6 +221,8 @@ pub(super) enum ReportCommands {
     Put(ReportPutArgs),
     /// Delete a report
     Delete(ReportDeleteArgs),
+    /// Manage findings on an existing Code Insights report
+    Annotation(annotation::AnnotationArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -528,6 +532,7 @@ fn map_report_request(command: Option<ReportCommands>, profile: Option<String>) 
         return Request::Commit(CommitRequest::ReportHelp);
     };
     let (action, target, id, input, output, all, fields) = match command {
+        ReportCommands::Annotation(args) => return Request::Commit(args.into_request(profile)),
         ReportCommands::List(args) => (
             CommitReportAction::List,
             args.target,

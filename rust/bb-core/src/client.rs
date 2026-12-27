@@ -337,6 +337,16 @@ impl Client {
         Ok(())
     }
 
+    pub(crate) fn post_annotations(&self, path: &str, body: Value) -> Result<Vec<Value>, CliError> {
+        let response = self.send_url_with_redirects(
+            Method::POST,
+            self.request_url(path, &[])?,
+            Some(RequestBody::Json(body)),
+            false,
+        )?;
+        decode_json(expect_status(response, StatusCode::OK)?)
+    }
+
     pub(crate) fn write_commit_comment(
         &self,
         method: Method,

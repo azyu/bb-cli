@@ -839,7 +839,13 @@ fn help_contract_examples_parse_with_the_real_parser() {
         parse_from(["bb", "auth", "switch", "--help"])
             .unwrap_err()
             .to_string(),
-    ] {
+    ]
+    .into_iter()
+    .chain(["list", "get", "put", "bulk", "delete"].map(|action| {
+        parse_from(["bb", "commit", "report", "annotation", action, "--help"])
+            .unwrap_err()
+            .to_string()
+    })) {
         let mut checked = 0;
         for line in help.lines() {
             let command = line.rsplit(" | ").next().unwrap().trim();
