@@ -104,7 +104,7 @@ This document is the contract baseline for `bb` command behavior.
   - `--file <path>` (repeatable multipart upload with `--method POST`, see below)
   - `--branch <name>` and `--message <text>` (optional with `--file` on `/src` only)
   - `--paginate` (GET only, follow `next` links and merge `values`)
-    - The first request uses `pagelen=50` for repository PR lists and individual PR activity under the configured API base path. Other endpoints use `pagelen=100`. The same rules apply to relative paths and absolute URLs.
+    - The first request uses `pagelen=50` for repository PR lists and individual PR activity under the configured API base path. The CLI recognizes both routes with or without a single trailing slash in relative paths and absolute URLs. Other endpoints use `pagelen=100`.
     - If the endpoint includes `pagelen`, the CLI sends that value unchanged. Bitbucket can reject an oversized page with HTTP 400.
   - `--q`, `--sort`, `--fields`
 - Output:

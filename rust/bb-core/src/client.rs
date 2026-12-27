@@ -224,7 +224,7 @@ impl Client {
         let Some(path) = url.path().strip_prefix(self.base_url.path()) else {
             return false;
         };
-        let segments: Vec<_> = path.split('/').collect();
+        let segments: Vec<_> = path.split_terminator('/').collect();
         if segments.contains(&"") {
             return false;
         }

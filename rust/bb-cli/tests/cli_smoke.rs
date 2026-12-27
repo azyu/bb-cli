@@ -1581,7 +1581,7 @@ fn api_pagination_matches_pr_routes_under_the_configured_base_path() {
     let base = server.url("/proxy/2.0");
     write_config(&config, &base);
 
-    for suffix in ["", "/42/activity"] {
+    for suffix in ["", "/", "/42/activity", "/42/activity/"] {
         let route = format!("repositories/acme/widgets/pullrequests{suffix}");
         let first = server.mock(|when, then| {
             when.method(GET)
@@ -1631,6 +1631,10 @@ fn api_pagination_uses_the_standard_page_size_for_similar_paths() {
         "/outside/repositories/acme/widgets/pullrequests",
         "/2.0/repositories/acme/widgets/commit/abcdef/pullrequests",
         "/2.0/repositories/acme//pullrequests",
+        "/2.0/repositories/acme/widgets/pullrequests//",
+        "/2.0/repositories/acme/widgets/pullrequests/42/activity//",
+        "/2.0/repositories/acme/widgets/pullrequests/42//activity/",
+        "/2.0/repositories/acme/widgets/pullrequests/42/comments/",
         "/2.0/repositories/acme/widgets/pullrequests/activity",
         "/2.0/repositories/acme/widgets/pullrequests/other/activity",
         "/2.0/repositories/acme/widgets/pullrequests/42/activity/extra",
