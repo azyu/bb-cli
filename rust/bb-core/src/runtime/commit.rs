@@ -369,7 +369,7 @@ fn valid_sha(sha: &str) -> bool {
     (1..=40).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn matches_sha(hash: &str, sha: &str) -> bool {
+pub(super) fn matches_sha(hash: &str, sha: &str) -> bool {
     hash.get(..sha.len())
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(sha))
 }

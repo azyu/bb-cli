@@ -17,10 +17,11 @@ use crate::{
     PipelineStopRequest, WriteOutput,
 };
 
+use super::commit::matches_sha;
 use super::refs::valid_ref_name;
 use super::support::{
-    bare_uuid, client_from_profile, collect_query, parse_json_fields, parse_list_output,
-    parse_write_output, print_json_list, print_json_object, required_string,
+    bare_uuid, client_from_profile, collect_query, optional_trimmed, parse_json_fields,
+    parse_list_output, parse_write_output, print_json_list, print_json_object, required_string,
 };
 
 mod runner;
@@ -86,6 +87,35 @@ pub(super) fn handle_pipeline<R: Read, O: Write, E: Write>(
     }
 }
 
+fn pipeline_commit_fields(fields: &str) -> Result<String, CliError> {
+    const HASH: &str = "values.target.commit.hash";
+    let mut selectors: Vec<_> = fields.split(',').map(str::trim).collect();
+    let mut sources = ["values", "values.target", "values.target.commit", HASH]
+        .into_iter()
+        .filter(|source| selectors.contains(source))
+        .peekable();
+    if !selectors.contains(&"next")
+        || selectors.iter().any(|s| s.contains(['-', '+', '*']))
+        || sources.peek().is_none()
+    {
+        return Err(CliError::InvalidInput(
+            "with --commit, omit --fields or include next and one of values, values.target, values.target.commit or values.target.commit.hash. Selectors with -, + or * are not supported".into(),
+        ));
+    }
+    // Cloud returns the hash with each of these objects. A nested selector replaces the object,
+    // so `values,values.build_number` returns only the build number.
+    let replaced = |source: &str| {
+        selectors.iter().any(|s| {
+            s.strip_prefix(source)
+                .is_some_and(|rest| rest.starts_with('.'))
+        })
+    };
+    if sources.all(replaced) {
+        selectors.push(HASH);
+    }
+    Ok(selectors.join(","))
+}
+
 fn handle_pipeline_list<O: Write>(
     request: &PipelineListRequest,
     stdout: &mut O,
@@ -106,18 +136,27 @@ fn handle_pipeline_list<O: Write>(
             return Err(CliError::InvalidInput(format!("{flag} must not be empty")));
         }
     }
-    if let Some(commit) = &request.commit {
-        commit_hash("--commit", commit)?;
-    }
     let mut query = collect_query([
         ("target.branch", request.branch.as_deref()),
         ("status", request.status.as_deref()),
-        ("target.commit.hash", request.commit.as_deref()),
         ("target.ref_name", request.ref_name.as_deref()),
         ("trigger_type", request.trigger_type.as_deref()),
         ("sort", request.sort.as_deref()),
-        ("fields", request.fields.as_deref()),
     ]);
+    if let Some(commit) = &request.commit {
+        if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(CliError::InvalidInput(
+                "--commit requires a full commit hash (40 hexadecimal characters)".into(),
+            ));
+        }
+        // Even a single match can require scanning the entire pipeline history.
+        query.push(("pagelen".into(), "100".into()));
+        if let Some(fields) = &request.fields {
+            query.push(("fields".into(), pipeline_commit_fields(fields)?));
+        }
+    } else if let Some(fields) = optional_trimmed(request.fields.as_deref()) {
+        query.push(("fields".into(), fields.into()));
+    }
     if let Some(pattern) = &request.selector_pattern {
         // Preserve spaces in quoted YAML keys that collect_query would trim.
         query.push(("target.selector.pattern".to_string(), pattern.clone()));
@@ -126,7 +165,16 @@ fn handle_pipeline_list<O: Write>(
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let client = client_from_profile(request.profile.as_deref())?;
     let path = format!("/repositories/{workspace}/{repo}/pipelines");
-    let values = if request.all {
+    let values = if let Some(commit) = &request.commit {
+        // Cloud's exact hash filter splits builds of the same commit by letter case.
+        // Cloud also stored a 12-character hash for some older builds.
+        let limit = (!request.all).then_some(request.limit.unwrap_or(10));
+        client.get_matching_values(&path, &query, limit, |pipeline| {
+            pipeline["target"]["commit"]["hash"]
+                .as_str()
+                .is_some_and(|hash| hash.len() >= 7 && matches_sha(commit, hash))
+        })?
+    } else if request.all {
         client.get_all_values(&path, &query)?
     } else if let Some(limit) = request.limit {
         client.get_values_up_to(&path, &query, limit)?

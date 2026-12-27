@@ -187,7 +187,7 @@ impl Client {
     ) -> Result<Vec<Value>, CliError> {
         let expected = Some(StatusCode::OK);
         if all || limit.is_some() {
-            self.get_values(path, query, limit, expected, |_, _| Ok(()))
+            self.get_values(path, query, limit, expected, |_| true, |_, _| Ok(()))
         } else {
             let (page, _) = self.request_page(self.request_url(path, query)?, expected)?;
             Ok(page.values)
@@ -206,7 +206,7 @@ impl Client {
         path: &str,
         query: &[(String, String)],
     ) -> Result<Vec<Value>, CliError> {
-        self.get_values(path, query, None, None, |_, _| Ok(()))
+        self.get_matching_values(path, query, None, |_| true)
     }
 
     pub fn get_all_values_with_progress<F>(
@@ -218,7 +218,17 @@ impl Client {
     where
         F: FnMut(usize, Option<u64>) -> Result<(), CliError>,
     {
-        self.get_values(path, query, None, None, progress)
+        self.get_values(path, query, None, None, |_| true, progress)
+    }
+
+    pub(crate) fn get_matching_values(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        limit: Option<usize>,
+        matches: impl Fn(&Value) -> bool,
+    ) -> Result<Vec<Value>, CliError> {
+        self.get_values(path, query, limit, None, matches, |_, _| Ok(()))
     }
 
     pub fn get_values_up_to(
@@ -227,7 +237,7 @@ impl Client {
         query: &[(String, String)],
         limit: usize,
     ) -> Result<Vec<Value>, CliError> {
-        self.get_values(path, query, Some(limit), None, |_, _| Ok(()))
+        self.get_matching_values(path, query, Some(limit), |_| true)
     }
 
     fn is_pr_list_or_activity(&self, url: &Url) -> bool {
@@ -253,6 +263,7 @@ impl Client {
         query: &[(String, String)],
         limit: Option<usize>,
         expected: Option<StatusCode>,
+        matches: impl Fn(&Value) -> bool,
         mut progress: F,
     ) -> Result<Vec<Value>, CliError>
     where
@@ -260,10 +271,12 @@ impl Client {
     {
         let mut url = self.request_url(path, query)?;
         for (_, fields) in url.query_pairs().filter(|(key, _)| key == "fields") {
-            let mut selectors = fields.split(',').map(str::trim);
-            if !selectors.clone().any(|s| s == "next") || selectors.any(|s| s.starts_with('-')) {
+            let mut selectors = fields.split(',');
+            if !selectors.clone().any(|s| s == "next")
+                || selectors.any(|s| s.trim_start().starts_with('-'))
+            {
                 return Err(CliError::InvalidInput(
-                    "pagination requires --fields to include next without exclusions (e.g. --fields values.id,next), or omit --fields".to_string(),
+                    "pagination requires fields to include next without exclusions (e.g. --fields values.id,next). In an endpoint query, also remove spaces around selectors".to_string(),
                 ));
             }
         }
@@ -286,7 +299,7 @@ impl Client {
                 .map(|limit| limit.saturating_sub(values.len()))
                 .unwrap_or(usize::MAX);
             let total = page.size;
-            values.extend(page.values.into_iter().take(remaining));
+            values.extend(page.values.into_iter().filter(&matches).take(remaining));
             progress(values.len(), total)?;
             if limit == Some(values.len()) {
                 break;
@@ -724,7 +737,16 @@ impl Client {
             .join(path)
             .map_err(|error| CliError::InvalidInput(error.to_string()))?;
         if !query.is_empty() {
-            url.query_pairs_mut().extend_pairs(query);
+            let mut pairs = url.query_pairs_mut();
+            for (key, value) in query {
+                if key == "fields" {
+                    // Cloud ignores a selector that has a space around it.
+                    let selectors: Vec<_> = value.split(',').map(str::trim).collect();
+                    pairs.append_pair(key, &selectors.join(","));
+                } else {
+                    pairs.append_pair(key, value);
+                }
+            }
         }
         Ok(url)
     }

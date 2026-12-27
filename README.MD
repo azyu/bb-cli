@@ -251,6 +251,16 @@ bb commit report annotation bulk --commit 110daa97 --id lint --input ./findings.
 
 For `bulk`, put 1–100 objects in a JSON array. Each object needs a distinct `external_id`, an `annotation_type` and a `summary`. Omit `line` for a file-level finding. Omit both `path` and `line` for a report-wide finding. `annotation delete` removes only the selected finding.
 
+#### Find pipelines for a commit
+
+Pass the full 40-character hexadecimal hash to `bb pipeline list --commit`. The CLI requests 100 pipelines on the first page and compares hashes locally, ignoring case. A stored short hash matches as a prefix, because Bitbucket kept only 12 characters for some older pipelines. The CLI returns up to 10 matches by default. A commit with fewer than 10 pipelines makes the default search read every page. Use `--limit 1` for the latest pipeline only, `--limit N` for up to N matches or `--all` for all matches.
+
+```bash
+bb pipeline list --commit "$(git rev-parse HEAD)" --limit 5 --output json --json-fields build_number,state
+```
+
+If you use `--fields` with `--commit`, include `next` and one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash`. Selectors with `-`, `+` or `*` are not supported. The CLI adds the hash if a nested selector such as `values.build_number` leaves it out of a selected parent. Use `--json-fields` to select the JSON fields after filtering.
+
 #### Inspect or resume a pipeline step
 
 Find the step UUID with `steps`. Use `test-cases --all` to find the UUID of a failed test case.

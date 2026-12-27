@@ -19,7 +19,7 @@ This document is the contract baseline for `bb` command behavior.
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
 - Existing-PR commands under `bb pr` accept the pull request ID as positional `<id>` or `--id`; passing both in one invocation is an error
 - Selected read commands support `--json-fields <comma-separated-fields>` as a client-side JSON projection helper; it only works with `--output json`
-- For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too.
+- For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too. The CLI removes spaces around selectors in `--fields`. It sends an endpoint query unchanged, so ` next` with a space counts as missing there.
 - Absolute endpoints, pagination links and redirects must use the configured API scheme, host and effective port. The CLI only follows redirects that result in a read. `bb pipeline log` is the only exception to the origin rule. It can read an archived log from external storage without sending credentials.
 - Output policy:
   - Human output for operator use (`table` or concise text)
@@ -790,27 +790,31 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
 ## `bb pipeline`
 
 ### `bb pipeline list`
-- Purpose: List matching pipelines for a repository. Bitbucket applies the filters before pagination.
+List matching pipelines for a repository. Bitbucket applies all filters except `--commit` before pagination.
+
+With `--commit`, the CLI requests 100 pipelines on the first page, even for a small limit. It compares each pipeline's `target.commit.hash` locally, ignoring case. A stored hash of 7 to 39 characters matches if the requested hash starts with it. Pipelines with missing, null or shorter hashes do not match. The CLI preserves the API order and follows `next` until it finds enough matches or reaches the end. A commit with fewer than 10 pipelines makes the default search read every page. `--limit 1` stops at the latest pipeline.
+
 - Required flags:
   - `--workspace`, `--repo` unless both can be inferred from local Bitbucket `remote.origin.url`
 - Optional flags:
   - `--output` (`table` default, `json`)
-  - `--all` fetches every matching page. The default is the first page only.
+  - `--all` fetches every page. By default the CLI returns the first API page, or up to 10 matches with `--commit`.
   - `-L`, `--limit <N>` returns at most N matching pipelines across pages. N must be a positive integer.
   - `--branch <name>` filters by `target.branch`. Use `--ref-name <name>` for `target.ref_name` instead.
-  - `--commit <SHA>` sends a hexadecimal commit hash as `target.commit.hash`.
+  - `--commit <SHA>` requires a full commit hash of exactly 40 hexadecimal characters.
   - `--selector-pattern <pattern>` sends `target.selector.pattern` exactly as supplied, including surrounding spaces.
   - `--status` accepts `PARSING`, `PENDING`, `PAUSED`, `HALTED`, `BUILDING`, `ERROR`, `PASSED`, `FAILED`, `STOPPED` or `UNKNOWN`.
   - `--trigger-type` accepts `PUSH`, `MANUAL`, `SCHEDULED` or `PARENT_STEP`. The CLI sends both `status` and `trigger_type` in uppercase regardless of input case.
-  - `--sort` defaults to `-created_on` (newest first). An explicit value overrides the default. `--fields` selects API response fields.
-  - `--json-fields` (requires `--output json`)
+  - `--sort` defaults to `-created_on` (newest first). An explicit value overrides the default.
+  - `--fields` selects API response fields. With `--commit`, include `next` and at least one of `values`, `values.target`, `values.target.commit` or `values.target.commit.hash`. Selectors with `-`, `+` or `*` fail before the request. The CLI keeps your selectors. It appends `values.target.commit.hash` if a nested selector such as `values.build_number` leaves the hash out of a selected parent.
+  - `--json-fields` requires `--output json` and selects output fields after matching. For build numbers alone, use `--json-fields build_number`.
 - Output:
   - `table`: `BUILD`, `UUID`, `STATE`, `REF`
   - `json`: array of pipeline objects
 - Failure behavior:
   - Missing required flags -> non-zero exit
   - Invalid status or trigger type, a nonpositive limit, `--limit` with `--all`, or `--branch` with `--ref-name` -> exit 2 before any request
-  - Blank branch, ref name or selector pattern, or a blank or non-hexadecimal `--commit` value -> exit 1 before any request
+  - A blank branch, ref name or selector pattern, an invalid full hash or incompatible `--fields` -> exit 1 before any request
   - Unsupported output -> non-zero exit
 
 ### `bb pipeline get`
