@@ -82,6 +82,9 @@ pub(super) fn apply_repository_target(
             PrRequest::Statuses(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
+            PrRequest::Mergeability(request) => {
+                set_repository_target(&mut request.workspace, &mut request.repo, target)
+            }
             PrRequest::Activity(request) => {
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }

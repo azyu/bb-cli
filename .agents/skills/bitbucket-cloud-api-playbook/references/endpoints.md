@@ -24,6 +24,7 @@
 - Pull request diff: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diff`
 - Pull request diffstat: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diffstat`
 - Pull request statuses: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/statuses`
+- List pull request mergeability checks with `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/mergeability/checks`
 - Pull request activity: `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/activity`
 - Pipelines list: `GET /repositories/{workspace}/{repo_slug}/pipelines`
 - Pipeline get: `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}`

@@ -150,6 +150,7 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Pr(PrRequest::Diff(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Diffstat(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Statuses(req)) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Pr(PrRequest::Mergeability(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pr(PrRequest::Activity(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Pipeline(PipelineRequest::List(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")

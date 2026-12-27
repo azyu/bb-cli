@@ -145,6 +145,8 @@ Operational UX:
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diff`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/diffstat`
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/statuses`
+- [`GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/mergeability/checks`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/#api-repositories-workspace-repo-slug-pullrequests-pull-request-id-mergeability-checks-get)
+  - The endpoint returns one object with a `values` array and optional `size`. API tokens need `read:pullrequest:bitbucket`. OAuth 2.0 uses `pullrequest`.
 - `GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}/activity`
 - `GET /repositories/{workspace}/{repo_slug}/pipelines`
 - `GET /repositories/{workspace}/{repo_slug}/pipelines/{pipeline_uuid}`
@@ -209,7 +211,7 @@ Rust migration decisions:
   - `bb api`
   - `bb repo list`
   - `bb snippet list|get|file|create|update|delete`
-  - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|activity`
+  - `bb pr list|create|merge|get|update|approve|unapprove|request-changes|remove-request-changes|decline|comment|comment-update|comment-resolve|comment-reopen|comments|diff|diffstat|statuses|mergeability|activity`
   - `bb pipeline list|get|steps|log|run|stop`
   - `bb commit report list|get|put|delete`, `bb commit status list|get|create|update`
   - `bb completion`
