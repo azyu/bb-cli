@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, projects, branches, tags, workspace snippets, pull requests, pipelines, commit history, comparisons, reviews, reports, statuses, and raw API calls
+- `gh`-style command groups for repositories, projects, webhooks, branches, tags, workspace snippets, pull requests, pipelines, commit history, comparisons, reviews, reports, statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -173,6 +173,22 @@ bb tag get v1.0
 
 Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
 
+#### Repository and workspace webhooks
+
+Choose the target explicitly. Use `-R acme/widgets` or `--workspace acme --repo widgets` for one repository. With `--workspace acme` alone, the hook covers the entire workspace. Only workspace owners can install workspace hooks. These commands never infer the target from Git.
+
+```bash
+bb webhook list -R acme/widgets --all
+bb webhook list --workspace acme --output json
+bb webhook create -R acme/widgets --url https://example.org/hooks --description Builds --active false --event repo:push --event pullrequest:created
+bb webhook get d40eb921-2a54-46c9-a7b4-5678abcdef01 -R acme/widgets
+bb webhook update d40eb921-2a54-46c9-a7b4-5678abcdef01 -R acme/widgets --active false
+```
+
+Use the UUID from `list`. Choose `--active true` or `--active false` when creating a hook. New hooks have no signing key. Keep secrets out of command arguments. Text and JSON output omit callback URLs and signing keys.
+
+Updates preserve omitted settings and the signing key. To replace the event list, repeat `--event` for every event you want. To delete a hook, repeat the target and UUID with `--confirm WORKSPACE/REPO/UUID` or `--confirm WORKSPACE/UUID`. Deletion runs without another prompt.
+
 #### Inspect commit history and compare revisions
 
 `bb commit list` includes all branches and tags. Use `--revision` to start at a specific hash, branch or tag. Enter names such as `feature/widgets` without URL encoding. Both `list` and `diffstat` show one page by default. Use `--limit N` for at most N items or `--all` for every page.
@@ -323,6 +339,7 @@ bb completion zsh
 | `bb repo fork` | `list`, `create` |
 | `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo permission`, `bb project permission` | `list`, `get`, `set`, `remove` |
+| `bb webhook` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
@@ -365,7 +382,7 @@ After a pending merge, pass the last path segment of `status_url` to `bb pr merg
 
 Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
-`repo delete`, `repo permission remove`, `project permission remove`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+`repo delete`, `repo permission remove`, `project permission remove`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin.
 
@@ -450,6 +467,9 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb project permission list/get` | `read:project:bitbucket` |
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
+| `bb webhook list/get` | `read:webhook:bitbucket` |
+| `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket` |
+| `bb webhook delete` | `delete:webhook:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |

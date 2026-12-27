@@ -213,6 +213,42 @@ pub enum PermissionAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct WebhookRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: WebhookAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum WebhookAction {
+    List {
+        all: bool,
+    },
+    Get {
+        uuid: String,
+    },
+    Create {
+        url: String,
+        description: String,
+        active: bool,
+        events: Vec<String>,
+    },
+    Update {
+        uuid: String,
+        url: Option<String>,
+        description: Option<String>,
+        active: Option<bool>,
+        events: Vec<String>,
+    },
+    Delete {
+        uuid: String,
+        confirm: String,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct RefRequest {
     pub kind: RefKind,
     pub workspace: Option<String>,
@@ -991,6 +1027,8 @@ pub enum Request {
     Project(ProjectRequest),
     PermissionHelp,
     Permission(PermissionRequest),
+    WebhookHelp,
+    Webhook(WebhookRequest),
     RefHelp(RefKind),
     Ref(RefRequest),
     Search(SearchRequest),

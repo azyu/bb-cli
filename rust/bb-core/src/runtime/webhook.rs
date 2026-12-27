@@ -1,0 +1,335 @@
+use std::io::Write;
+
+use reqwest::{Method, StatusCode, Url};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::repo::validate_slug;
+use super::support::{
+    bare_uuid, parse_list_output, parse_write_output, profile_from_config, validate_workspace,
+};
+use crate::client::Client;
+use crate::{CliError, ListOutput, WebhookAction, WebhookRequest, WriteOutput, render};
+
+// The Cloud webhook_subscription schema defines these event keys for both collections.
+const EVENTS: &[&str] = &[
+    "issue:comment_created",
+    "issue:created",
+    "issue:updated",
+    "pipeline:span_created",
+    "project:updated",
+    "pullrequest:approved",
+    "pullrequest:changes_request_created",
+    "pullrequest:changes_request_removed",
+    "pullrequest:comment_created",
+    "pullrequest:comment_deleted",
+    "pullrequest:comment_reopened",
+    "pullrequest:comment_resolved",
+    "pullrequest:comment_updated",
+    "pullrequest:created",
+    "pullrequest:fulfilled",
+    "pullrequest:push",
+    "pullrequest:rejected",
+    "pullrequest:unapproved",
+    "pullrequest:updated",
+    "repo:commit_comment_created",
+    "repo:commit_status_created",
+    "repo:commit_status_updated",
+    "repo:created",
+    "repo:deleted",
+    "repo:fork",
+    "repo:imported",
+    "repo:push",
+    "repo:transfer",
+    "repo:updated",
+];
+
+fn valid_events(events: &[String]) -> bool {
+    !events.is_empty()
+        && events
+            .iter()
+            .enumerate()
+            .all(|(i, event)| EVENTS.contains(&event.as_str()) && !events[..i].contains(event))
+}
+
+fn valid_url(raw: &str, existing: bool) -> bool {
+    let Some((scheme, authority)) = raw.split_once("://") else {
+        return false;
+    };
+    !authority.starts_with('/')
+        && !raw.contains('\\')
+        && !raw.chars().any(|c| c.is_whitespace() || c.is_control())
+        && Url::parse(raw).is_ok_and(|url| {
+            scheme.eq_ignore_ascii_case(url.scheme())
+                && matches!(url.scheme(), "http" | "https")
+                && url.has_host()
+                && url.port() != Some(0)
+                && url.fragment().is_none()
+                && (existing || (url.username().is_empty() && url.password().is_none()))
+        })
+}
+
+#[derive(Deserialize, Serialize)]
+struct Hook {
+    uuid: String,
+    active: bool,
+    description: String,
+    events: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subject_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    secret_set: Option<bool>,
+    #[serde(skip_serializing)]
+    url: Option<String>,
+    #[serde(skip_serializing)]
+    secret: Option<String>,
+}
+
+impl Hook {
+    fn parse(value: Value, subject: &str, id: Option<&str>) -> Result<Self, CliError> {
+        let invalid =
+            || CliError::Internal("expected the selected webhook and its settings".into());
+        if !value.is_object() || value.get("error").is_some() {
+            return Err(invalid());
+        }
+        let hook: Self = serde_json::from_value(value).map_err(|_| invalid())?;
+        let uuid = bare_uuid(&hook.uuid).ok_or_else(invalid)?;
+        if id.is_some_and(|id| !id.eq_ignore_ascii_case(uuid))
+            || hook
+                .subject_type
+                .as_deref()
+                .is_some_and(|kind| kind != subject)
+            || !valid_events(&hook.events)
+        {
+            return Err(invalid());
+        }
+        Ok(hook)
+    }
+
+    fn redact(&mut self, token: &str) {
+        let label = &self.description;
+        let echoed = |s: &str| !s.is_empty() && label.contains(s);
+        let callback = self.url.as_deref().and_then(|raw| Url::parse(raw).ok());
+        if label.contains("://")
+            || label.chars().any(char::is_control)
+            || echoed(token)
+            || self.secret.as_deref().is_some_and(echoed)
+            || callback.is_some_and(|url| {
+                echoed(url.username())
+                    || url.password().is_some_and(echoed)
+                    || url.host_str().is_some_and(echoed)
+                    || url.path_segments().is_some_and(|mut path| path.any(echoed))
+                    || url.query_pairs().any(|(_, value)| echoed(&value))
+            })
+        {
+            self.description = "[redacted]".into();
+        }
+    }
+}
+
+pub(super) fn handle_webhook(
+    request: &WebhookRequest,
+    stdout: &mut impl Write,
+) -> Result<(), CliError> {
+    let workspace = request.workspace.as_deref().ok_or_else(|| {
+        CliError::InvalidInput(
+            "select a repository with -R WORKSPACE/REPO or specify --workspace".into(),
+        )
+    })?;
+    validate_workspace(workspace)?;
+    let (subject, target, collection) = if let Some(repo) = request.repo.as_deref() {
+        validate_slug("--repo", repo)?;
+        (
+            "repository",
+            format!("{workspace}/{repo}"),
+            format!("/repositories/{workspace}/{repo}/hooks"),
+        )
+    } else {
+        (
+            "workspace",
+            workspace.to_owned(),
+            format!("/workspaces/{workspace}/hooks"),
+        )
+    };
+    let selected = match &request.action {
+        WebhookAction::Get { uuid }
+        | WebhookAction::Update { uuid, .. }
+        | WebhookAction::Delete { uuid, .. } => Some(bare_uuid(uuid).ok_or_else(|| {
+            CliError::InvalidInput("expected a hyphenated webhook UUID with optional braces".into())
+        })?),
+        _ => None,
+    };
+    let path = selected.map_or(collection.clone(), |id| format!("{collection}/{{{id}}}"));
+    let profile = profile_from_config(request.profile.as_deref())?;
+    let client = Client::from_profile(&profile)?.without_redirects_or_error_details();
+    if let WebhookAction::List { all } = &request.action {
+        let output = parse_list_output(&request.output)?;
+        let mut hooks = client
+            .list_values(&collection, &[], *all, None)?
+            .into_iter()
+            .map(|v| Hook::parse(v, subject, None))
+            .collect::<Result<Vec<_>, _>>()?;
+        for hook in &mut hooks {
+            hook.redact(profile.token.trim());
+        }
+        return match output {
+            ListOutput::Json => render::print_json(stdout, &hooks),
+            ListOutput::Table => {
+                let rows = hooks
+                    .iter()
+                    .map(|hook| {
+                        vec![
+                            hook.uuid.clone(),
+                            hook.active.to_string(),
+                            hook.events.join(", "),
+                            render::compact_text(&hook.description, 80),
+                        ]
+                    })
+                    .collect::<Vec<_>>();
+                writeln!(
+                    stdout,
+                    "{}",
+                    render::render_table(&["UUID", "ACTIVE", "EVENTS", "DESCRIPTION"], &rows)
+                )?;
+                Ok(())
+            }
+        };
+    }
+    let output = parse_write_output(&request.output)?;
+    if let WebhookAction::Delete { uuid, confirm } = &request.action {
+        if confirm != &format!("{target}/{uuid}") {
+            return Err(CliError::InvalidInput(
+                "--confirm must exactly match WORKSPACE/UUID or WORKSPACE/REPO/UUID".into(),
+            ));
+        }
+        client.delete_without_redirects(&path, StatusCode::NO_CONTENT)?;
+        return match output {
+            WriteOutput::Json => {
+                let mut result =
+                    json!({"workspace":workspace,"uuid":uuid,"action":"deleted","ok":true});
+                if let Some(repo) = &request.repo {
+                    result["repo"] = json!(repo);
+                }
+                render::print_json(stdout, &result)
+            }
+            WriteOutput::Text => {
+                writeln!(stdout, "Deleted webhook {target}/{uuid}").map_err(CliError::from)
+            }
+        };
+    }
+    let read = || {
+        let value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
+        Hook::parse(value, subject, selected)
+    };
+    let (title, mut hook) = match &request.action {
+        WebhookAction::Get { .. } => ("Webhook", read()?),
+        WebhookAction::Create { .. } | WebhookAction::Update { .. } => {
+            let (body, previous_secret_set) = settings(&request.action, read)?;
+            let (method, status, title) = if selected.is_some() {
+                (Method::PUT, StatusCode::OK, "Updated webhook")
+            } else {
+                (Method::POST, StatusCode::CREATED, "Created webhook")
+            };
+            let value = client.request_object(method, &path, &[], Some(body.clone()), status)?;
+            let unconfirmed = || CliError::Api {
+                status: status.as_u16(),
+                body: "unexpected webhook response. Check the webhook before retrying".into(),
+            };
+            let mut hook = Hook::parse(value, subject, selected).map_err(|_| unconfirmed())?;
+            if body["description"] != hook.description
+                || body["active"] != hook.active
+                || previous_secret_set
+                    .zip(hook.secret_set)
+                    .is_some_and(|(before, after)| before != after)
+                || hook.url.as_ref().is_some_and(|url| body["url"] != *url)
+                || !body["events"].as_array().is_some_and(|sent| {
+                    sent.len() == hook.events.len()
+                        && sent.iter().all(|v| hook.events.iter().any(|e| v == e))
+                })
+            {
+                return Err(unconfirmed());
+            }
+            if hook.url.is_none() {
+                hook.url = body["url"].as_str().map(str::to_owned);
+            }
+            (title, hook)
+        }
+        _ => unreachable!(),
+    };
+    hook.redact(profile.token.trim());
+    match output {
+        WriteOutput::Json => render::print_json(stdout, &hook),
+        WriteOutput::Text => {
+            writeln!(stdout, "{title} {target}/{}", hook.uuid)?;
+            writeln!(stdout, "Description: {}", hook.description)?;
+            writeln!(stdout, "Active: {}", hook.active)?;
+            writeln!(stdout, "Events: {}", hook.events.join(", "))?;
+            Ok(())
+        }
+    }
+}
+
+fn settings(
+    action: &WebhookAction,
+    read: impl FnOnce() -> Result<Hook, CliError>,
+) -> Result<(Value, Option<bool>), CliError> {
+    let (url, description, active, events) = match action {
+        WebhookAction::Create {
+            url,
+            description,
+            active,
+            events,
+        } => (Some(url), Some(description), Some(*active), events),
+        WebhookAction::Update {
+            url,
+            description,
+            active,
+            events,
+            ..
+        } => (url.as_ref(), description.as_ref(), *active, events),
+        _ => unreachable!(),
+    };
+    if url.is_some_and(|s| !valid_url(s, false)) {
+        return Err(CliError::InvalidInput(
+            "--url requires an absolute HTTP(S) URL without credentials or a fragment".into(),
+        ));
+    }
+    if description.is_some_and(|s| s.trim().is_empty() || s.chars().any(char::is_control)) {
+        return Err(CliError::InvalidInput(
+            "--description must be nonblank and free of control characters".into(),
+        ));
+    }
+    if (!events.is_empty() || matches!(action, WebhookAction::Create { .. }))
+        && !valid_events(events)
+    {
+        return Err(CliError::InvalidInput(
+            "use one --event per distinct Bitbucket Cloud event, such as repo:push".into(),
+        ));
+    }
+    if url.is_none() && description.is_none() && active.is_none() && events.is_empty() {
+        return Err(CliError::InvalidInput(
+            "supply --url, --description, --active or --event".into(),
+        ));
+    }
+    if let (Some(url), Some(description), Some(active)) = (url, description, active)
+        && !events.is_empty()
+    {
+        return Ok((
+            json!({"url":url,"description":description,"active":active,"events":events}),
+            None,
+        ));
+    }
+    // Cloud clears the signing key on null or "". Only copy the four editable settings.
+    let current = read()?;
+    let url = url
+        .or(current.url.as_ref())
+        .filter(|s| valid_url(s, true))
+        .ok_or_else(|| CliError::Internal("could not preserve the webhook callback URL".into()))?;
+    let body = json!({
+        "url": url,
+        "description": description.unwrap_or(&current.description),
+        "active": active.unwrap_or(current.active),
+        "events": if events.is_empty() { &current.events } else { events },
+    });
+    Ok((body, current.secret_set))
+}

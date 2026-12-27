@@ -19,7 +19,7 @@
 
 ## Supported Scope
 - Bitbucket Cloud only.
-- Supported top-level command groups are `auth`, `api`, `repo`, `project`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
+- Supported top-level command groups are `auth`, `api`, `repo`, `project`, `webhook`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
 - Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 - Local Git workflow helpers such as `bb pr checkout` remain out of scope.
 - Detailed subcommand contracts live only in `docs/command-contracts.md`.
@@ -159,6 +159,15 @@
 - Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.
 - Require HTTP 200 on each read. Preserve API objects in JSON. Reject a conflicting ref type or name in the response. Partial reads can omit identity fields.
 - Creation sends the exact name and an explicit `target.hash`. Only tag creation accepts `message`. Require a direct HTTP 201 with the requested name. Delete exactly one named ref and require a direct HTTP 204. Never follow a write redirect or retry the write.
+
+## Repository and Workspace Webhooks
+- Require an explicit target on every command. Use `-R WORKSPACE/REPO` or both `--workspace` and `--repo` for a repository. A lone `--workspace` selects the workspace. Never infer either component from Git.
+- Address one hook by a hyphenated UUID. Accept optional braces and send the brace-wrapped UUID in one path segment. Reject a mismatched UUID or subject type.
+- Require HTTP 200 on every GET. Follow the supplied `next` links only with `--all`. Do not follow redirects, replay writes, visit callbacks or send test notifications.
+- Create with an explicit URL, nonblank description, boolean active state and one or more distinct Cloud event keys. Require HTTP 201. An update replaces the selected events as a set and requires HTTP 200. Preserve the request order when sending events.
+- For a partial update, GET the selected hook first. Keep omitted values verbatim, including `active: false`. Send only `url`, `description`, `active` and `events` on POST or PUT. Omit `secret` even if a read returns it. Cloud leaves a signing key unchanged when PUT omits the field.
+- Reject conflicting returned settings, including a change to `secret_set` when both the lookup and update return it. Event order alone does not indicate a change.
+- Restrict output to webhook metadata. Exclude URLs, links, secrets and server error details. Require exact target and UUID confirmation plus a direct HTTP 204 for deletion.
 
 ## Commit History and Comparisons
 - Fetch repository history across all refs unless the caller supplies one revision. For commit details, require a hexadecimal SHA-1 or prefix. Reject a returned hash that conflicts with the selector.

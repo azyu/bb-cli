@@ -45,6 +45,7 @@ pub struct Client {
     token: String,
     username: String,
     http: HttpClient,
+    sensitive: bool,
 }
 
 pub(crate) fn parse_base_url(value: &str) -> Result<Url, CliError> {
@@ -76,6 +77,7 @@ impl Client {
             base_url,
             token: profile.token.clone(),
             username: profile.username.trim().to_string(),
+            sensitive: false,
             http: HttpClient::builder()
                 .user_agent("bb-cli/dev")
                 .redirect(reqwest::redirect::Policy::none())
@@ -83,6 +85,12 @@ impl Client {
                 .build()
                 .map_err(|error| CliError::Internal(error.to_string()))?,
         })
+    }
+
+    /// Apply the same restrictions to every page, including requests without a body.
+    pub(crate) fn without_redirects_or_error_details(mut self) -> Self {
+        self.sensitive = true;
+        self
     }
 
     pub(crate) fn verify_user(&self) -> Result<(), CliError> {
@@ -717,10 +725,11 @@ impl Client {
         range: Option<&str>,
     ) -> Result<Response, CliError> {
         // Even a short error message can echo values from a sensitive request.
-        let allow_summary = !matches!(
-            body,
-            Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_))
-        );
+        let allow_summary = !self.sensitive
+            && !matches!(
+                body,
+                Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_))
+            );
         for _ in 0..=10 {
             let mut request = self.authenticated_request(method.clone(), url)?;
             if let Some(range) = range {
@@ -758,6 +767,7 @@ impl Client {
                 _ => {}
             }
             if follow_redirects
+                && !self.sensitive
                 && matches!(method, Method::GET | Method::HEAD)
                 && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
                 && let Some(next) = response

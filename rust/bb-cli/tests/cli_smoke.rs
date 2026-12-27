@@ -423,6 +423,9 @@ mod projects;
 #[path = "cli_smoke/permissions.rs"]
 mod permissions;
 
+#[path = "cli_smoke/webhooks.rs"]
+mod webhooks;
+
 #[path = "cli_smoke/refs.rs"]
 mod refs;
 

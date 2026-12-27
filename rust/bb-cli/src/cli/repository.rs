@@ -43,6 +43,9 @@ pub(super) fn apply_repository_target(
         Request::Repo(RepoRequest::ForkList { list, repo }) => {
             set_repository_target(&mut list.workspace, repo, target)
         }
+        Request::Webhook(request) => {
+            set_repository_target(&mut request.workspace, &mut request.repo, target)
+        }
         Request::Ref(request) => {
             set_repository_target(&mut request.workspace, &mut request.repo, target)
         }
