@@ -14,7 +14,18 @@ pub(super) enum PipelineCommands {
     Steps(PipelineStepsArgs),
     /// Get a pipeline step log
     Log(PipelineLogArgs),
-    /// Run a pipeline for a branch
+    /// Run a pipeline for a branch, tag, commit or pull request
+    #[command(after_help = "\
+Custom pipeline variables
+  Supply a JSON array of objects with string key and value fields.
+  Set the optional boolean secured to true for secrets. It defaults to false.
+  With variables, output includes only the UUID, build number and state.
+
+Examples
+  bb pipeline run --branch main --custom build --variables variables.json
+  bb pipeline run --tag v1.0 --commit ce5b743
+  bb pipeline run --commit a3c4e02 --custom build
+  bb pipeline run --pr 3 --source topic --commit 1a372fc --destination main --destination-commit 9f848b7")]
     Run(PipelineRunArgs),
     /// Stop a pipeline
     #[command(visible_alias = "cancel")]
@@ -139,16 +150,47 @@ pub(super) struct PipelineLogArgs {
 }
 
 #[derive(Debug, Args)]
+#[command(group(clap::ArgGroup::new("pr_target")
+    .multiple(true)
+    .args(["pr", "source", "destination", "destination_commit", "selector_pattern"])
+    .requires_all(["pr", "source", "commit", "destination", "destination_commit"])
+    .conflicts_with_all(["branch", "tag", "custom", "variables"])))]
 pub(super) struct PipelineRunArgs {
     #[arg(long)]
     pub(super) workspace: Option<String>,
     #[arg(long)]
     pub(super) repo: Option<String>,
-    #[arg(long)]
+    /// Run on this branch, optionally pinned with --commit
+    #[arg(long, conflicts_with = "tag")]
     pub(super) branch: Option<String>,
+    /// Run on this tag, optionally pinned with --commit
+    #[arg(long)]
+    pub(super) tag: Option<String>,
+    /// Hexadecimal commit hash (PR source hash with --pr). Without a ref or PR, supply --custom
+    #[arg(long, value_name = "SHA")]
+    pub(super) commit: Option<String>,
     /// Run the custom pipeline with this name from bitbucket-pipelines.yml
     #[arg(long, value_name = "PATTERN")]
     pub(super) custom: Option<String>,
+    /// Run a pull request pipeline with both branches and commit hashes
+    #[arg(long, value_name = "ID")]
+    pub(super) pr: Option<std::num::NonZeroU64>,
+    /// Source branch for --pr
+    #[arg(long, value_name = "BRANCH")]
+    pub(super) source: Option<String>,
+    /// Destination branch for --pr
+    #[arg(long, value_name = "BRANCH")]
+    pub(super) destination: Option<String>,
+    /// Hexadecimal destination commit hash for --pr
+    #[arg(long, value_name = "SHA")]
+    pub(super) destination_commit: Option<String>,
+    /// Pattern under pull-requests for --pr (default: **)
+    #[arg(long, value_name = "PATTERN")]
+    pub(super) selector_pattern: Option<String>,
+    /// Read variables for --custom from a JSON file or stdin (-)
+    #[arg(long, value_name = "FILE|-", requires = "custom")]
+    pub(super) variables: Option<String>,
+    /// Output format (text or json)
     #[arg(long, default_value = "text")]
     pub(super) output: String,
 }
@@ -227,7 +269,15 @@ pub(super) fn map_request(command: Option<PipelineCommands>, profile: Option<Str
             workspace: args.workspace,
             repo: args.repo,
             branch: args.branch,
+            tag: args.tag,
+            commit: args.commit,
             custom: args.custom,
+            pr: args.pr,
+            source: args.source,
+            destination: args.destination,
+            destination_commit: args.destination_commit,
+            selector_pattern: args.selector_pattern,
+            variables: args.variables,
             profile,
             output: args.output,
         }),

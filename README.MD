@@ -101,6 +101,20 @@ bb commit status list --commit 110daa97
 bb commit status create --commit 110daa97 --key ci-build --state SUCCESSFUL --url https://ci.example.com/builds/123
 ```
 
+#### Run a pipeline
+
+Choose a branch or tag. Add `--commit` to pin the run to a revision. A commit without a branch or tag needs a custom pipeline name. For a PR, supply both branches and their commit hashes.
+
+```bash
+bb pipeline run --tag v1.0
+bb pipeline run --branch main --commit ce5b743
+bb pipeline run --commit a3c4e02 --custom build
+bb pipeline run --pr 3 --source topic --commit 1a372fc --destination main --destination-commit 9f848b7
+bb pipeline run --branch main --custom build --variables variables.json
+```
+
+Use a JSON array such as `[{"key":"REGION","value":"west"}]` for custom pipeline variables. Use `--variables -` to read from stdin. Set `"secured":true` for secrets. With variables, the CLI limits output to the pipeline UUID, build number and state.
+
 #### Workspace snippets
 
 `list` shows the first page by default. Add `--all` to fetch every page. Use `get` (alias `view`) to find file names, then `file` to save the original bytes, even for JSON and binary files.
@@ -148,7 +162,7 @@ bb completion zsh
 > [!NOTE]
 > - `bb pr list` shows open PRs by default. Repeat `--state` to include multiple states, as in `bb pr list --state MERGED --state SUPERSEDED`. Add `--all` for every page.
 > - Run `bb pr merge --help` for the available `--strategy` values. Omit the flag to use Bitbucket's default.
-> - Commands targeting an existing PR accept the ID positionally or with `--id` (`bb pr comments 123` and `bb pr comments --id 123` are equivalent).
+> - Under `bb pr`, pass an existing PR ID positionally or with `--id` (`bb pr comments 123` and `bb pr comments --id 123` are equivalent). Use `--pr` for `bb pipeline run`.
 > - In `bb pr comments`, `comment-update`, `comment-resolve`, and `comment-reopen`, pass `--comment-id` to select a comment. `--id` always refers to the pull request.
 > - Pipeline commands targeting a run (`get`, `steps`, `log`, `stop`) accept a positional build number or `{uuid}`, or `--build`/`--uuid`.
 > - Combine `--output json` with `--json-fields` when scripts or agents only need a subset of fields.

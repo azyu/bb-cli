@@ -1,6 +1,9 @@
-use std::io::Write;
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{BufReader, Read, Write};
 
 use reqwest::Method;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::client::Client;
@@ -51,8 +54,9 @@ const PIPELINE_STEPS_JSON_FIELDS: &[&str] = &[
     "uuid",
 ];
 
-pub(super) fn handle_pipeline<O: Write>(
+pub(super) fn handle_pipeline<R: Read, O: Write>(
     request: &PipelineRequest,
+    stdin: &mut R,
     stdout: &mut O,
 ) -> Result<(), CliError> {
     match request {
@@ -63,7 +67,7 @@ pub(super) fn handle_pipeline<O: Write>(
         PipelineRequest::Get(request) => handle_pipeline_get(request, stdout),
         PipelineRequest::Steps(request) => handle_pipeline_steps(request, stdout),
         PipelineRequest::Log(request) => handle_pipeline_log(request, stdout),
-        PipelineRequest::Run(request) => handle_pipeline_run(request, stdout),
+        PipelineRequest::Run(request) => handle_pipeline_run(request, stdin, stdout),
         PipelineRequest::Stop(request) => handle_pipeline_stop(request, stdout),
     }
 }
@@ -88,12 +92,8 @@ fn handle_pipeline_list<O: Write>(
             return Err(CliError::InvalidInput(format!("{flag} must not be empty")));
         }
     }
-    if let Some(commit) = request.commit.as_deref().map(str::trim)
-        && (commit.is_empty() || !commit.bytes().all(|b| b.is_ascii_hexdigit()))
-    {
-        return Err(CliError::InvalidInput(
-            "--commit must be a hexadecimal commit hash".to_string(),
-        ));
+    if let Some(commit) = &request.commit {
+        commit_hash("--commit", commit)?;
     }
     let mut query = collect_query([
         ("target.branch", request.branch.as_deref()),
@@ -237,49 +237,208 @@ fn handle_pipeline_log<O: Write>(
     }
 }
 
-fn handle_pipeline_run<O: Write>(
+fn handle_pipeline_run<R: Read, O: Write>(
     request: &PipelineRunRequest,
+    stdin: &mut R,
     stdout: &mut O,
 ) -> Result<(), CliError> {
     let output = parse_write_output(&request.output)?;
+    let mut body = json!({"target": run_target(request)?});
+    let variables = request
+        .variables
+        .as_deref()
+        .map(|path| read_run_variables(path, stdin))
+        .transpose()?;
+    if let Some(variables) = &variables {
+        body["variables"] = json!(variables);
+    }
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
-    let branch = required_string("--branch is required", request.branch.as_deref())?;
-    let custom = request
-        .custom
-        .as_deref()
-        .map(|pattern| {
-            // Trim only to reject blanks: a quoted YAML key may carry spaces.
-            if pattern.trim().is_empty() {
-                Err(CliError::InvalidInput(
-                    "--custom must not be empty".to_string(),
-                ))
-            } else {
-                Ok(pattern)
-            }
-        })
-        .transpose()?;
     let client = client_from_profile(request.profile.as_deref())?;
-    let mut body = json!({
-        "target": {
-            "type": "pipeline_ref_target",
-            "ref_type": "branch",
-            "ref_name": branch,
-        }
-    });
-    if let Some(pattern) = custom {
-        body["target"]["selector"] = json!({ "type": "custom", "pattern": pattern });
+    let mut value =
+        client.run_pipeline(&format!("/repositories/{workspace}/{repo}/pipelines"), body)?;
+    if let Some(variables) = variables {
+        value = variable_run_summary(&value, &variables)?;
+    } else if let Some(fields) = value.as_object_mut() {
+        fields.remove("variables");
     }
-    let value = client.request_value(
-        Method::POST,
-        &format!("/repositories/{workspace}/{repo}/pipelines"),
-        &[],
-        Some(body),
-    )?;
     match output {
         WriteOutput::Json => render::print_json(stdout, &value),
         WriteOutput::Text => write_pipeline_summary(stdout, "Triggered pipeline", &value),
     }
+}
+
+fn commit_hash<'a>(flag: &str, value: &'a str) -> Result<&'a str, CliError> {
+    let hash = value.trim();
+    if hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CliError::InvalidInput(format!(
+            "{flag} must be a hexadecimal commit hash"
+        )));
+    }
+    Ok(hash)
+}
+
+fn run_target(request: &PipelineRunRequest) -> Result<Value, CliError> {
+    // Quoted YAML keys may carry spaces. Only trim to check for blanks.
+    for (flag, pattern) in [
+        ("--custom", &request.custom),
+        ("--selector-pattern", &request.selector_pattern),
+    ] {
+        if pattern.as_deref().is_some_and(|p| p.trim().is_empty()) {
+            return Err(CliError::InvalidInput(format!("{flag} must not be empty")));
+        }
+    }
+    let commit = request
+        .commit
+        .as_deref()
+        .map(|s| commit_hash("--commit", s))
+        .transpose()?;
+    if let Some(pr) = request.pr {
+        let source = required_string("--source is required", request.source.as_deref())?;
+        let destination =
+            required_string("--destination is required", request.destination.as_deref())?;
+        let source_hash = required_string("--commit is required", commit)?;
+        let destination_hash = commit_hash(
+            "--destination-commit",
+            request.destination_commit.as_deref().unwrap_or_default(),
+        )?;
+        return Ok(json!({
+            "type": "pipeline_pullrequest_target",
+            "pullrequest": {"id": pr.to_string()},
+            "source": source, "destination": destination,
+            "commit": {"hash": source_hash},
+            "destination_commit": {"hash": destination_hash},
+            "selector": {"type": "pull-requests", "pattern": request.selector_pattern.as_deref().unwrap_or("**")}
+        }));
+    }
+    let mut target = match (&request.branch, &request.tag) {
+        (Some(name), None) | (None, Some(name)) => {
+            let kind = if request.branch.is_some() {
+                "branch"
+            } else {
+                "tag"
+            };
+            let name = required_string(&format!("--{kind} must not be empty"), Some(name))?;
+            json!({"type":"pipeline_ref_target", "ref_type":kind, "ref_name":name})
+        }
+        (None, None) if commit.is_some() => {
+            if request.custom.is_none() {
+                return Err(CliError::InvalidInput(
+                    "--commit without a branch, tag or PR requires --custom".to_string(),
+                ));
+            }
+            json!({"type": "pipeline_commit_target"})
+        }
+        _ => {
+            return Err(CliError::InvalidInput(
+                "specify --branch, --tag, --commit with --custom, or --pr".to_string(),
+            ));
+        }
+    };
+    if let Some(hash) = commit {
+        target["commit"] = json!({"type": "commit", "hash": hash});
+    }
+    if let Some(pattern) = &request.custom {
+        target["selector"] = json!({"type": "custom", "pattern": pattern});
+    }
+    Ok(target)
+}
+
+// Untagged struct variants require JSON objects. A plain struct also accepts a positional array.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum RunVariable {
+    Plain {
+        key: String,
+        value: String,
+    },
+    WithFlag {
+        key: String,
+        value: String,
+        secured: bool,
+    },
+}
+
+impl RunVariable {
+    fn fields(&self) -> (&str, &str) {
+        match self {
+            Self::Plain { key, value } | Self::WithFlag { key, value, .. } => (key, value),
+        }
+    }
+}
+
+fn read_run_variables(path: &str, stdin: &mut impl Read) -> Result<Vec<RunVariable>, CliError> {
+    let parsed = if path == "-" {
+        serde_json::from_reader(stdin)
+    } else {
+        let file = File::open(path).map_err(|e| CliError::Io(format!("read --variables: {e}")))?;
+        serde_json::from_reader(BufReader::new(file))
+    };
+    let variables: Vec<RunVariable> = parsed.map_err(|error| {
+        if error.is_io() {
+            return CliError::Io("could not read --variables".to_string());
+        }
+        CliError::InvalidInput(
+            "--variables expects a JSON array of objects with string key and value fields and an optional boolean secured field".to_string(),
+        )
+    })?;
+    let mut keys = HashSet::new();
+    for variable in &variables {
+        let (key, value) = variable.fields();
+        if key.is_empty()
+            || key.as_bytes()[0].is_ascii_digit()
+            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err(CliError::InvalidInput(
+                "--variables keys must contain only ASCII letters, digits and underscores and cannot start with a digit".to_string(),
+            ));
+        }
+        if !keys.insert(key) {
+            return Err(CliError::InvalidInput(
+                "--variables has a duplicate key".to_string(),
+            ));
+        }
+        if value.chars().count() > 120_000 {
+            return Err(CliError::InvalidInput(
+                "--variables values cannot exceed 120000 characters".to_string(),
+            ));
+        }
+    }
+    Ok(variables)
+}
+
+// The server may echo inputs anywhere, including links and nested diagnostics.
+// Keep only run identifiers and Cloud state names in both output modes.
+fn variable_run_summary(value: &Value, variables: &[RunVariable]) -> Result<Value, CliError> {
+    let uuid = value["uuid"].as_str().unwrap_or_default().trim();
+    let id = uuid.trim_matches(['{', '}']);
+    // A short value such as "1" can legitimately occur in a generated UUID.
+    let standard_uuid = id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        });
+    if normalize_uuid_arg("--uuid", Some(uuid)).is_err()
+        || variables.iter().any(|variable| {
+            let input = variable.fields().1.trim();
+            !input.is_empty()
+                && (uuid == input || id == input || !standard_uuid && uuid.contains(input))
+        })
+    {
+        return Err(CliError::Api {
+            status: 201,
+            body: "invalid pipeline UUID. Check pipeline status before retrying".to_string(),
+        });
+    }
+    let mut summary = json!({"uuid":uuid});
+    if let Some(number) = value["build_number"].as_u64() {
+        summary["build_number"] = json!(number);
+    }
+    if let Some(name @ ("PENDING" | "IN_PROGRESS" | "COMPLETED")) = value["state"]["name"].as_str()
+    {
+        summary["state"] = json!({"name":name});
+    }
+    Ok(summary)
 }
 
 fn handle_pipeline_stop<O: Write>(
