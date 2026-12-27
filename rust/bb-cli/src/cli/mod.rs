@@ -8,6 +8,7 @@ mod auth;
 mod commit;
 mod pipeline;
 mod pr;
+mod project;
 mod refs;
 mod repo;
 mod repository;
@@ -71,6 +72,11 @@ enum Commands {
         #[command(subcommand)]
         command: Option<repo::RepoCommands>,
     },
+    /// Manage projects in a Bitbucket Cloud workspace
+    #[command(
+        after_help = "Use the project key shown by list. Only the workspace can come from the local Bitbucket origin. For deletion, supply --workspace and repeat WORKSPACE/KEY with --confirm.\n\nExamples:\n  bb project list --workspace acme --all\n  bb project create --workspace acme --key APP --name Apps\n  bb project get APP --workspace acme\n  bb project update APP --workspace acme --description \"Mobile apps\""
+    )]
+    Project(project::ProjectArgs),
     /// Manage repository branches on Bitbucket Cloud
     #[command(
         after_help = "Examples:\n  bb branch list --all -R acme/widgets\n  bb branch create feature/one --target main"
@@ -211,6 +217,7 @@ fn map_request(cli: Cli) -> Request {
         Some(Commands::Auth { command }) => auth::map_request(command, profile),
         Some(Commands::Api(args)) => api::map_request(args, profile),
         Some(Commands::Repo { command }) => repo::map_request(command, profile),
+        Some(Commands::Project(args)) => project::map_request(args, profile),
         Some(Commands::Branch(args)) => refs::branch_request(args, profile),
         Some(Commands::Tag(args)) => refs::tag_request(args, profile),
         Some(Commands::Search { command }) => search::map_request(command, profile),

@@ -35,7 +35,7 @@ pub(crate) enum MergeResponse {
 
 enum RequestBody {
     Json(Value),
-    RepositoryUpdate(Value),
+    UpdateIfExists(Value),
     SensitiveJson(Value),
     Yaml(Vec<u8>),
     Multipart(Form),
@@ -454,8 +454,9 @@ impl Client {
         decode_json(expect_status(response, StatusCode::OK)?)
     }
 
-    pub(crate) fn write_repository(
+    pub(crate) fn write_resource(
         &self,
+        resource: &str,
         method: Method,
         path: &str,
         body: Value,
@@ -463,7 +464,7 @@ impl Client {
     ) -> Result<(Value, Option<String>), CliError> {
         let update = method == Method::PUT;
         let payload = if update {
-            RequestBody::RepositoryUpdate(body)
+            RequestBody::UpdateIfExists(body)
         } else {
             RequestBody::Json(body)
         };
@@ -477,8 +478,8 @@ impl Client {
             .safe_location(&response)
             .filter(|url| !url.contains(['?', '#']));
         if update && response.status() == StatusCode::CREATED {
-            let mut body = String::from(
-                "Bitbucket created a repository instead of updating it. Check the repository before retrying",
+            let mut body = format!(
+                "Bitbucket created a {resource} instead of updating it. Check the {resource} before retrying"
             );
             if let Some(location) = location {
                 body.push_str(&format!(". Location: {location}"));
@@ -489,7 +490,9 @@ impl Client {
             .json()
             .map_err(|_| CliError::Api {
                 status: expected.as_u16(),
-                body: "could not read the repository. Check the repository before retrying".into(),
+                body: format!(
+                    "could not read the {resource}. Check the {resource} before retrying"
+                ),
             })?;
         Ok((value, location))
     }
@@ -725,7 +728,7 @@ impl Client {
                 Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
                     request.json(&payload)
                 }
-                Some(RequestBody::RepositoryUpdate(payload)) => {
+                Some(RequestBody::UpdateIfExists(payload)) => {
                     request.header(header::IF_MATCH, "*").json(&payload)
                 }
                 Some(RequestBody::Yaml(bytes)) => request

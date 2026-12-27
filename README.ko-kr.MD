@@ -10,7 +10,7 @@
 
 ## 특징
 
-- 저장소, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
+- 저장소, 프로젝트, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
 - 로컬 Bitbucket 저장소의 `remote.origin.url`에서 워크스페이스와 저장소 자동 추론
 - 터미널에서 읽기 편한 텍스트·테이블 출력과 자동화·에이전트용 JSON 출력 지원
 - bash, zsh, fish, PowerShell 자동완성 스크립트 생성
@@ -129,6 +129,21 @@ bb repo fork list -R acme/widgets --all
 2026년 7월 1일부터 [새 포크는 원본과 같은 워크스페이스에만 만들 수 있습니다](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/). `-R`로 원본을 지정하세요. `--name`에는 원본과 다른 슬러그를 입력하세요.
 
 주의: `bb repo delete`로 삭제한 저장소는 복구할 수 없습니다. Git에서 삭제 대상을 추론하지 않습니다. `-R acme/obsolete`처럼 대상을 직접 지정하세요. `--confirm acme/obsolete`에 같은 값을 입력하면 추가 확인 없이 삭제합니다.
+
+#### 워크스페이스 프로젝트
+
+`bb project list`에서 프로젝트 키를 확인하세요. `--workspace`를 생략하면 로컬 Bitbucket 저장소의 `origin`에서 워크스페이스를 찾습니다. 저장소 슬러그를 프로젝트 키로 사용하지 않습니다. 목록은 기본으로 첫 페이지만 표시합니다. 전체 목록은 `--all`로 조회하세요.
+
+```bash
+bb project list --workspace acme --all
+bb project create --workspace acme --key APP --name Apps
+bb project get APP --workspace acme --output json
+bb project update APP --workspace acme --description "Mobile apps"
+```
+
+새 프로젝트는 기본으로 비공개입니다. 공개하려면 `--public`을 추가하세요. 수정할 때 생략한 설정은 그대로 유지합니다. 수정 요청에 HTTP 201이 반환되면 Bitbucket이 프로젝트를 새로 만든 것입니다. 다시 시도하기 전에 프로젝트를 확인하세요.
+
+주의: 삭제한 프로젝트는 복구할 수 없습니다. 저장소가 없는 프로젝트만 삭제할 수 있습니다. `bb project delete OLD --workspace acme --confirm acme/OLD`처럼 워크스페이스와 키를 정확히 입력하면 추가 확인 없이 삭제합니다.
 
 #### 브랜치와 태그
 
@@ -293,6 +308,7 @@ bb completion zsh
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo fork` | `list`, `create` |
+| `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
@@ -411,6 +427,9 @@ bb auth status --profile work
 | `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |
 | `bb repo delete` | `read:repository:bitbucket`, `delete:repository:bitbucket` |
 | `bb repo fork create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
+| `bb project list/get` | `read:project:bitbucket` |
+| `bb project create/delete` | `admin:project:bitbucket` |
+| `bb project update` | `read:project:bitbucket`, `admin:project:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |

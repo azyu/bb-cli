@@ -303,7 +303,7 @@ fn handle_target(request: &RepoTargetRequest, stdout: &mut impl Write) -> Result
             .and_then(|old| old["is_private"].as_bool())
     });
     let (mut value, location) = client
-        .write_repository(method, &endpoint, body, status)
+        .write_resource("repository", method, &endpoint, body, status)
         .map_err(write_error)?;
     if !is_repository(&value, Some(&destination), false)
         || previous

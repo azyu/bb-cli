@@ -66,7 +66,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, branch, tag, pr, pipeline or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  project    Manage workspace projects\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, branch, tag, pr, pipeline or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
         version::display_version()
     )
 }
@@ -81,6 +81,10 @@ pub fn repo_usage() -> &'static str {
 
 pub fn repo_fork_usage() -> &'static str {
     "Repository forks\n\nUsage:\n  bb repo fork <command> [options]\n\nCommands:\n  list [--all]          List forks of the selected repository\n  create --name SLUG    Create a fork in the parent workspace (private by default)\n\nExample:\n  bb repo fork create -R acme/widgets --name widgets-fork\n"
+}
+
+pub(crate) fn project_usage() -> &'static str {
+    "Workspace projects\n\nUsage:\n  bb project <command> [--workspace WORKSPACE] [options]\n\nCommands:\n  list [--all]                   List projects (first page by default)\n  get (view) KEY                 Show a project by key\n  create --key KEY --name NAME   Create a project (private by default)\n  update (edit) KEY              Change only the supplied settings\n  delete KEY                     Delete an empty project with --workspace and --confirm WORKSPACE/KEY\n"
 }
 
 pub fn ref_usage(kind: RefKind) -> String {
@@ -193,6 +197,21 @@ pub fn bash_completion_script() -> &'static str {
   fi
   if [[ "$group" == auth && "$action" == status ]]; then
     COMPREPLY=($(compgen -W "--verify --profile --help" -- "$cur"))
+    return
+  fi
+  if [[ "$group" == project ]]; then
+    choices="--workspace --output --profile --help"
+    case "$action:$prev" in
+      list:--output) choices="table json";;
+      *:--output) choices="text json";;
+      list:*) choices+=" --all --fields --json-fields";;
+      get:*|view:*) choices+=" --fields --json-fields";;
+      create:*) choices+=" --key --name --description --public --private";;
+      update:*|edit:*) choices+=" --name --description --public --private";;
+      delete:*) choices+=" --confirm";;
+      *) choices="list get view create update edit delete --workspace --profile --help";;
+    esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
   fi
   if [[ "$group" == repo ]]; then
@@ -376,7 +395,7 @@ pub fn bash_completion_script() -> &'static str {
     pipeline)   COMPREPLY=($(compgen -W "list get steps step log run stop cancel" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
-  local cmds="auth api repo branch tag search snippet pr pipeline commit completion version skill help"
+  local cmds="auth api repo project branch tag search snippet pr pipeline commit completion version skill help"
   COMPREPLY=($(compgen -W "${cmds}" -- "${cur}"))
 }
 complete -F _bb_complete bb"#
@@ -400,6 +419,21 @@ _bb() {
   done
   if [[ $group == auth && $action == status ]]; then
     compadd -- --verify --profile --help
+    return
+  fi
+  if [[ $group == project ]]; then
+    subcmds=(--workspace --output --profile --help)
+    case "$action:${words[CURRENT-1]}" in
+      list:--output) subcmds=(table json);;
+      *:--output) subcmds=(text json);;
+      list:*) subcmds+=(--all --fields --json-fields);;
+      get:*|view:*) subcmds+=(--fields --json-fields);;
+      create:*) subcmds+=(--key --name --description --public --private);;
+      update:*|edit:*) subcmds+=(--name --description --public --private);;
+      delete:*) subcmds+=(--confirm);;
+      *) subcmds=(list get view create update edit delete --workspace --profile --help);;
+    esac
+    compadd -- $subcmds
     return
   fi
   if [[ $group == repo ]]; then
@@ -567,7 +601,7 @@ _bb() {
     list:*:--*) compadd -- --state; return;;
     merge:*:--*) compadd -- --strategy; return;;
   esac
-  commands=(auth api repo branch tag search snippet pr pipeline commit completion version skill help)
+  commands=(auth api repo project branch tag search snippet pr pipeline commit completion version skill help)
   if [[ $words[2] == pipeline && $words[3] == list && CURRENT -gt 3 ]]; then
     shift 2 words
     (( CURRENT -= 2 ))
@@ -609,7 +643,7 @@ compdef _bb bb"#
 }
 
 pub fn fish_completion_script() -> &'static str {
-    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo branch tag search snippet pr pipeline commit completion version skill help"
+    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo project branch tag search snippet pr pipeline commit completion version skill help"
 complete -c bb -f -n '__bb_repo_at auth group' -a "login status list switch logout"
 complete -c bb -f -n '__bb_repo_at auth status' -l verify -l help
 complete -c bb -n '__bb_repo_at auth status' -x -l profile
@@ -644,6 +678,17 @@ function __bb_repo_at
         contains -- $argv[1] $wanted; or contains -- "$kind:$argv[1]" $wanted
     end
 end
+complete -c bb -f -n '__bb_repo_at project group' -a "list get view create update edit delete"
+complete -c bb -n '__bb_repo_at project' -x -l workspace -l profile
+complete -c bb -f -n '__bb_repo_at project' -l help
+complete -c bb -n '__bb_repo_at project list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at project get view create update edit delete' -x -l output -a "text json"
+complete -c bb -f -n '__bb_repo_at project list' -l all
+complete -c bb -n '__bb_repo_at project list get view' -x -l fields -l json-fields
+complete -c bb -n '__bb_repo_at project create' -x -l key
+complete -c bb -n '__bb_repo_at project create update edit' -x -l name -l description
+complete -c bb -f -n '__bb_repo_at project create update edit' -l public -l private
+complete -c bb -n '__bb_repo_at project delete' -x -l confirm
 complete -c bb -f -n '__bb_repo_at repo group' -a "list get view create update edit delete fork"
 complete -c bb -f -n '__bb_repo_at repo fork' -a "list create"
 complete -c bb -f -n '__bb_repo_at repo' -l help
@@ -767,6 +812,7 @@ pub fn powershell_completion_script() -> &'static str {
   $tokens = $commandAst.ToString() -split '\s+'
   $subcmds = @{
     'auth'       = @('login','status','list','switch','logout')
+    'project'    = @('list','get','view','create','update','edit','delete')
     'repo'       = @('list','get','view','create','update','edit','delete','fork')
     'search'     = @('code')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
@@ -797,6 +843,21 @@ pub fn powershell_completion_script() -> &'static str {
   }
   if ($group -eq 'auth' -and $action -eq 'status') {
     $choices = '--verify','--profile','--help'
+  } elseif ($group -eq 'project') {
+    $choices = '--workspace','--profile','--help'
+    if ($previous.Extent.Text -eq '--output') {
+      $choices = if ($action -eq 'list') { 'table','json' } else { 'text','json' }
+    } elseif ($action -in 'list','get','view') {
+      $choices += '--output','--fields','--json-fields'
+      if ($action -eq 'list') { $choices += '--all' }
+    } elseif ($action -in 'create','update','edit') {
+      $choices += '--output','--name','--description','--public','--private'
+      if ($action -eq 'create') { $choices += '--key' }
+    } elseif ($action -eq 'delete') {
+      $choices += '--output','--confirm'
+    } else {
+      $choices += $subcmds['project']
+    }
   } elseif ($group -eq 'repo') {
     if ($action -eq 'fork') { $action = "fork:$sub" }
     $choices = '--workspace --output --profile --help' -split ' '
@@ -966,7 +1027,7 @@ pub fn powershell_completion_script() -> &'static str {
   } elseif ($tokens.Count -ge 2 -and $subcmds.ContainsKey($tokens[1])) {
     $choices = $subcmds[$tokens[1]]
   } else {
-    $choices = @('auth','api','repo','branch','tag','search','snippet','pr','pipeline','commit','completion','version','skill','help')
+    $choices = @('auth','api','repo','project','branch','tag','search','snippet','pr','pipeline','commit','completion','version','skill','help')
   }
   $choices |
     Where-Object { $_ -like "$wordToComplete*" } |
@@ -1011,6 +1072,20 @@ pub fn render_repo_table(values: &[Value]) -> String {
         })
         .collect::<Vec<_>>();
     format!("{}\n", render_table(&["SLUG", "FULL_NAME"], &rows))
+}
+
+pub(crate) fn project_table(values: &[Value]) -> String {
+    let rows = values
+        .iter()
+        .map(|value| {
+            vec![
+                value["key"].as_str().unwrap_or("-").to_string(),
+                compact_text(value["name"].as_str().unwrap_or("-"), 80),
+                visibility(value).to_string(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    format!("{}\n", render_table(&["KEY", "NAME", "VISIBILITY"], &rows))
 }
 
 pub fn ref_table(values: &[Value]) -> String {
@@ -1086,7 +1161,7 @@ fn snippet_id(value: &Value) -> String {
     }
 }
 
-fn snippet_visibility(value: &Value) -> &'static str {
+fn visibility(value: &Value) -> &'static str {
     match value["is_private"].as_bool() {
         Some(true) => "private",
         Some(false) => "public",
@@ -1101,7 +1176,7 @@ pub fn render_snippet_table(values: &[Value]) -> String {
             vec![
                 snippet_id(value),
                 compact_text(value["title"].as_str().unwrap_or("-"), 80),
-                snippet_visibility(value).to_string(),
+                visibility(value).to_string(),
             ]
         })
         .collect::<Vec<_>>();
@@ -1113,7 +1188,7 @@ pub fn render_snippet(value: &Value) -> String {
         "ID: {}\nTitle: {}\nVisibility: {}\n",
         snippet_id(value),
         value["title"].as_str().unwrap_or("-"),
-        snippet_visibility(value)
+        visibility(value)
     );
     if let Some(url) = string_field(value, &["links", "html", "href"]) {
         text.push_str(&format!("URL: {url}\n"));

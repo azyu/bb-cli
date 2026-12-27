@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, branches, tags, workspace snippets, pull requests, pipelines, commit history, comparisons, reviews, reports, statuses, and raw API calls
+- `gh`-style command groups for repositories, projects, branches, tags, workspace snippets, pull requests, pipelines, commit history, comparisons, reviews, reports, statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -129,6 +129,21 @@ bb repo fork list -R acme/widgets --all
 Since July 1, 2026, [new forks must stay in the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/). Select the parent with `-R` and give the fork a distinct slug with `--name`.
 
 **Deletion is irreversible.** `bb repo delete` never infers the target from Git. Specify the target explicitly, for example `-R acme/obsolete`. Repeating it with `--confirm acme/obsolete` deletes the repository without another prompt.
+
+#### Workspace projects
+
+Use the project key from `bb project list`. The CLI can infer the workspace from a local Bitbucket origin. It never uses the repository slug as the project key. Lists show the first page unless you pass `--all`.
+
+```bash
+bb project list --workspace acme --all
+bb project create --workspace acme --key APP --name Apps
+bb project get APP --workspace acme --output json
+bb project update APP --workspace acme --description "Mobile apps"
+```
+
+New projects are private by default. Use `--public` to make a project public. Updates keep settings you omit. If an update reports HTTP 201, Bitbucket created a project. Inspect the project before retrying.
+
+**Deletion is irreversible.** Only empty projects can be deleted. `bb project delete OLD --workspace acme --confirm acme/OLD` requires the exact workspace and key and runs without a prompt.
 
 #### Branches and tags
 
@@ -293,6 +308,7 @@ bb completion zsh
 | `bb auth` | `login`, `status`, `list`, `switch`, `logout` |
 | `bb repo` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo fork` | `list`, `create` |
+| `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
 | `bb snippet` | `list`, `get` (`view`), `file`, `create`, `update` (`edit`), `delete` |
@@ -411,6 +427,9 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |
 | `bb repo delete` | `read:repository:bitbucket`, `delete:repository:bitbucket` |
 | `bb repo fork create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
+| `bb project list/get` | `read:project:bitbucket` |
+| `bb project create/delete` | `admin:project:bitbucket` |
+| `bb project update` | `read:project:bitbucket`, `admin:project:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch delete`, `bb tag delete` | `write:repository:bitbucket` |

@@ -145,6 +145,44 @@ pub enum RepoAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct ProjectRequest {
+    pub workspace: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: ProjectAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum ProjectAction {
+    List {
+        all: bool,
+        fields: Option<String>,
+        json_fields: Option<String>,
+    },
+    Get {
+        key: String,
+        fields: Option<String>,
+        json_fields: Option<String>,
+    },
+    Create {
+        key: String,
+        name: String,
+        description: Option<String>,
+        is_private: bool,
+    },
+    Update {
+        key: String,
+        name: Option<String>,
+        description: Option<String>,
+        is_private: Option<bool>,
+    },
+    Delete {
+        key: String,
+        confirm: String,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct RefRequest {
     pub kind: RefKind,
     pub workspace: Option<String>,
@@ -919,6 +957,8 @@ pub enum Request {
     Auth(AuthRequest),
     Api(ApiRequest),
     Repo(RepoRequest),
+    ProjectHelp,
+    Project(ProjectRequest),
     RefHelp(RefKind),
     Ref(RefRequest),
     Search(SearchRequest),
