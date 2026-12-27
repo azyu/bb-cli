@@ -11,6 +11,7 @@ use crate::{
 mod api;
 mod auth;
 mod commit;
+mod deployment;
 mod permission;
 mod pipeline;
 mod pr;
@@ -100,6 +101,10 @@ fn dispatch<R: BufRead, O: Write, E: Write>(
         Request::Snippet(snippet) => snippet::handle_snippet(snippet, stdout)?,
         Request::Pr(pr) => pr::handle_pr(pr, stdout, stderr, stdout_is_tty, stderr_is_tty)?,
         Request::Pipeline(pipeline) => pipeline::handle_pipeline(pipeline, stdin, stdout)?,
+        Request::DeploymentHelp(resource) => {
+            write!(stdout, "{}", render::deployment_usage(*resource))?
+        }
+        Request::Deployment(req) => deployment::handle_deployment(req, stdin, stdout)?,
         Request::Commit(commit) => commit::handle_commit(commit, stdin, stdout)?,
     }
 
@@ -138,6 +143,7 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Permission(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Webhook(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Ref(req) => req.output.trim().eq_ignore_ascii_case("json"),
+        Request::Deployment(req) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Search(SearchRequest::Code(req)) => req.output.trim().eq_ignore_ascii_case("json"),
         Request::Snippet(req) => match &req.action {
             SnippetAction::List { output, .. }

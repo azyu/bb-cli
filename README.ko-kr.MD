@@ -10,7 +10,7 @@
 
 ## 특징
 
-- 저장소, 프로젝트, 웹훅, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
+- 저장소, 프로젝트, 웹훅, 브랜치, 태그, 워크스페이스 스니펫, PR, 파이프라인, 배포 이력과 환경, 커밋 이력·비교·리뷰·리포트·상태, raw API 호출을 `gh` 스타일 명령 그룹으로 묶어 제공
 - 로컬 Bitbucket 저장소의 `remote.origin.url`에서 워크스페이스와 저장소 자동 추론
 - 터미널에서 읽기 편한 텍스트·테이블 출력과 자동화·에이전트용 JSON 출력 지원
 - bash, zsh, fish, PowerShell 자동완성 스크립트 생성
@@ -83,7 +83,7 @@ HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. HTTP 403이면 
 ### 3. 자주 쓰는 명령 실행
 
 로컬 Bitbucket 저장소 안에서 실행하면 `bb`가 `remote.origin.url`을 읽어 `--workspace`와 `--repo`를 자동으로 추론합니다.
-`repo`, `branch`, `tag`, `pr`, `pipeline`, `commit` 명령에서 저장소 1개를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
+`repo`, `branch`, `tag`, `pr`, `pipeline`, `deployment`, `commit` 명령에서 저장소 1개를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
 
 ```bash
 bb pr list
@@ -276,6 +276,24 @@ cat build.yml | bb pipeline run --branch main --custom test --yaml -
 
 `--yaml`과 함께 `--tag`, `--commit`, `--pr`, `--variables`를 쓸 수 없습니다. CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다.
 
+#### 배포 이력 조회와 환경 관리
+
+배포 1건을 조회하려면 `bb deployment get UUID`를 실행하세요. 환경을 지정할 때는 `bb deployment environment list`에서 확인한 UUID를 쓰세요. 두 목록 모두 기본값은 첫 페이지입니다. 전체 목록을 보려면 `--all`을 추가하세요.
+
+```bash
+bb deployment list -R acme/widgets --all --output json
+bb deployment environment list -R acme/widgets
+bb deployment environment get e5244b8e-4f92-4cf4-a184-ff2a8189a021 -R acme/widgets
+bb deployment environment create --name Preview --type TEST -R acme/widgets
+bb deployment environment update e5244b8e-4f92-4cf4-a184-ff2a8189a021 --input change.json -R acme/widgets
+```
+
+`--type`에는 `TEST`, `STAGING`, `PRODUCTION` 중 1개를 지정하세요. 환경을 변경하려면 요청에 쓸 JSON 객체 전체를 파일로 전달하세요. stdin에서 읽으려면 `--input -`를 쓰세요. HTTP 202는 Bitbucket이 요청을 접수했다는 뜻입니다. `bb deployment environment get`으로 반영 여부를 확인하세요.
+
+환경을 삭제하려면 저장소를 직접 지정하세요. `--confirm WORKSPACE/REPO/UUID`에 같은 대상을 다시 입력하세요. CLI는 추가 확인 없이 DELETE 요청을 보냅니다.
+
+[CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517)에 따르면 관리자 권한이 부족한 쓰기 요청은 UTC 기준 2027년 1월 17~28일에 간헐적으로 HTTP 410을 받습니다. 1월 29일부터는 Bitbucket이 해당 요청을 항상 거부합니다. 다시 요청하기 전에 토큰 권한을 확인하세요.
+
 #### 워크스페이스 코드 검색
 
 `bb search code`는 워크스페이스에서 읽기 권한이 있는 저장소를 검색합니다. Bitbucket 저장소에서 `--workspace`를 생략하면 Git 원격 저장소 `origin`의 워크스페이스를 사용합니다. 같은 워크스페이스의 다른 저장소도 검색 대상에 포함됩니다.
@@ -348,6 +366,8 @@ bb completion zsh
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
+| `bb deployment` | `list`, `get` (`view`), `environment` |
+| `bb deployment environment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `approve`, `unapprove`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb commit comment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb commit report annotation` | `list`, `get`, `put`, `bulk`, `delete` |
@@ -492,6 +512,8 @@ bb auth status --profile work
 | `bb pipeline step get/test-report/test-cases/test-case-reasons` | `read:pipeline:bitbucket` |
 | `bb pipeline step start` | `write:pipeline:bitbucket`. 빌드 번호를 쓰면 `read:pipeline:bitbucket`도 필요합니다. |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
+| `bb deployment list/get`, `bb deployment environment list/get` | API 토큰은 `read:pipeline:bitbucket`, 액세스 토큰은 `pipeline` |
+| `bb deployment environment create/update/delete` | API 토큰은 `admin:pipeline:bitbucket`, 액세스 토큰은 `repository:admin` |
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | [`bb commit report annotation list/get/put/bulk/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/) | `read:repository:bitbucket` |

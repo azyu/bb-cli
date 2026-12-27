@@ -287,6 +287,47 @@ pub enum RefAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct DeploymentRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: DeploymentAction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeploymentResource {
+    Deployment,
+    Environment,
+}
+
+#[derive(Debug, Clone)]
+pub enum DeploymentAction {
+    List {
+        resource: DeploymentResource,
+        all: bool,
+        fields: Option<String>,
+    },
+    Get {
+        resource: DeploymentResource,
+        uuid: String,
+        fields: Option<String>,
+    },
+    Create {
+        name: String,
+        environment_type: String,
+    },
+    Update {
+        uuid: String,
+        input: String,
+    },
+    Delete {
+        uuid: String,
+        confirm: String,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct PrListRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
@@ -1035,6 +1076,8 @@ pub enum Request {
     Snippet(SnippetRequest),
     Pr(PrRequest),
     Pipeline(PipelineRequest),
+    DeploymentHelp(DeploymentResource),
+    Deployment(DeploymentRequest),
     Commit(CommitRequest),
 }
 

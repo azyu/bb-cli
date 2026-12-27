@@ -434,6 +434,21 @@ impl Client {
         Ok(())
     }
 
+    pub(crate) fn submit_environment_change(
+        &self,
+        path: &str,
+        body: Value,
+    ) -> Result<(), CliError> {
+        let response = self.send_url_with_redirects(
+            Method::POST,
+            self.request_url(path, &[])?,
+            Some(RequestBody::SensitiveJson(body)),
+            false,
+        )?;
+        expect_status(response, StatusCode::ACCEPTED)?;
+        Ok(())
+    }
+
     pub(crate) fn post_annotations(&self, path: &str, body: Value) -> Result<Vec<Value>, CliError> {
         let response = self.send_url_with_redirects(
             Method::POST,

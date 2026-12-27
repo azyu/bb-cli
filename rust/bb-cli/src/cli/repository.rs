@@ -147,6 +147,9 @@ pub(super) fn apply_repository_target(
                 set_repository_target(&mut request.workspace, &mut request.repo, target)
             }
         },
+        Request::Deployment(request) => {
+            set_repository_target(&mut request.workspace, &mut request.repo, target)
+        }
         Request::Commit(request) => match request {
             CommitRequest::Help
             | CommitRequest::CommentHelp

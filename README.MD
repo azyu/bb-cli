@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, projects, webhooks, branches, tags, workspace snippets, pull requests, pipelines, commit history, comparisons, reviews, reports, statuses, and raw API calls
+- `gh`-style command groups for repositories, projects, webhooks, branches, tags, workspace snippets, pull requests, pipelines, deployments, deployment environments, commit history, comparisons, reviews, reports, statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -83,7 +83,7 @@ HTTP 401 means Bitbucket rejected authentication. For HTTP 403, check the token 
 ### 3. Run common commands
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
-Use `-R <workspace>/<repo>` to select one repository for `repo`, `branch`, `tag`, `pr`, `pipeline` or `commit` commands. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
+Use `-R <workspace>/<repo>` to select one repository for `repo`, `branch`, `tag`, `pr`, `pipeline`, `deployment` or `commit` commands. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
 
 ```bash
 bb pr list
@@ -276,6 +276,24 @@ cat build.yml | bb pipeline run --branch main --custom test --yaml -
 
 With `--yaml`, omit `--tag`, `--commit`, `--pr` and `--variables`. Output is limited to the pipeline UUID, build number and state.
 
+#### Inspect deployments and manage environments
+
+Use `bb deployment get UUID` for one deployment. Environment commands use the UUID from `bb deployment environment list`. Both lists return the first page by default. Add `--all` for the full list.
+
+```bash
+bb deployment list -R acme/widgets --all --output json
+bb deployment environment list -R acme/widgets
+bb deployment environment get e5244b8e-4f92-4cf4-a184-ff2a8189a021 -R acme/widgets
+bb deployment environment create --name Preview --type TEST -R acme/widgets
+bb deployment environment update e5244b8e-4f92-4cf4-a184-ff2a8189a021 --input change.json -R acme/widgets
+```
+
+Use `TEST`, `STAGING` or `PRODUCTION` for `--type`. For an update, supply the complete JSON change document in a file or use `--input -` for stdin. HTTP 202 means Bitbucket accepted the request. Check the result with `bb deployment environment get`.
+
+To delete an environment, specify the repository and repeat the exact target with `--confirm WORKSPACE/REPO/UUID`. The CLI sends DELETE without another prompt.
+
+[CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517) announces intermittent HTTP 410 responses for writes without admin scope on January 17–28, 2027 UTC. Bitbucket rejects those writes continuously from January 29. Check the token scope before trying again.
+
 #### Search workspace code
 
 `bb search code` searches the repositories you can read in a workspace. Omit `--workspace` inside a Bitbucket clone to use the workspace from its Git origin. The search can return files from other repositories in that workspace.
@@ -348,6 +366,8 @@ bb completion zsh
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
+| `bb deployment` | `list`, `get` (`view`), `environment` |
+| `bb deployment environment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `approve`, `unapprove`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
 | `bb commit comment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb commit report annotation` | `list`, `get`, `put`, `bulk`, `delete` |
@@ -492,6 +512,8 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb pipeline step get/test-report/test-cases/test-case-reasons` | `read:pipeline:bitbucket` |
 | `bb pipeline step start` | `write:pipeline:bitbucket` plus `read:pipeline:bitbucket` for a build number |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
+| `bb deployment list/get`, `bb deployment environment list/get` | `read:pipeline:bitbucket` for API tokens or `pipeline` for access tokens |
+| `bb deployment environment create/update/delete` | `admin:pipeline:bitbucket` for API tokens or `repository:admin` for access tokens |
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit report list/get/put/delete` | `read:repository` |
 | [`bb commit report annotation list/get/put/bulk/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-reports/) | `read:repository:bitbucket` |

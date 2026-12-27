@@ -7,6 +7,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 mod api;
 mod auth;
 mod commit;
+mod deployment;
 mod permission;
 mod pipeline;
 mod pr;
@@ -112,6 +113,11 @@ enum Commands {
         #[command(subcommand)]
         command: Option<pipeline::PipelineCommands>,
     },
+    /// Inspect deployments and manage deployment environments
+    #[command(
+        after_help = "Use -R WORKSPACE/REPO or the local Bitbucket origin. Reads need read:pipeline:bitbucket (API tokens) or pipeline (access tokens).\n\nExamples:\n  bb deployment list -R acme/widgets --all --output json\n  bb deployment environment list -R acme/widgets"
+    )]
+    Deployment(deployment::DeploymentArgs),
     /// Inspect history and comparisons, review commits and manage reports and build statuses
     Commit {
         #[command(subcommand)]
@@ -155,7 +161,7 @@ where
     let mut matches = command
         .mut_subcommands(|group| match group.get_name() {
             "repo" => group.mut_subcommand("list", |list| list.arg(hidden_repository.clone())),
-            "webhook" | "branch" | "tag" | "pr" | "pipeline" | "commit" => group,
+            "webhook" | "branch" | "tag" | "pr" | "pipeline" | "deployment" | "commit" => group,
             _ => group.arg(hidden_repository.clone()),
         })
         .try_get_matches_from(&normalized)?;
@@ -165,6 +171,7 @@ where
     match &request {
         Request::Permission(_) => check_selectors(&normalized, "permission")?,
         Request::Webhook(_) => check_selectors(&normalized, "webhook")?,
+        Request::Deployment(_) => check_selectors(&normalized, "deployment")?,
         _ => {}
     }
     if let Some(repository) = repository {
@@ -272,6 +279,7 @@ fn map_request(cli: Cli) -> Request {
         Some(Commands::Snippet(args)) => snippet::map_request(args, profile),
         Some(Commands::Pr { command }) => pr::map_request(command, profile),
         Some(Commands::Pipeline { command }) => pipeline::map_request(command, profile),
+        Some(Commands::Deployment(args)) => deployment::map_request(args, profile),
         Some(Commands::Commit { command }) => commit::map_request(command, profile),
     }
 }

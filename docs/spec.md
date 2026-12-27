@@ -19,7 +19,7 @@
 
 ## Supported Scope
 - Bitbucket Cloud only.
-- Supported top-level command groups are `auth`, `api`, `repo`, `project`, `webhook`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `commit`, `completion`, `version`, and `skill`.
+- Supported top-level command groups are `auth`, `api`, `repo`, `project`, `webhook`, `branch`, `tag`, `search`, `snippet`, `pr`, `pipeline`, `deployment`, `commit`, `completion`, `version`, and `skill`.
 - Bitbucket Cloud removed native Issues and Wikis on 2026-08-20 (issue endpoints return `410 Gone`, wiki Git remotes return `Not Found`); `bb issue` and `bb wiki` were removed in #58.
 - Local Git workflow helpers such as `bb pr checkout` remain out of scope.
 - Detailed subcommand contracts live only in `docs/command-contracts.md`.
@@ -61,7 +61,7 @@
 - Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
-- Show the repository selector for `repo` operations on a single repository and for `branch`, `tag`, `pr`, `pipeline` and `commit`. Keep both flag positions valid. Hide and reject it for `repo list`.
+- Show the repository selector for `repo` operations on a single repository and for `branch`, `tag`, `pr`, `pipeline`, `deployment` and `commit`. Keep both flag positions valid. Hide and reject it for `repo list`.
 
 ## Output and Errors
 - Success data goes to stdout. Exit 0 covers successful commands, including accepted merges and help. Runtime errors exit 1. CLI parse errors exit 2 before dispatch.
@@ -119,6 +119,14 @@
 - `bb pipeline run` submits one POST after local validation. The default body is JSON. Branches and tags use `pipeline_ref_target` with an optional commit. A revision without a ref uses `pipeline_commit_target` with a custom selector. A PR uses `pipeline_pullrequest_target` with explicit source and destination branches and hashes. Preserve nonblank selector patterns verbatim.
 - `bb pipeline run --yaml` reads a file or stdin for an existing branch. Reject blank input and conflicting options before HTTP. Use [YAML 1.2.2 §5.2](https://yaml.org/spec/1.2.2/#52-character-encodings) to recognize UTF-8, UTF-16 and UTF-32 when checking for blank input. Send the original bytes as `application/yaml`. Encode the branch and optional custom selector as query parameters. Never request branch creation or put variables in the URL. Require a direct HTTP 201 with a pipeline object and a valid UUID. Never follow redirects or retry. Omit response details and URLs from errors. Limit output to the UUID, build number and state name.
 - Read custom pipeline variables only from a JSON file or stdin. Never put values in a URL or diagnostic. For variable-bearing requests, omit server error details and limit success output to the pipeline UUID, build number and state name. Only HTTP 201 with a pipeline UUID confirms creation.
+
+## Deployments and Environments
+- Use separate repository collections for deployments and environments. Require HTTP 200 for each page and detail. Follow opaque `next` links with `--all`. Validate the resource type and UUID when present. Only partial reads may omit the UUID.
+- Accept a hyphenated UUID with optional braces. Use one brace-wrapped UUID as the encoded path segment. Reject duplicate repository or profile selectors across command levels.
+- Create an environment with `name` and `environment_type.name`. Require a direct HTTP 201 with a valid environment UUID and the requested name. Check the environment type if returned. Report a safe `Location` without fetching it.
+- Submit the caller’s JSON document once to `POST /environments/{environment_uuid}/changes`. Preserve array order. Never infer an ordering field or build a replacement resource. Only HTTP 202 confirms acceptance. Do not poll for completion.
+- Require an explicit repository and an exact `--confirm WORKSPACE/REPO/UUID` for a bodyless DELETE. Only HTTP 204 confirms deletion.
+- Never follow a write redirect or retry a write. On HTTP 403 or 410 from an environment write, explain the administration scopes in [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517). Keep read permission guidance separate.
 
 ## Commit Reviews
 - Address a commit by an explicit hexadecimal SHA-1 or prefix. Validate repository segments and positive comment and reply IDs before HTTP. Commit reviews use the commit endpoints independently of PR reviews.
