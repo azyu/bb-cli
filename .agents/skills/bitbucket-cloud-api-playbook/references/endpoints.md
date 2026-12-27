@@ -2,6 +2,9 @@
 
 - Check the selected profile with `GET /user` only for `bb auth status --verify`. Require a direct HTTP 200 with an account object of type `user`, `app_user`, `team` or `account`. Bitbucket does not support repository, project or workspace access tokens on this endpoint ([BCLOUD-23528](https://jira.atlassian.com/browse/BCLOUD-23528)).
 - Workspaces: `GET /user/workspaces`
+- User SSH keys use `/users/{selected_user}/ssh-keys`. POST returns HTTP 201. Append the key UUID for GET, label-only PUT or DELETE.
+- Deploy keys use `/repositories/{workspace}/{repo_slug}/deploy-keys` or `/workspaces/{workspace}/projects/{project_key}/deploy-keys`. POST returns HTTP 200. Append the key ID for GET or DELETE. Only repositories allow PUT. Read the key first and send the same key with the desired comment and label.
+- For all three key resources, require HTTP 200 for reads and updates and HTTP 204 for confirmed deletion. Follow `next` for lists. Reject redirects and omit response details from errors.
 - `GET|POST /workspaces/{workspace}/projects` lists projects (HTTP 200 with `next` for more pages) or creates one (HTTP 201). The CLI defaults new projects to private.
 - `GET|PUT|DELETE /workspaces/{workspace}/projects/{project_key}` selects the exact project key. Use a direct GET before PUT. Send only the requested settings and omit `key`. PUT 200 confirms an update. PUT 201 indicates unexpected creation. Require an explicit confirmed target and DELETE 204.
 - Repositories list: `GET /repositories/{workspace}`

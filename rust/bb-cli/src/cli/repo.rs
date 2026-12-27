@@ -1,6 +1,7 @@
 use bb_core::{RepoAction, RepoListRequest, RepoRequest, RepoSettings, RepoTargetRequest, Request};
 use clap::{Args, Subcommand};
 
+use super::keys;
 use super::permission::{self, PermissionCommand};
 
 #[derive(Debug, Subcommand)]
@@ -52,6 +53,14 @@ pub(super) enum RepoCommands {
     Fork {
         #[command(subcommand)]
         command: Option<ForkCommands>,
+    },
+    /// Manage deploy keys on an explicit repository
+    #[command(
+        after_help = "Supply -R WORKSPACE/REPO or both --workspace and --repo. Use the key ID from list.\n\nExamples:\n  bb repo deploy-key add -R acme/widgets --input build.pub --label CI\n  bb repo deploy-key update 25 -R acme/widgets --label Runner\n  bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25"
+    )]
+    DeployKey {
+        #[command(subcommand)]
+        command: Option<keys::RepoCommand>,
     },
     /// Inspect or change direct user and group grants on an explicit repository
     #[command(
@@ -154,6 +163,7 @@ pub(super) struct RepoListArgs {
 pub(super) fn map_request(command: Option<RepoCommands>, profile: Option<String>) -> Request {
     let (target, action) = match command {
         None => return Request::Repo(RepoRequest::Help),
+        Some(RepoCommands::DeployKey { command }) => return keys::repo_request(command, profile),
         Some(RepoCommands::Permission { command }) => {
             return permission::map_request(command, profile, |target| {
                 (

@@ -820,6 +820,15 @@ fn help_contract_examples_parse_with_the_real_parser() {
         parse_from(["bb", "project", "permission", "--help"])
             .unwrap_err()
             .to_string(),
+        parse_from(["bb", "ssh-key", "--help"])
+            .unwrap_err()
+            .to_string(),
+        parse_from(["bb", "repo", "deploy-key", "--help"])
+            .unwrap_err()
+            .to_string(),
+        parse_from(["bb", "project", "deploy-key", "--help"])
+            .unwrap_err()
+            .to_string(),
         parse_from(["bb", "webhook", "--help"])
             .unwrap_err()
             .to_string(),

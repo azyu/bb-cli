@@ -1,11 +1,12 @@
 use bb_core::{ProjectAction, ProjectRequest, Request};
 use clap::{Args, Subcommand};
 
+use super::keys;
 use super::permission::{self, PermissionCommand};
 
 #[derive(Debug, Args)]
 pub(super) struct ProjectArgs {
-    /// Workspace ID or brace-wrapped UUID (required for delete and permission)
+    /// Workspace ID or brace-wrapped UUID (required for delete, permission and deploy-key)
     #[arg(long, global = true)]
     workspace: Option<String>,
     #[command(subcommand)]
@@ -14,6 +15,14 @@ pub(super) struct ProjectArgs {
 
 #[derive(Debug, Subcommand)]
 enum ProjectCommand {
+    /// Manage deploy keys on an explicit project
+    #[command(
+        after_help = "Supply --workspace and --key. Cloud has no project deploy key update operation.\n\nExamples:\n  bb project deploy-key list --workspace acme --key APP --all\n  bb project deploy-key add --workspace acme --key APP --input build.pub --label CI\n  bb project deploy-key delete 25 --workspace acme --key APP --confirm project/acme/APP/25"
+    )]
+    DeployKey {
+        #[command(subcommand)]
+        command: Option<keys::KeyCommand<keys::Project>>,
+    },
     /// Inspect or change direct user and group grants on an explicit project
     #[command(
         after_help = "Supply --workspace and --key. Use an Atlassian account ID or brace-wrapped user UUID for --user. For account IDs without a colon, set and remove first check the grant with read:project:bitbucket. Inherited access can remain after removal.\n\nExamples\n  bb project permission list --workspace acme --key APP --groups --all\n  bb project permission set --workspace acme --key APP --group devs --permission create-repo\n  bb project permission remove --workspace acme --key APP --group devs --confirm project/acme/APP/group/devs"
@@ -108,6 +117,9 @@ struct Settings {
 pub(super) fn map_request(args: ProjectArgs, profile: Option<String>) -> Request {
     let (action, output) = match args.command {
         None => return Request::ProjectHelp,
+        Some(ProjectCommand::DeployKey { command }) => {
+            return keys::project_request(command, args.workspace, profile);
+        }
         Some(ProjectCommand::Permission { command }) => {
             return permission::map_request(command, profile, |target| {
                 (

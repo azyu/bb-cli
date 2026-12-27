@@ -66,7 +66,7 @@ pub fn project_json_list(values: &[Value], fields: &[String]) -> Vec<Value> {
 
 pub fn root_usage() -> String {
     format!(
-        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  project    Manage workspace projects\n  webhook    Manage repository and workspace webhooks\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  deployment Inspect deployments and manage environments\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, webhook, branch, tag, pr, pipeline, deployment or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
+        "bb - Bitbucket CLI (Cloud MVP)\nVersion: {}\n\nUsage:\n  bb <command> [subcommand] [flags]\n\nCommands:\n  auth       Authenticate and inspect auth status\n  api        Call Bitbucket Cloud REST endpoints\n  repo       Repository operations\n  project    Manage workspace projects\n  ssh-key    Manage user SSH public keys\n  webhook    Manage repository and workspace webhooks\n  branch     Manage repository branches\n  tag        Manage repository tags\n  search     Search workspace code\n  snippet    Workspace snippets\n  version    Show CLI version metadata\n  pr         Pull request operations\n  pipeline   Pipeline operations\n  deployment Inspect deployments and manage environments\n  commit     Commit history, comparisons, comments, approvals, reports and statuses\n  completion Shell completion\n  skill      Print the agent skill for coding agents\n\nQuick start:\n  printf '%s\\n' \"$BITBUCKET_TOKEN\" | bb auth login --with-token --username you@example.com\n  bb pr create --workspace acme --repo widgets --title \"Add widget support\" --source feature/widgets --destination main\n  bb pr comments 123 --workspace acme --repo widgets\n\nNotes:\n  - Add --output json where supported. bb api uses the response content type.\n  - Use -R WORKSPACE/REPO for a single repo, webhook, branch, tag, pr, pipeline, deployment or commit command. Use --workspace for repo list.\n  - Inside a Bitbucket clone, most commands can infer the repository.\n",
         version::display_version()
     )
 }
@@ -76,7 +76,7 @@ pub fn auth_usage() -> &'static str {
 }
 
 pub fn repo_usage() -> &'static str {
-    "Repository operations\n\nUsage:\n  bb repo <command> [options]\n\nCommands:\n  list            List repositories in a workspace\n  get (view)      Show one repository\n  create          Create a private Git repository unless --public is set\n  update (edit)   Change only the supplied settings\n  delete          Permanently delete an explicit target with --confirm WORKSPACE/REPO\n  fork            List forks or create a fork in the parent workspace\n  permission      Manage direct user and group grants on an explicit repository\n\nUse --workspace for list. For one repository, use -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create, repo delete and repo permission.\n"
+    "Repository operations\n\nUsage:\n  bb repo <command> [options]\n\nCommands:\n  list            List repositories in a workspace\n  get (view)      Show one repository\n  create          Create a private Git repository unless --public is set\n  update (edit)   Change only the supplied settings\n  delete          Permanently delete an explicit target with --confirm WORKSPACE/REPO\n  fork            List forks or create a fork in the parent workspace\n  permission      Manage direct user and group grants on an explicit repository\n  deploy-key      Manage deploy keys on an explicit repository\n\nUse --workspace for list. For one repository, use -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create, repo delete, repo permission and repo deploy-key.\n"
 }
 
 pub fn repo_fork_usage() -> &'static str {
@@ -88,7 +88,11 @@ pub(crate) fn permission_usage() -> &'static str {
 }
 
 pub(crate) fn project_usage() -> &'static str {
-    "Workspace projects\n\nUsage:\n  bb project <command> [--workspace WORKSPACE] [options]\n\nCommands:\n  list [--all]                   List projects (first page by default)\n  get (view) KEY                 Show a project by key\n  create --key KEY --name NAME   Create a project (private by default)\n  update (edit) KEY              Change only the supplied settings\n  delete KEY                     Delete an empty project with --workspace and --confirm WORKSPACE/KEY\n  permission                     Manage direct user and group grants with --workspace and --key\n"
+    "Workspace projects\n\nUsage:\n  bb project <command> [--workspace WORKSPACE] [options]\n\nCommands:\n  list [--all]                   List projects (first page by default)\n  get (view) KEY                 Show a project by key\n  create --key KEY --name NAME   Create a project (private by default)\n  update (edit) KEY              Change only the supplied settings\n  delete KEY                     Delete an empty project with --workspace and --confirm WORKSPACE/KEY\n  permission                     Manage direct user and group grants with --workspace and --key\n  deploy-key                     Manage deploy keys with --workspace and --key\n"
+}
+
+pub(crate) fn key_usage() -> &'static str {
+    "SSH public keys and deploy keys\n\nUsage:\n  bb ssh-key <command> --user ACCOUNT\n  bb repo deploy-key <command> -R WORKSPACE/REPO\n  bb project deploy-key <command> --workspace WORKSPACE --key KEY\n\nCommands:\n  list [--all]         List the first page or all pages\n  get (view) KEY_ID    Show one key by user key UUID or deploy key ID\n  add --input FILE     Read one OpenSSH public key (- for stdin). Optional --label TEXT\n  update (edit) KEY_ID Change --label on a user or repository key. Repositories also accept --comment\n  delete KEY_ID        Repeat user/ACCOUNT/UUID, repo/WORKSPACE/REPO/ID or project/WORKSPACE/KEY/ID with --confirm\n\nSelect the owner explicitly. Never supply private keys. Use --output json for public key data.\n"
 }
 
 pub(crate) fn webhook_usage() -> &'static str {
@@ -224,7 +228,7 @@ pub fn bash_completion_script() -> &'static str {
     if [[ "$action" == report && "${COMP_WORDS[i]}" == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n "$action" ]]; then sub="${COMP_WORDS[i]}"; break; fi
     action="${COMP_WORDS[i]}"
-    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == deployment:environment ]] || break
+    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == repo:deploy-key || "$group:$action" == project:deploy-key || "$group:$action" == deployment:environment ]] || break
   done
   if [[ "$group" == pipeline && "$action" == run ]]; then
     case "${prev}" in
@@ -240,6 +244,31 @@ pub fn bash_completion_script() -> &'static str {
   fi
   if [[ "$group" == auth && "$action" == status ]]; then
     COMPREPLY=($(compgen -W "--verify --profile --help" -- "$cur"))
+    return
+  fi
+  if [[ "$group" == ssh-key || "$action" == deploy-key && ( "$group" == repo || "$group" == project ) ]]; then
+    choices="--output --profile --help"
+    case "$group" in
+      ssh-key) sub="$action"; choices+=" --user";;
+      repo) choices+=" --workspace --repo -R --repository";;
+      project) choices+=" --workspace --key";;
+    esac
+    case "$sub:$prev" in
+      list:--output) choices="table json";;
+      *:--output) choices="text json";;
+      add:--input)
+        local file
+        COMPREPLY=()
+        while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
+        return;;
+      list:*) choices+=" --all";;
+      get:*|view:*) ;;
+      add:*) choices+=" --input --label";;
+      update:*|edit:*) choices+=" --label"; [[ "$group" == repo ]] && choices+=" --comment";;
+      delete:*) choices+=" --confirm";;
+      *) choices="list get view add delete"; [[ "$group" == project ]] || choices+=" update edit";;
+    esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
   fi
   if [[ ( "$group" == repo || "$group" == project ) && "$action" == permission ]]; then
@@ -292,7 +321,7 @@ pub fn bash_completion_script() -> &'static str {
       create:*) choices+=" --key --name --description --public --private";;
       update:*|edit:*) choices+=" --name --description --public --private";;
       delete:*) choices+=" --confirm";;
-      *) choices="list get view create update edit delete permission --workspace --profile --help";;
+      *) choices="list get view create update edit delete permission deploy-key --workspace --profile --help";;
     esac
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
@@ -325,7 +354,7 @@ pub fn bash_completion_script() -> &'static str {
       update:*|edit:*|fork:create:*) choices+=" --name --description --project-key --public --private";;
       delete:*) choices+=" --confirm";;
       fork:*) choices="list create";;
-      *) choices="list get view create update edit delete fork permission";;
+      *) choices="list get view create update edit delete fork permission deploy-key";;
     esac
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
@@ -493,7 +522,7 @@ pub fn bash_completion_script() -> &'static str {
     pipeline)   COMPREPLY=($(compgen -W "list get steps step log run stop cancel" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
-  local cmds="auth api repo project webhook branch tag search snippet pr pipeline deployment commit completion version skill help"
+  local cmds="auth api repo project ssh-key webhook branch tag search snippet pr pipeline deployment commit completion version skill help"
   COMPREPLY=($(compgen -W "${cmds}" -- "${cur}"))
 }
 complete -F _bb_complete bb"#
@@ -513,10 +542,31 @@ _bb() {
     if [[ $action == report && $words[i] == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n $action ]]; then sub=$words[i]; break; fi
     action=$words[i]
-    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == deployment:environment ]] || break
+    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == repo:deploy-key || "$group:$action" == project:deploy-key || "$group:$action" == deployment:environment ]] || break
   done
   if [[ $group == auth && $action == status ]]; then
     compadd -- --verify --profile --help
+    return
+  fi
+  if [[ $group == ssh-key || $action == deploy-key && ( $group == repo || $group == project ) ]]; then
+    subcmds=(--output --profile --help)
+    case "$group" in
+      ssh-key) sub=$action; subcmds+=(--user);;
+      repo) subcmds+=(--workspace --repo -R --repository);;
+      project) subcmds+=(--workspace --key);;
+    esac
+    case "$sub:$words[CURRENT-1]" in
+      list:--output) subcmds=(table json);;
+      *:--output) subcmds=(text json);;
+      add:--input) _files; return;;
+      list:*) subcmds+=(--all);;
+      get:*|view:*) ;;
+      add:*) subcmds+=(--input --label);;
+      update:*|edit:*) subcmds+=(--label); [[ $group == repo ]] && subcmds+=(--comment);;
+      delete:*) subcmds+=(--confirm);;
+      *) subcmds=(list get view add delete); [[ $group == project ]] || subcmds+=(update edit);;
+    esac
+    compadd -- $subcmds
     return
   fi
   if [[ ( $group == repo || $group == project ) && $action == permission ]]; then
@@ -564,7 +614,7 @@ _bb() {
       create:*) subcmds+=(--key --name --description --public --private);;
       update:*|edit:*) subcmds+=(--name --description --public --private);;
       delete:*) subcmds+=(--confirm);;
-      *) subcmds=(list get view create update edit delete permission --workspace --profile --help);;
+      *) subcmds=(list get view create update edit delete permission deploy-key --workspace --profile --help);;
     esac
     compadd -- $subcmds
     return
@@ -597,7 +647,7 @@ _bb() {
       update:*|edit:*|fork:create:*) subcmds+=(--name --description --project-key --public --private);;
       delete:*) subcmds+=(--confirm);;
       fork:*) subcmds=(list create);;
-      *) subcmds=(list get view create update edit delete fork permission);;
+      *) subcmds=(list get view create update edit delete fork permission deploy-key);;
     esac
     compadd -- $subcmds
     return
@@ -749,7 +799,7 @@ _bb() {
     list:*:--*) compadd -- --state; return;;
     merge:*:--*) compadd -- --strategy; return;;
   esac
-  commands=(auth api repo project webhook branch tag search snippet pr pipeline deployment commit completion version skill help)
+  commands=(auth api repo project ssh-key webhook branch tag search snippet pr pipeline deployment commit completion version skill help)
   if [[ $words[2] == pipeline && $words[3] == list && CURRENT -gt 3 ]]; then
     shift 2 words
     (( CURRENT -= 2 ))
@@ -791,7 +841,7 @@ compdef _bb bb"#
 }
 
 pub fn fish_completion_script() -> &'static str {
-    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo project webhook branch tag search snippet pr pipeline deployment commit completion version skill help"
+    r#"complete -c bb -f -n '__fish_use_subcommand' -a "auth api repo project ssh-key webhook branch tag search snippet pr pipeline deployment commit completion version skill help"
 complete -c bb -f -n '__bb_repo_at auth group' -a "login status list switch logout"
 complete -c bb -f -n '__bb_repo_at auth status' -l verify -l help
 complete -c bb -n '__bb_repo_at auth status' -x -l profile
@@ -808,7 +858,7 @@ function __bb_repo_at
     argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
     if not set -q argv[1]
         contains -- group $wanted
-    else if contains -- "$kind:$argv[1]" commit:comment commit:report repo:fork repo:permission project:permission deployment:environment
+    else if contains -- "$kind:$argv[1]" commit:comment commit:report repo:fork repo:permission project:permission repo:deploy-key project:deploy-key deployment:environment
         set -l resource $argv[1]
         argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
         set -l operation $argv[1]
@@ -838,7 +888,7 @@ complete -c bb -n '__bb_repo_at deployment environment:create' -x -l name
 complete -c bb -n '__bb_repo_at deployment environment:create' -x -l type -a "TEST STAGING PRODUCTION"
 complete -c bb -n '__bb_repo_at deployment environment:update environment:edit' -r -F -l input
 complete -c bb -n '__bb_repo_at deployment environment:delete' -x -l confirm
-complete -c bb -f -n '__bb_repo_at project group' -a "list get view create update edit delete permission"
+complete -c bb -f -n '__bb_repo_at project group' -a "list get view create update edit delete permission deploy-key"
 complete -c bb -n '__bb_repo_at project' -x -l workspace -l profile
 complete -c bb -f -n '__bb_repo_at project' -l help
 complete -c bb -n '__bb_repo_at project list' -x -l output -a "table json"
@@ -858,7 +908,7 @@ complete -c bb -f -n '__bb_repo_at webhook list' -l all
 complete -c bb -n '__bb_repo_at webhook create update edit' -x -l url -l description -l event
 complete -c bb -n '__bb_repo_at webhook create update edit' -x -l active -a "true false"
 complete -c bb -n '__bb_repo_at webhook delete' -x -l confirm
-complete -c bb -f -n '__bb_repo_at repo group' -a "list get view create update edit delete fork permission"
+complete -c bb -f -n '__bb_repo_at repo group' -a "list get view create update edit delete fork permission deploy-key"
 complete -c bb -f -n '__bb_repo_at repo fork' -a "list create"
 complete -c bb -f -n '__bb_repo_at repo' -l help
 complete -c bb -n '__bb_repo_at repo' -x -l profile
@@ -873,6 +923,21 @@ complete -c bb -n '__bb_repo_at repo create update edit fork:create' -x -l descr
 complete -c bb -f -n '__bb_repo_at repo create update edit fork:create' -l public -l private
 complete -c bb -n '__bb_repo_at repo update edit fork:create' -x -l name
 complete -c bb -n '__bb_repo_at repo delete' -x -l confirm
+complete -c bb -f -n '__bb_repo_at ssh-key group' -a "list get view add update edit delete"
+complete -c bb -f -n '__bb_repo_at repo deploy-key' -a "list get view add update edit delete"
+complete -c bb -f -n '__bb_repo_at project deploy-key' -a "list get view add delete"
+complete -c bb -f -n '__bb_repo_at ssh-key' -l help
+complete -c bb -n '__bb_repo_at ssh-key' -x -l profile
+complete -c bb -n '__bb_repo_at ssh-key list get view add update edit delete' -x -l user
+complete -c bb -n '__bb_repo_at repo deploy-key:list deploy-key:get deploy-key:view deploy-key:add deploy-key:update deploy-key:edit deploy-key:delete' -x -s R -l workspace -l repo -l repository
+complete -c bb -n '__bb_repo_at project deploy-key:list deploy-key:get deploy-key:view deploy-key:add deploy-key:delete' -x -l key
+complete -c bb -f -n '__bb_repo_at repo,project,ssh-key ssh-key:list deploy-key:list' -l all
+complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:list deploy-key:list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:get ssh-key:view ssh-key:add ssh-key:update ssh-key:edit ssh-key:delete deploy-key:get deploy-key:view deploy-key:add deploy-key:update deploy-key:edit deploy-key:delete' -x -l output -a "text json"
+complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:add deploy-key:add' -r -F -l input
+complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:add ssh-key:update ssh-key:edit deploy-key:add deploy-key:update deploy-key:edit' -x -l label
+complete -c bb -n '__bb_repo_at repo deploy-key:update deploy-key:edit' -x -l comment
+complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:delete deploy-key:delete' -x -l confirm
 complete -c bb -f -n '__bb_repo_at repo,project permission' -a "list get set remove"
 complete -c bb -n '__bb_repo_at repo permission:list permission:get permission:set permission:remove' -x -s R -l workspace -l repo -l repository
 complete -c bb -n '__bb_repo_at project permission:list permission:get permission:set permission:remove' -x -l key
@@ -991,9 +1056,9 @@ pub fn powershell_completion_script() -> &'static str {
   $tokens = $commandAst.ToString() -split '\s+'
   $subcmds = @{
     'auth'       = @('login','status','list','switch','logout')
-    'project'    = @('list','get','view','create','update','edit','delete','permission')
+    'project'    = @('list','get','view','create','update','edit','delete','permission','deploy-key')
     'webhook'    = @('list','get','view','create','update','edit','delete')
-    'repo'       = @('list','get','view','create','update','edit','delete','fork','permission')
+    'repo'       = @('list','get','view','create','update','edit','delete','fork','permission','deploy-key')
     'search'     = @('code')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','merge-status','merge-queue','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
@@ -1020,10 +1085,34 @@ pub fn powershell_completion_script() -> &'static str {
     if ($action -eq 'report' -and $tokens[$i] -eq 'annotation') { $action = 'report:annotation'; continue }
     if ($action) { $sub = $tokens[$i]; break }
     $action = $tokens[$i]
-    if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork','repo:permission','project:permission','deployment:environment') { break }
+    if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork','repo:permission','project:permission','repo:deploy-key','project:deploy-key','deployment:environment') { break }
   }
   if ($group -eq 'auth' -and $action -eq 'status') {
     $choices = '--verify','--profile','--help'
+  } elseif ($group -eq 'ssh-key' -or ($group -in 'repo','project' -and $action -eq 'deploy-key')) {
+    if ($group -eq 'ssh-key') { $sub = $action }
+    if (!$sub -or $sub -eq $wordToComplete) {
+      $choices = 'list','get','view','add','delete'
+      if ($group -ne 'project') { $choices += 'update','edit' }
+    } elseif ($previous.Extent.Text -eq '--output') {
+      $choices = if ($sub -eq 'list') { 'table','json' } else { 'text','json' }
+    } elseif ($previous.Extent.Text -eq '--input') {
+      return
+    } else {
+      $choices = '--output','--profile','--help'
+      $choices += switch ($group) {
+        'ssh-key' { '--user' }
+        'repo' { '--workspace','--repo','-R','--repository' }
+        'project' { '--workspace','--key' }
+      }
+      if ($sub -eq 'list') { $choices += '--all' }
+      if ($sub -eq 'add') { $choices += '--input','--label' }
+      if ($sub -in 'update','edit') {
+        $choices += '--label'
+        if ($group -eq 'repo') { $choices += '--comment' }
+      }
+      if ($sub -eq 'delete') { $choices += '--confirm' }
+    }
   } elseif ($group -in 'repo','project' -and $action -eq 'permission') {
     if (!$sub -or $sub -eq $wordToComplete) {
       $choices = 'list','get','set','remove'
@@ -1264,7 +1353,7 @@ pub fn powershell_completion_script() -> &'static str {
   } elseif ($tokens.Count -ge 2 -and $subcmds.ContainsKey($tokens[1])) {
     $choices = $subcmds[$tokens[1]]
   } else {
-    $choices = @('auth','api','repo','project','webhook','branch','tag','search','snippet','pr','pipeline','deployment','commit','completion','version','skill','help')
+    $choices = @('auth','api','repo','project','ssh-key','webhook','branch','tag','search','snippet','pr','pipeline','deployment','commit','completion','version','skill','help')
   }
   $choices |
     Where-Object { $_ -like "$wordToComplete*" } |

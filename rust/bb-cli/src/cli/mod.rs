@@ -8,6 +8,7 @@ mod api;
 mod auth;
 mod commit;
 mod deployment;
+mod keys;
 mod permission;
 mod pipeline;
 mod pr;
@@ -70,7 +71,7 @@ enum Commands {
     Api(api::ApiArgs),
     /// Work with Bitbucket repositories
     #[command(
-        after_help = "Use --workspace alone for list. Select one repository with -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create, repo delete and repo permission.\n\nExamples:\n  bb repo list --workspace acme\n  bb repo create -R acme/widgets --project-key APP\n  bb repo get -R acme/widgets\n  bb repo update -R acme/widgets --description \"Widget library\"\n  bb repo fork create -R acme/widgets --name widgets-fork\n  bb repo fork list -R acme/widgets --all"
+        after_help = "Use --workspace alone for list. Select one repository with -R WORKSPACE/REPO or both --workspace and --repo. Specify both values explicitly for repo create, repo delete, repo permission and repo deploy-key.\n\nExamples:\n  bb repo list --workspace acme\n  bb repo create -R acme/widgets --project-key APP\n  bb repo get -R acme/widgets\n  bb repo update -R acme/widgets --description \"Widget library\"\n  bb repo fork create -R acme/widgets --name widgets-fork\n  bb repo fork list -R acme/widgets --all"
     )]
     Repo {
         #[command(subcommand)]
@@ -78,9 +79,17 @@ enum Commands {
     },
     /// Manage projects in a Bitbucket Cloud workspace
     #[command(
-        after_help = "Use the project key shown by list. Supply --workspace for delete and permission. Other commands can infer the workspace from the local Bitbucket origin. For deletion, repeat WORKSPACE/KEY with --confirm.\n\nExamples:\n  bb project list --workspace acme --all\n  bb project create --workspace acme --key APP --name Apps\n  bb project get APP --workspace acme\n  bb project update APP --workspace acme --description \"Mobile apps\""
+        after_help = "Use the project key shown by list. Supply --workspace for delete, permission and deploy-key. Other commands can infer the workspace from the local Bitbucket origin. For deletion, repeat WORKSPACE/KEY with --confirm.\n\nExamples:\n  bb project list --workspace acme --all\n  bb project create --workspace acme --key APP --name Apps\n  bb project get APP --workspace acme\n  bb project update APP --workspace acme --description \"Mobile apps\""
     )]
     Project(project::ProjectArgs),
+    /// Manage SSH public keys on an explicit Bitbucket user account
+    #[command(
+        after_help = "Pass --user with the account ID or brace-wrapped account UUID. Use the key UUID from list for one key.\n\nExamples:\n  bb ssh-key list --user 557058:12345 --all\n  bb ssh-key add --user 557058:12345 --input laptop.pub --label Laptop\n  bb ssh-key delete cef87f8d-59c1-4144-8872-113344556677 --user 557058:12345 --confirm user/557058:12345/cef87f8d-59c1-4144-8872-113344556677"
+    )]
+    SshKey {
+        #[command(subcommand)]
+        command: Option<keys::UserCommand>,
+    },
     /// Manage repository or workspace webhooks on Bitbucket Cloud
     #[command(
         after_help = "Select a repository with -R WORKSPACE/REPO or both --workspace and --repo.\nUse --workspace alone for the entire workspace. Git inference is disabled.\nCommand output never includes the callback URL. The CLI never visits it.\n\nExamples:\n  bb webhook list -R acme/widgets --all\n  bb webhook list --workspace acme --output json\n  bb webhook create -R acme/widgets --url https://example.org/events --description Builds --active false --event repo:push"
@@ -170,6 +179,7 @@ where
     let mut request = map_request(cli);
     match &request {
         Request::Permission(_) => check_selectors(&normalized, "permission")?,
+        Request::Key(_) => check_selectors(&normalized, "key")?,
         Request::Webhook(_) => check_selectors(&normalized, "webhook")?,
         Request::Deployment(_) => check_selectors(&normalized, "deployment")?,
         _ => {}
@@ -272,6 +282,7 @@ fn map_request(cli: Cli) -> Request {
         Some(Commands::Api(args)) => api::map_request(args, profile),
         Some(Commands::Repo { command }) => repo::map_request(command, profile),
         Some(Commands::Project(args)) => project::map_request(args, profile),
+        Some(Commands::SshKey { command }) => keys::user_request(command, profile),
         Some(Commands::Webhook(args)) => webhook::map_request(args, profile),
         Some(Commands::Branch(args)) => refs::branch_request(args, profile),
         Some(Commands::Tag(args)) => refs::tag_request(args, profile),

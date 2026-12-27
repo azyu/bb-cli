@@ -10,7 +10,7 @@
 
 ## Features
 
-- `gh`-style command groups for repositories, projects, webhooks, branches, tags, workspace snippets, pull requests, pipelines, deployments, deployment environments, commit history, comparisons, reviews, reports, statuses, and raw API calls
+- `gh`-style command groups for repositories, projects, SSH keys, deploy keys, webhooks, branches, tags, workspace snippets, pull requests, pipelines, deployments, deployment environments, commit history, comparisons, reviews, reports, statuses, and raw API calls
 - Automatic workspace and repository detection from your local Bitbucket `remote.origin.url`
 - Text and table output for interactive use, plus stable JSON output for scripts and agents
 - Shell completions for bash, zsh, fish, and PowerShell
@@ -159,6 +159,23 @@ bb project permission remove --workspace acme --key APP --group devs --confirm p
 ```
 
 Use `read`, `write` or `admin` with `set`. Projects also accept `create-repo`. A result of `none` means there is no direct grant. To revoke a direct grant, repeat the full target with `--confirm`. The command runs without another prompt. Inherited access can remain.
+
+#### User SSH keys and deploy keys
+
+Specify the user, repository or project on every command. For a user, pass the Atlassian account ID or a brace-wrapped account UUID to `--user`. Use the key UUID or deploy key ID from `list` for a single key.
+
+Supply one OpenSSH public key line with `--input FILE` or read it from stdin with `--input -`. Never supply a private key. JSON output can include the public key.
+
+```bash
+bb ssh-key list --user 557058:abc123 --all
+bb ssh-key add --user 557058:abc123 --input laptop.pub --label Laptop
+cat build.pub | bb repo deploy-key add -R acme/widgets --input - --label CI
+bb repo deploy-key update 25 -R acme/widgets --comment "Build runner"
+bb project deploy-key list --workspace acme --key APP --output json
+bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25
+```
+
+You can change a user's key label with `--label`. Repository deploy keys also support `--comment`. Use `--comment ""` to clear it. Project deploy keys have no update command. Deletion runs without a prompt. Verify the owner and key ID before repeating them in `--confirm`.
 
 #### Branches and tags
 
@@ -359,6 +376,8 @@ bb completion zsh
 | `bb repo fork` | `list`, `create` |
 | `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo permission`, `bb project permission` | `list`, `get`, `set`, `remove` |
+| `bb ssh-key`, `bb repo deploy-key` | `list`, `get` (`view`), `add`, `update` (`edit`), `delete` |
+| `bb project deploy-key` | `list`, `get` (`view`), `add`, `delete` |
 | `bb webhook` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
@@ -404,7 +423,7 @@ After a pending merge, pass the last path segment of `status_url` to `bb pr merg
 
 Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
-`repo delete`, `repo permission remove`, `project permission remove`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
+`repo delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
 For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or include `next` without exclusions. Each GET page requires a `values` array. `bb search code` follows POST cursors automatically with `--limit` or `--all`. `bb api --paginate` accepts only GET without input. Absolute URLs, next links and redirects must stay on the configured API origin. Only `bb pipeline log` can follow a redirect to external log storage, and it sends no credentials there.
 
@@ -489,6 +508,15 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb project permission list/get` | `read:project:bitbucket` |
 | `bb project permission set` | `admin:project:bitbucket`, `write:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
 | `bb project permission remove` | `admin:project:bitbucket`, `delete:permission:bitbucket`, plus `read:project:bitbucket` for account IDs without a colon |
+| `bb ssh-key list/get` | `read:ssh-key:bitbucket` |
+| `bb ssh-key add/update` | `read:ssh-key:bitbucket`, `write:ssh-key:bitbucket` |
+| `bb ssh-key delete` | `delete:ssh-key:bitbucket` |
+| `bb repo deploy-key list/get` | `admin:repository:bitbucket` |
+| `bb repo deploy-key add/update` | `admin:repository:bitbucket`, `write:ssh-key:bitbucket` |
+| `bb repo deploy-key delete` | `admin:repository:bitbucket`, `delete:ssh-key:bitbucket` |
+| `bb project deploy-key list/get` | `admin:project:bitbucket` |
+| `bb project deploy-key add` | `admin:project:bitbucket`, `write:ssh-key:bitbucket` |
+| `bb project deploy-key delete` | `admin:project:bitbucket`, `delete:ssh-key:bitbucket` |
 | `bb webhook list/get` | `read:webhook:bitbucket` |
 | `bb webhook create/update` | `read:webhook:bitbucket`, `write:webhook:bitbucket`, plus the read scopes of the subscribed events |
 | `bb webhook delete` | `delete:webhook:bitbucket` |

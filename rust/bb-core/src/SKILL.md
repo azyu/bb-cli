@@ -1,6 +1,6 @@
 ---
 name: bitbucket-cli
-description: "Use the local bb CLI for Bitbucket Cloud repositories, projects, webhooks, branches, tags, code search, snippets, pull requests, pipelines, deployments, deployment environments, commits and raw REST endpoints."
+description: "Use the local bb CLI for Bitbucket Cloud repositories, projects, SSH keys, deploy keys, webhooks, branches, tags, code search, snippets, pull requests, pipelines, deployments, deployment environments, commits and raw REST endpoints."
 metadata:
   openclaw:
     category: "developer-tools"
@@ -55,7 +55,7 @@ bb version
 - `bb commit status create` and `update` (alias `edit`) accept either structured flags (`create`: `--key`, `--state`, `--url`, optional `--name`/`--description`/`--refname`; `update`: `--key` plus at least one update field) or a JSON object via `--input <file|->` (mutually exclusive with field flags; `--key` is still required on `update` as the URL path key). `--state` accepts `INPROGRESS`, `SUCCESSFUL`, `FAILED`, or `STOPPED`.
 - There is no `bb issue` or `bb wiki`: Bitbucket Cloud removed native Issues and Wikis on 2026-08-20, and `bb api .../issues` returns `410 Gone`.
 - Check the exit code first. Exit 0 includes accepted merges. Exit 1 means a runtime failure. Read text errors on stderr or `error.code` and `error.message` on stdout for JSON mode and `bb api`. Exit 2 means an argument error on stderr, even with JSON selected.
-- Only HTTP 204 confirms `repo delete`, `project delete`, `repo permission remove`, `project permission remove`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
+- Only HTTP 204 confirms `repo delete`, `project delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` or `snippet delete`. JSON success includes `ok: true`.
 
 ## Command Groups
 
@@ -78,6 +78,7 @@ bb version
 - `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent.
 - HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` appears as `location` in JSON. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
 - `permission list|get|set|remove` requires an explicit `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Use `read:repository:bitbucket` for reads and `admin:repository:bitbucket` plus the permission scope below for changes.
+- `deploy-key list|get|add|update|delete` requires an explicit repository and `admin:repository:bitbucket`. To update, pass `--label`, `--comment` or both. The CLI reads the existing key and preserves omitted fields. Use `--comment ""` to clear the comment. Confirm deletion with `--confirm repo/WORKSPACE/REPO/ID`.
 
 ### project
 
@@ -87,6 +88,7 @@ bb version
 - `delete KEY` requires `--workspace ID --confirm ID/KEY`. Only empty projects can be deleted. Deletion is irreversible and runs without prompting.
 - Reads require `read:project:bitbucket`. Writes require `admin:project:bitbucket`. The update lookup also requires read access.
 - `permission list|get|set|remove` requires explicit `--workspace WORKSPACE --key KEY`. Permission changes also require the corresponding permission scope below.
+- `deploy-key list|get|add|delete` requires `--workspace WORKSPACE --key KEY` and `admin:project:bitbucket`. Project deploy keys have no update command. Confirm deletion with `--confirm project/WORKSPACE/KEY/ID`.
 
 #### Direct grants on repositories and projects
 
@@ -95,6 +97,18 @@ bb version
 - Copy the exact `account_id` or brace-wrapped `uuid` from a user record. Never substitute a username, nickname or display name. For an account ID without a colon, `set` and `remove` first check the grant with `read:repository:bitbucket` or `read:project:bitbucket`. If Bitbucket omits the account ID or returns a different ID, stop and obtain the intended user's brace-wrapped UUID.
 - Use the same selector for `permission set --permission read|write|admin`. Only projects accept `create-repo`. Add `write:permission:bitbucket` to the resource admin scope.
 - Get approval before `permission remove`. Add `delete:permission:bitbucket` to the resource admin scope. Repeat the full target with `--confirm`, e.g. `repo/acme/widgets/group/devs` or `project/acme/APP/user/USER_ID`. Only HTTP 204 confirms removal of the direct grant.
+
+### ssh-key
+
+- Always pass `--user ACCOUNT` with an Atlassian account ID or a brace-wrapped account UUID. Use `list` and `get UUID` (alias `view`) with `read:ssh-key:bitbucket`. The SSH key UUID is separate from the account ID.
+- Use `add --input FILE` with an optional `--label`, or `update UUID --label TEXT` (alias `edit`) for a label change. Both need read and write access to SSH keys.
+- Get approval before `delete UUID --confirm user/ACCOUNT/UUID`. Repeat both IDs exactly, including any braces.
+
+#### Public key handling for all three owners
+
+- Use `list --all` for all pages. For deploy keys, use the ID from the matching repository or project. JSON output can include the public key.
+- Read one OpenSSH public key line from a file or stdin (`--input -`). Never read private keys or modify local SSH configuration.
+- Add `write:ssh-key:bitbucket` for additions or updates. Deletion requires `delete:ssh-key:bitbucket` and the resource admin scope for deploy keys. Verify the full target and get approval before deleting. No prompt follows. Inspect the key before retrying any unconfirmed change.
 
 ### branch
 
@@ -227,6 +241,9 @@ bb --help
 # Group help
 bb repo --help
 bb project --help
+bb ssh-key --help
+bb repo deploy-key --help
+bb project deploy-key --help
 bb webhook --help
 bb pr --help
 bb pipeline --help
@@ -294,6 +311,9 @@ bb project list --workspace acme --all --output json
 bb project get APP --workspace acme --output json
 bb repo permission list -R acme/widgets --users --all --output json
 bb project permission get --workspace acme --key APP --group devs --output json
+bb ssh-key list --user 557058:abc123 --all --output json
+bb repo deploy-key get 25 -R acme/widgets --output json
+bb project deploy-key list --workspace acme --key APP --all --output json
 bb webhook list -R acme/widgets --all --output json
 bb webhook get d40eb921-2a54-46c9-a7b4-5678abcdef01 --workspace acme --output json
 bb branch list -R acme/widgets --all --output json
@@ -336,6 +356,9 @@ bb commit comment get -R acme/widgets --commit 110daa97 --comment-id 7 --output 
 # Write operations
 bb project create --workspace acme --key APP --name Apps --output json
 bb project update APP --workspace acme --description "Mobile apps" --output json
+bb ssh-key add --user 557058:abc123 --input laptop.pub --label Laptop --output json
+bb repo deploy-key update 25 -R acme/widgets --label CI --output json
+bb project deploy-key delete 25 --workspace acme --key APP --confirm project/acme/APP/25 --output json
 bb webhook create -R acme/widgets --url https://example.org/hooks --description Builds --active false --event repo:push --event pullrequest:created --output json
 bb webhook update d40eb921-2a54-46c9-a7b4-5678abcdef01 -R acme/widgets --active false --output json
 bb repo create -R acme/widgets --project-key APP --output json

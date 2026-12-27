@@ -156,7 +156,7 @@ bb api repositories/acme/widgets/downloads --method POST --file app.zip --file c
 
 ### Single-repository commands
 
-Select the repository with `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Supply the complete target explicitly for `repo create` and `repo delete`. For `get`, `update` and both `fork` commands, missing components come from the local Bitbucket origin. `repo list` still takes only the workspace.
+Select the repository with `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Supply the complete target explicitly for `repo create`, `repo delete`, `repo permission` and `repo deploy-key`. For `get`, `update` and both `fork` commands, missing components come from the local Bitbucket origin. `repo list` still takes only the workspace.
 
 Use ASCII letters, digits, `-` or `_` in workspace IDs. Use a [Cloud slug](https://support.atlassian.com/bitbucket-cloud/kb/what-is-a-repository-slug/) for the repository and `--name`. A slug also allows `.` and has a 62-character limit. Exclude `.` and `..`. A leading, trailing or repeated hyphen is valid only in a slug made entirely of hyphens.
 
@@ -180,7 +180,7 @@ Use ASCII letters, digits, `-` or `_` in workspace IDs. Use a [Cloud slug](https
 
 ## `bb project`
 
-Use `--workspace ID` or a brace-wrapped workspace UUID. Except for `delete` and `permission`, the CLI can infer the workspace from the local Bitbucket origin. Project commands reject `-R` and `--repo`. Use the exact project key from `list`. The CLI accepts ASCII letters, digits, `-`, `_`, `.` and `~` in keys. Empty keys, `.` and `..` are invalid.
+Use `--workspace ID` or a brace-wrapped workspace UUID. Except for `delete`, `permission` and `deploy-key`, the CLI can infer the workspace from the local Bitbucket origin. Project commands reject `-R` and `--repo`. Use the exact project key from `list`. The CLI accepts ASCII letters, digits, `-`, `_`, `.` and `~` in keys. Empty keys, `.` and `..` are invalid.
 
 | Command after `bb project` | Behavior |
 |---|---|
@@ -225,6 +225,30 @@ For `set` and `remove`, an account ID without a colon can look like a username, 
 - `--output json` returns an array for lists or one object for `get` and `set`. The CLI keeps `permission`, the returned `type` and selection identifiers under `user` (`account_id` or `uuid`) or `group` (`slug`). Only `get` accepts a `none` response without a principal. The removal example returns `{"workspace":"acme","key":"APP","group":"devs","action":"removed","ok":true}`. Repository results use `repo` in place of `key`.
 - Use an administrator's personal API token. Repository, project and workspace access tokens cannot query or change grants. HTTP 403 reports the relevant token scopes. Check the administrator's access as well.
 - Missing principal flags, ambiguous selectors or missing `--confirm` exit 2. Missing explicit scope values, unsafe identifiers, invalid levels or mismatched confirmation fail before HTTP. Runtime failures exit 1. GET and PUT require HTTP 200. PUT must confirm the selected principal and level. Only HTTP 204 confirms removal. HTTP 204 does not prove that a direct grant existed. Check the direct grant before retrying a failed write.
+
+## `bb ssh-key`, `bb repo deploy-key` and `bb project deploy-key`
+
+Specify the owner on every command, even inside a clone. Use the key identifier from the matching `list`. Repeat each identifier exactly, including braces, in `--confirm`.
+
+| Command | Owner | Key identifier | Delete confirmation |
+|---|---|---|---|
+| `bb ssh-key` | `--user ACCOUNT` with an Atlassian account ID or brace-wrapped account UUID | Hyphenated key UUID with optional braces | `user/ACCOUNT/UUID` |
+| `bb repo deploy-key` | `-R WORKSPACE/REPO` or both `--workspace` and `--repo` | Deploy key ID | `repo/WORKSPACE/REPO/ID` |
+| `bb project deploy-key` | `--workspace WORKSPACE --key KEY` | Deploy key ID | `project/WORKSPACE/KEY/ID` |
+
+Account IDs allow 1–128 ASCII letters, digits, `-` or `:` with at least one letter or digit. A workspace or repository slug can also be a brace-wrapped UUID. Supply a project key literally. Deploy key IDs allow ASCII letters, digits, `-`, `_`, `.` and `~` except for `.` and `..`.
+
+| Action | Behavior |
+|---|---|
+| `list [--all]` | Return the first page by default. Follow `next` with `--all`. The default table shows `UUID` or `ID`, `LABEL` and `COMMENT`. JSON returns an array. |
+| `get KEY_ID` (alias `view`) | Read one public key. |
+| `add --input FILE [--label TEXT]` | Use `-` for stdin. Send the public key line and optional label. Adding a user key requires HTTP 201. Adding a repository or project deploy key requires HTTP 200. |
+| `update KEY_ID` (alias `edit`) | For a user, pass `--label TEXT`. For a repository, pass `--label TEXT`, `--comment TEXT` or both. A repository update reads the existing key before PUT and preserves omitted fields. Use `--comment ""` to clear a repository comment. Projects have no update command. |
+| `delete KEY_ID --confirm TARGET/KEY_ID` | Delete the confirmed key without a prompt. Only HTTP 204 confirms deletion. For example, `bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25 --output json` returns `{"target":"repo/acme/widgets/25","action":"deleted","ok":true}`. |
+
+- Supply one UTF-8 OpenSSH public key line up to 64 KiB, including any final LF or CRLF. Use Ed25519, ECDSA, RSA or DSA. The optional comment follows the Base64 field. Labels are nonblank single-line strings. A new comment cannot have surrounding whitespace. Never supply private key material. These rules apply to input. Lists and reads also show stored keys that they reject, such as a short RSA key.
+- Single-key commands default to `--output text`. Text includes the target, key identifier and available metadata. For reads and saves, `--output json` keeps the identifier, `type`, `label`, `comment`, `key`, `fingerprint` and timestamps when available. JSON can contain the public key. Text output replaces control characters in stored labels and comments with spaces. Neither mode prints server errors verbatim.
+- Missing required arguments, conflicting selectors and unsupported actions exit 2. Invalid targets, IDs, public input and confirmations exit 1 before HTTP. Reads and updates require HTTP 200. A redirect, access denial, conflicting response or unexpected status exits 1 without partial results. Inspect the key before retrying an unconfirmed write.
 
 ## `bb branch` and `bb tag`
 
