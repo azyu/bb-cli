@@ -117,6 +117,7 @@
 - Send JSON to `POST /workspaces/{workspace}/codesearch`. Require a direct HTTP 200 with a `matched_files` array of objects. Keep the search term and the order of `and` and `or` arrays unchanged across pages.
 - Return the first page by default. For a positive limit, set `config.max_results` to the remaining file count capped at 100. Stop at the limit or when `pagination.has_more` is false. Empty pages and `metadata.total_count` do not indicate completion.
 - To continue, send the previous `id` as `request_id` and copy `pagination.next_cursor` verbatim. Reject missing or blank continuation values and repeated cursors before the next POST. A failed search emits no partial results. Keep `bb api --paginate` GET-only.
+- Fail when `metadata.empty_result_cause.reason` is `REQUESTED_WORKSPACES_NOT_ACCESSIBLE`. Bitbucket sends this reason with HTTP 200 and no matches, but it did not search the workspace.
 
 ## Build and Release
 - Cargo is the primary build surface.

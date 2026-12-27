@@ -146,6 +146,7 @@ This document is the contract baseline for `bb` command behavior.
 - The default is the first page (up to 50 files). Pass `--all` to follow every cursor or `-L, --limit <N>` for at most N files across pages. The CLI stops as soon as it reaches the limit.
 - `--output table` (default) shows `PATH`, `LINES`, `REF` and `URL`. Each chunk contributes its matched line numbers or its inclusive line range when the markers are empty. `REF` shows the branch or tag when available, then falls back to the commit hash. An empty result prints `No matching files.`
 - `--output json` returns the original file objects in order, including `matched_chunks`. An empty search result is `[]`. A file can have `language: null` or no branch information.
+- The command exits 1 when Bitbucket reports that code search cannot access the workspace. Repository commands can still work in that workspace.
 - Blank or overlong terms, invalid filters, missing or unsafe workspace IDs and unsupported output formats exit 1 before HTTP. A missing term, a nonpositive limit or `--all` with `--limit` exits 2. HTTP failures and malformed pages exit 1 without partial results. If another page is needed, a missing request ID or a missing or repeated cursor also exits 1.
 
 ## `bb snippet`
