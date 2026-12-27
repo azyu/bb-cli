@@ -65,7 +65,7 @@ bb auth status --verify  # Ask Bitbucket for the current user
 
 `--verify` sends one [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get) to the profile's API. Success confirms access to the current user only. Repository permissions are a separate check.
 
-HTTP 401 means Bitbucket rejected authentication. For HTTP 403, check the token type and scope. API tokens need `read:user:bitbucket`. OAuth requires `account`. A repository, project or workspace access token can still work on its own resource even if Bitbucket denies the user lookup.
+HTTP 401 means Bitbucket rejected authentication. Bitbucket gives the same answer to a repository, project or workspace access token, because [`GET /user` does not support them](https://jira.atlassian.com/browse/BCLOUD-23528). Such a token can still work on its own resource. For HTTP 403, check the token type and scope. API tokens need `read:user:bitbucket`. OAuth requires `account`.
 
 > [!TIP]
 > To use multiple accounts, save each under a profile name. You can switch the active profile or override it for a single command:
@@ -81,6 +81,8 @@ HTTP 401 means Bitbucket rejected authentication. For HTTP 403, check the token 
 > ```
 
 ### 3. Run common commands
+
+`bb` recognizes SSH remotes on `ssh.bitbucket.org` and `bitbucket.org`, and HTTPS remotes on `bitbucket.org`.
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
 Use `-R <workspace>/<repo>` to select one repository for `repo`, `branch`, `tag`, `pr`, `pipeline` or `commit` commands. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
@@ -228,7 +230,7 @@ bb pipeline run --branch main --yaml build.yml
 cat build.yml | bb pipeline run --branch main --custom test --yaml -
 ```
 
-With `--yaml`, omit `--tag`, `--commit`, `--pr` and `--variables`. Output is limited to the pipeline UUID, build number and state.
+With `--yaml`, omit `--tag`, `--commit`, `--pr` and `--variables`. Output is limited to the pipeline UUID, build number and state. Bitbucket checks the structure of the YAML after it accepts the run. Use `bb pipeline get` to check the result.
 
 #### Search workspace code
 
@@ -246,11 +248,11 @@ The default is the first page (up to 50 files). Use `--limit N` for at most N fi
 Use `bb api` with `--method POST` and one `--file` per local file. Both operations require `write:repository:bitbucket`.
 
 ```bash
-bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md --branch docs --message "Update guide"
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 ```
 
-- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Omitting `--branch` targets the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
+- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
 - `/downloads` publishes each file under its local name in the repository’s Downloads section. A matching name replaces the existing download. Pipeline artifacts belong to a pipeline step and are managed separately.
 
 Use regular files on disk. Omit `--input` and `--paginate` for uploads. An empty HTTP 201 response prints nothing. Check the exit code. If a write fails, check the repository before retrying.
@@ -407,7 +409,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb repo list/get`, `bb repo fork list` | `read:repository:bitbucket` |
 | `bb repo create` | `admin:repository:bitbucket` |
 | `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |
-| `bb repo delete` | `delete:repository:bitbucket` |
+| `bb repo delete` | `read:repository:bitbucket`, `delete:repository:bitbucket` |
 | `bb repo fork create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |

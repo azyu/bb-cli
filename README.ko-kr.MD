@@ -65,7 +65,7 @@ bb auth status --verify  # Bitbucket에서 현재 사용자 조회
 
 `--verify`를 지정하면 프로필에 설정된 API로 [`GET /user`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-users/#api-user-get)를 1회 요청합니다. 성공하면 현재 사용자 조회 권한을 확인할 수 있습니다. 저장소 권한은 별도로 확인해야 합니다.
 
-HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. HTTP 403이면 토큰 유형과 권한을 확인하세요. API 토큰에는 `read:user:bitbucket` 권한이 필요합니다. OAuth에는 `account` 권한이 필요합니다. 저장소, 프로젝트, 워크스페이스 액세스 토큰은 현재 사용자 조회가 거부돼도 해당 리소스에 계속 사용할 수 있습니다.
+HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. 저장소, 프로젝트, 워크스페이스 액세스 토큰을 사용해도 같은 응답을 받습니다. [`GET /user`가 이 토큰들을 지원하지 않기 때문입니다](https://jira.atlassian.com/browse/BCLOUD-23528). 이 토큰들은 해당 리소스에 계속 사용할 수 있습니다. HTTP 403이면 토큰 유형과 권한을 확인하세요. API 토큰에는 `read:user:bitbucket` 권한이 필요합니다. OAuth에는 `account` 권한이 필요합니다.
 
 > [!TIP]
 > 계정이 여러 개라면 프로필 이름을 붙여 저장해 두세요. 기본 프로필을 바꾸거나 특정 명령에만 다른 프로필을 적용할 수 있습니다.
@@ -81,6 +81,8 @@ HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. HTTP 403이면 
 > ```
 
 ### 3. 자주 쓰는 명령 실행
+
+SSH 주소는 `ssh.bitbucket.org`와 `bitbucket.org`를 지원합니다. HTTPS 주소는 `bitbucket.org`를 지원합니다.
 
 로컬 Bitbucket 저장소 안에서 실행하면 `bb`가 `remote.origin.url`을 읽어 `--workspace`와 `--repo`를 자동으로 추론합니다.
 `repo`, `branch`, `tag`, `pr`, `pipeline`, `commit` 명령에서 저장소 1개를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
@@ -228,7 +230,7 @@ bb pipeline run --branch main --yaml build.yml
 cat build.yml | bb pipeline run --branch main --custom test --yaml -
 ```
 
-`--yaml`과 함께 `--tag`, `--commit`, `--pr`, `--variables`를 쓸 수 없습니다. CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다.
+`--yaml`과 함께 `--tag`, `--commit`, `--pr`, `--variables`를 쓸 수 없습니다. CLI는 파이프라인 UUID, 빌드 번호, 상태만 출력합니다. Bitbucket은 실행 요청을 접수한 뒤에 YAML 구조를 검사합니다. 결과는 `bb pipeline get`으로 확인하세요.
 
 #### 워크스페이스 코드 검색
 
@@ -246,11 +248,11 @@ bb search code logr --workspace acme --filters '{"attribute":"language","eq":"go
 `bb api`에 `--method POST`를 지정하세요. 로컬 파일마다 `--file`을 하나씩 쓰세요. 두 작업 모두 `write:repository:bitbucket` 권한이 필요합니다.
 
 ```bash
-bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md --branch docs --message "Update guide"
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 ```
 
-- `/src`는 `원격경로=로컬경로`로 지정한 파일을 한 번에 커밋합니다. 원격 경로의 기준은 저장소 루트입니다. `--branch`를 생략하면 기본 브랜치에 커밋합니다. 같은 경로에 심볼릭 링크나 실행 파일이 있어도 일반 파일로 덮어씁니다.
+- `/src`는 `원격경로=로컬경로`로 지정한 파일을 한 번에 커밋합니다. 원격 경로의 기준은 저장소 루트입니다. `--branch`를 생략하면 기본 브랜치에 커밋합니다. 없는 브랜치 이름을 지정하면 기본 브랜치에서 새 브랜치를 만듭니다. 같은 경로에 심볼릭 링크나 실행 파일이 있어도 일반 파일로 덮어씁니다.
 - `/downloads`는 로컬 파일 이름으로 저장소의 Downloads에 파일을 올립니다. 이름이 같으면 기존 파일을 덮어씁니다. 파이프라인 아티팩트는 파이프라인 단계별로 따로 관리합니다.
 
 디스크에 있는 일반 파일만 지정하세요. 업로드할 때는 `--input`과 `--paginate`를 생략하세요. HTTP 201 응답에 본문이 없으면 아무것도 출력하지 않습니다. 종료 코드를 확인하세요. 쓰기 요청이 실패하면 다시 보내기 전에 저장소에서 처리 결과를 확인하세요.
@@ -407,7 +409,7 @@ bb auth status --profile work
 | `bb repo list/get`, `bb repo fork list` | `read:repository:bitbucket` |
 | `bb repo create` | `admin:repository:bitbucket` |
 | `bb repo update` | `read:repository:bitbucket`, `admin:repository:bitbucket` |
-| `bb repo delete` | `delete:repository:bitbucket` |
+| `bb repo delete` | `read:repository:bitbucket`, `delete:repository:bitbucket` |
 | `bb repo fork create` | `read:repository:bitbucket`, `write:repository:bitbucket` |
 | `bb branch list/get`, `bb tag list/get` | `read:repository:bitbucket` |
 | `bb branch create`, `bb tag create` | `read:repository:bitbucket`, `write:repository:bitbucket` |

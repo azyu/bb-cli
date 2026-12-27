@@ -1,6 +1,6 @@
 # Bitbucket Cloud Endpoint Map (MVP)
 
-- Check the selected profile with `GET /user` only for `bb auth status --verify`. Require a direct HTTP 200 with a user or account object. A resource token can lack access to this endpoint.
+- Check the selected profile with `GET /user` only for `bb auth status --verify`. Require a direct HTTP 200 with an account object of type `user`, `app_user`, `team` or `account`. Bitbucket does not support repository, project or workspace access tokens on this endpoint ([BCLOUD-23528](https://jira.atlassian.com/browse/BCLOUD-23528)).
 - Workspaces: `GET /user/workspaces`
 - Repositories list: `GET /repositories/{workspace}`
 - `GET|POST|PUT|DELETE /repositories/{workspace}/{repo_slug}` returns HTTP 200 for lookups, creation and updates. Check the target with GET before PUT. A PUT 201 means creation. Report a rename’s `Location` without fetching it. Only DELETE 204 confirms deletion.
@@ -9,6 +9,7 @@
 - Upload repository Downloads with `POST /repositories/{workspace}/{repo_slug}/downloads` and repeated `files` file parts. Both repository uploads require a direct HTTP 201 and can return empty bodies.
 - List or create branches with `GET|POST /repositories/{workspace}/{repo_slug}/refs/branches`. Use `/refs/tags` for tags. POST takes `name` and `target.hash` plus an optional tag `message`. Require HTTP 201.
 - Append the entire short ref name as one encoded segment for `GET` or `DELETE`. Require HTTP 200 for reads and HTTP 204 for deletion. Never follow write redirects.
+- Delete a repository by the UUID from a direct GET of the target. Bitbucket resolves `NAME.git` to `NAME`, so a DELETE by name can remove another repository.
 - Search code with `POST /workspaces/{workspace}/codesearch`. Preserve `query` and its filter order across pages. Send `request_id` and `pagination.next_cursor` for the next page.
 - List or create workspace snippets with `GET|POST /snippets/{workspace}`
 - Get, update or delete a snippet with `GET|PUT|DELETE /snippets/{workspace}/{encoded_id}`
@@ -56,7 +57,7 @@
 - Read history with `GET /repositories/{workspace}/{repo_slug}/commits` or `.../commits/{revision}`. Read one SHA with `GET .../commit/{commit}`.
 - Compare one revision or `SOURCE..DESTINATION` with `GET .../diff/{spec}`, `.../diffstat/{spec}` or `.../patch/{spec}`. Encode the whole spec as one segment. Follow `next` for history and diffstat. Preserve the raw bytes of diffs and patches.
 - List or create commit comments with `GET|POST /repositories/{workspace}/{repo_slug}/commit/{commit}/comments`. Only POST accepts `parent.id`.
-- Get, update or delete one comment with `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/comments/{comment_id}`. POST and PUT send `content.raw`. Both can return HTTP 201 with only `Location`. DELETE requires HTTP 204.
+- Get, update or delete one comment with `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/comments/{comment_id}`. POST and PUT send `content.raw`. POST can return HTTP 201 with only `Location`. PUT returns HTTP 200 with the comment. DELETE requires HTTP 204.
 - Send a bodyless `POST|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/approve`. Require HTTP 200 with the approved participant for POST and HTTP 204 for DELETE. Never follow redirects for commit review writes.
 - Commit reports list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
 - Commit report get/put/delete: `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`

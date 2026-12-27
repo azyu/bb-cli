@@ -51,14 +51,15 @@
   - `auth switch` requires `--profile <NAME>`. Show it in the usage line.
 - Environment-variable precedence is limited to config-path resolution and `auth login` input resolution; general command execution does not have a global env-over-config override layer. In particular there is no environment variable that selects a stored profile.
 - `auth status` stays offline unless the caller passes `--verify`. Resolve the selected credential once. A missing profile, blank token or Keychain failure must stop verification before HTTP.
-- Verification sends one authenticated `GET /user` under the selected API base URL. Never follow redirects or retry. Require HTTP 200 with a JSON object whose `type` is `user` or `account` and which has no `error` field. Neither email nor UUID is required.
+- Verification sends one authenticated `GET /user` under the selected API base URL. Never follow redirects or retry. Require HTTP 200 with a JSON object whose `type` is `user`, `app_user`, `team` or `account` and which has no `error` field. Neither email nor UUID is required.
 - Report only the result of this identity check. Keep response data, credentials and request URLs out of verification diagnostics. Distinguish HTTP 401, HTTP 403 and network failures. Denial of user access does not establish token expiry.
 - Omit configuration values from decoding errors. Report the line and column instead. Redact status fields that contain the selected token and URLs with embedded credentials, queries or fragments.
 
 ## Repo Inference
 - Repo-scoped commands may infer missing `--workspace` and `--repo` from local Git `remote.origin.url`.
 - `repo list` and `snippet` use `--workspace` alone and can infer it from the same remote.
-- Only Bitbucket remotes must be inferred; non-Bitbucket remotes must not.
+- Match the exact Git host case-insensitively. Keep HTTPS and SSH support for `bitbucket.org`. Accept `ssh.bitbucket.org` only for scp-style SSH remotes and `ssh://` URLs with an optional port.
+- Require exactly 2 nonempty path components, workspace and repository. Reject extra components even if URL normalization would remove them. Strip the optional `.git` suffix from the repository.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
 - Show the repository selector for `repo` operations on a single repository and for `branch`, `tag`, `pr`, `pipeline` and `commit`. Keep both flag positions valid. Hide and reject it for `repo list`.
@@ -83,6 +84,7 @@
 - Reject invalid or ambiguous inputs before network or Git write operations when possible.
 - Reuse raw API objects for JSON output instead of re-parsing formatted text.
 - Preserve `q`, `sort`, and `fields` passthrough where the Bitbucket API supports them.
+- JSON output for pipeline step lists and step details omits `image.password` and `image.auth`. Both can hold registry credentials.
 - `bb pipeline list` sends dedicated Cloud query parameters for branch, status, commit hash, ref name, selector pattern and trigger type. Preserve selector patterns verbatim. The initial request defaults to `sort=-created_on` (newest first) unless `--sort` overrides it. Return the first page by default. Use the shared pagination client for `--all` and `--limit`.
 - Prefer Bitbucket API-aligned naming (`get`, `update`, `request-changes`, `remove-request-changes`, `comment-resolve`/`comment-reopen`, `stop`). GitHub CLI aliases accepted: `view`→`get`, `edit`→`update`, `close`→`decline`, `checks`→`statuses`, `cancel`→`stop`.
 - GitHub CLI `--body` is accepted as a visible alias for PR `--description` and comment or task `--content`.
@@ -98,7 +100,7 @@
 - Support relative API paths and absolute URLs. Check scheme, host and effective port against the configured origin before authenticating each request, including pagination and redirects. Never replay writes.
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
-- For repository uploads, validate all destinations and open every local file before one multipart POST. Send original bytes with a `filename` on each file part. Use literal repository paths as `name` on `/src` and repeat `name="files"` on `/downloads`. Only `/src` accepts optional `branch` and `message` text parts. Reject unsafe header parameters, duplicate destinations and endpoint queries that could change the write. Only a direct HTTP 201 confirms the upload. Never follow redirects or retry. Apply the normal `bb api` response rules even when the body is empty.
+- For repository uploads, validate all destinations and open every local file before one multipart POST. Send original bytes with a `filename` on each file part. Limit each part to the file size at open, so that a growing file cannot damage the request. Allow 1 hour for each multipart request instead of the 30-second client default. Use literal repository paths as `name` on `/src` and repeat `name="files"` on `/downloads`. Only `/src` accepts optional `branch` and `message` text parts. Reject unsafe header parameters, duplicate destinations and endpoint queries that could change the write. Only a direct HTTP 201 confirms the upload. Never follow redirects or retry. Apply the normal `bb api` response rules even when the body is empty.
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay unless it contains the selected token. Advise checking write status before retrying.
 - Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, comment or task deletion, commit report or annotation deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
 - PR comments use either a reply parent or a file location. A location needs a repository-relative path and at most one positive line number on the old or new side of the diff. Delete comments directly. The `/resolve` endpoint changes thread status.
@@ -117,17 +119,17 @@
 - For a range, require HTTP 206 with one unencoded range before reading the body. Check the single `Content-Range` against the requested offsets and the log size. An unknown size (`*`) requires an exact closed range. Read at most one byte beyond the declared range to detect excess data. Require the exact byte count before output. Preserve range bytes in text mode and reject invalid UTF-8 ranges in JSON mode.
 - Start a step with one bodyless POST. Only a direct HTTP 202 confirms acceptance. Return the pipeline and step UUIDs, HTTP status and optional `Location` without following redirects, polling or retrying. Bitbucket checks whether the step can start.
 - `bb pipeline run` submits one POST after local validation. The default body is JSON. Branches and tags use `pipeline_ref_target` with an optional commit. A revision without a ref uses `pipeline_commit_target` with a custom selector. A PR uses `pipeline_pullrequest_target` with explicit source and destination branches and hashes. Preserve nonblank selector patterns verbatim.
-- `bb pipeline run --yaml` reads a file or stdin for an existing branch. Reject blank input and conflicting options before HTTP. Use [YAML 1.2.2 §5.2](https://yaml.org/spec/1.2.2/#52-character-encodings) to recognize UTF-8, UTF-16 and UTF-32 when checking for blank input. Send the original bytes as `application/yaml`. Encode the branch and optional custom selector as query parameters. Never request branch creation or put variables in the URL. Require a direct HTTP 201 with a pipeline object and a valid UUID. Never follow redirects or retry. Omit response details and URLs from errors. Limit output to the UUID, build number and state name.
+- `bb pipeline run --yaml` reads a file or stdin for an existing branch. Reject blank input and conflicting options before HTTP. Use [YAML 1.2.2 §5.2](https://yaml.org/spec/1.2.2/#52-character-encodings) to recognize UTF-8, UTF-16 and UTF-32 when checking for blank input. Send the original bytes as `application/yaml`. Encode the branch and optional custom selector as query parameters. Never request branch creation or put variables in the URL. Require a direct HTTP 201 with a pipeline object and a valid UUID. HTTP 201 does not confirm a valid definition, because Bitbucket checks the structure after it accepts the run. Never follow redirects or retry. Omit response details and URLs from errors. Limit output to the UUID, build number and state name.
 - Read custom pipeline variables only from a JSON file or stdin. Never put values in a URL or diagnostic. For variable-bearing requests, omit server error details and limit success output to the pipeline UUID, build number and state name. Only HTTP 201 with a pipeline UUID confirms creation.
 
 ## Commit Reviews
 - Address a commit by an explicit hexadecimal SHA-1 or prefix. Validate repository segments and positive comment and reply IDs before HTTP. Commit reviews use the commit endpoints independently of PR reviews.
 - Require HTTP 200 for each comment page and detail. Follow `next` only with `--all`. Preserve deleted parents and partial responses. Reject conflicting comment IDs and commit hashes. Match abbreviated hashes as case-insensitive prefixes.
-- Preserve nonblank UTF-8 comment text verbatim in `content.raw`. Only creation accepts `parent.id`. Both POST and PUT require HTTP 201. An empty body is valid. Report `Location` when available without fetching it.
+- Preserve nonblank UTF-8 comment text verbatim in `content.raw`. Only creation accepts `parent.id`. POST requires HTTP 201 and accepts an empty body. PUT requires HTTP 200 with the comment. Report `Location` when available without fetching it.
 - Send no body for approval, approval removal or comment deletion. Require HTTP 200 with `approved: true` for approval and HTTP 204 for both deletes. Never follow a redirect or retry a commit review write.
 
 ## Code Insights Annotations
-- Scope annotations to an existing report on an explicit commit SHA-1 or prefix. Validate the report and annotation IDs as separate URL segments. Follow `next` for `list --all`. Require HTTP 200 for each page or detail. Allow identity fields to be omitted in partial responses.
+- Scope annotations to an existing report on an explicit commit SHA-1 or prefix. Validate the report and annotation IDs as separate URL segments. Follow `next` for `list --all`. Correct the `/commits/{sha}/reports` path in `next` links for reports and annotations to `/commit/{sha}/reports` and restore `fields`. Require HTTP 200 for each page or detail. Allow identity fields to be omitted in partial responses.
 - Read one JSON object for PUT or an array of 1–100 objects for POST. Validate every finding before sending a request. Require unique `external_id` values within a batch. Leave the report-wide limit to Bitbucket.
 - Require a direct HTTP 200 with a saved annotation for PUT or one returned object per submitted finding for POST. Preserve response order and additional fields in JSON. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
 
@@ -136,6 +138,7 @@
 - Require HTTP 200 on repository lookup and each fork page. Follow `next` for `repo fork list --all`. Do not filter returned forks by workspace. Partial reads may omit identity fields.
 - Create a Git repository with POST and require HTTP 200. Fork with POST on the parent’s `/forks` path and require HTTP 201. Send the parent workspace in `workspace.slug` and a different `name`. Both operations default to `is_private: true`.
 - Cloud PUT can create a repository. Confirm the target with a direct GET before PUT. Send `If-Match: *` and only the requested fields. Require HTTP 200 for an update. Report HTTP 201 as unexpected creation. Never attempt rollback.
+- Confirm the target with a direct GET before deletion. Send DELETE with the returned UUID, not with the name. Bitbucket resolves `NAME.git` to `NAME`.
 - Verify the returned repository identity. A rename or fork can return a new `Location`. Report a safe link without fetching it. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
 
 ## Repository Branches and Tags
@@ -154,6 +157,7 @@
 - Send JSON to `POST /workspaces/{workspace}/codesearch`. Require a direct HTTP 200 with a `matched_files` array of objects. Keep the search term and the order of `and` and `or` arrays unchanged across pages.
 - Return the first page by default. For a positive limit, set `config.max_results` to the remaining file count capped at 100. Stop at the limit or when `pagination.has_more` is false. Empty pages and `metadata.total_count` do not indicate completion.
 - To continue, send the previous `id` as `request_id` and copy `pagination.next_cursor` verbatim. Reject missing or blank continuation values and repeated cursors before the next POST. A failed search emits no partial results. Keep `bb api --paginate` GET-only.
+- Fail when `metadata.empty_result_cause.reason` is `REQUESTED_WORKSPACES_NOT_ACCESSIBLE`. Bitbucket sends this reason with HTTP 200 and no matches, but it did not search the workspace.
 
 ## Build and Release
 - Cargo is the primary build surface.
