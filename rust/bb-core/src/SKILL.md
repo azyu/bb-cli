@@ -179,6 +179,7 @@ Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-u
 
 - `list`, `get`, `run`, `stop` (alias: `cancel`), `steps`, `log`
 - `step get` (alias `view`), `step test-report`, `step test-cases`, `step test-case-reasons`, `step start`
+- `runner list`, `runner get` (alias `view`), `runner create`, `runner update` (alias `edit`), `runner delete`
 - `list --status` accepts `PARSING`, `PENDING`, `PAUSED`, `HALTED`, `BUILDING`, `ERROR`, `PASSED`, `FAILED`, `STOPPED` or `UNKNOWN`. Use `PASSED` for successful pipelines.
 - `list --trigger-type` accepts `PUSH`, `MANUAL`, `SCHEDULED` or `PARENT_STEP`.
 
@@ -187,6 +188,10 @@ Use the UUID from `bb pipeline steps` for `--step`. Get the test case UUID for `
 Use `bb pipeline log` for the whole step log. For `--log-uuid`, supply the step UUID for the build container or a service container UUID for its log. Request one byte range with `--range 0-4095` (inclusive), `--range 4096-` (to the end) or `--range=-4096` (last 4096 bytes). Use text output for exact bytes. JSON fails if the range splits a UTF-8 character. A server that ignores the range or returns HTTP 416 causes an error.
 
 Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSED` or `HALTED`. A successful request returns `http_status: 202` and an optional `location` in JSON. Check progress with `step get`. The CLI does not poll or retry. HTTP 409 means the current step state prevents a start.
+
+Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` or both `--workspace` and `--repo` for a repository. Use `--workspace` alone for the workspace. Find the runner UUID with `runner list --all`. JSON includes only `uuid`, `name`, `labels` and `state.status` for reads and saves.
+
+`runner create` requires `--name` and discards one-time registration credentials. Use Bitbucket's setup flow if you need to install a runner. Repeat `--label` for each distinct label using lowercase letters, digits and dots. The limit is 10 custom labels plus system defaults. On update, supplying labels replaces custom labels. Omit `--label` to keep all labels. Omit `--name` to keep the name. For deletion, repeat the exact target and UUID in `--confirm WORKSPACE/REPO/UUID` or `--confirm WORKSPACE/UUID`. Check the runner before retrying any failed write.
 
 ### deployment
 
@@ -278,6 +283,9 @@ bb pr get --help
 bb pr comments --help
 bb pipeline log --help
 bb pipeline step start --help
+bb pipeline runner create --help
+bb pipeline runner update --help
+bb pipeline runner delete --help
 bb pipeline run --help
 bb pipeline stop --help
 bb deployment environment create --help
@@ -336,6 +344,8 @@ bb pr comments 123 --comment-id 456 --workspace acme --repo widgets --output jso
 bb pr task list 123 -R acme/widgets --all --output json
 bb pr task get 123 -R acme/widgets --task-id 789 --output json
 bb pipeline list --workspace acme --repo widgets --output json
+bb pipeline runner list --workspace acme --all --output json
+bb pipeline runner get b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets --output json
 bb deployment list -R acme/widgets --all --output json
 bb deployment environment list -R acme/widgets --output json
 bb pipeline get "{pipeline-uuid}" --workspace acme --repo widgets --output json
@@ -385,6 +395,8 @@ cat build.yml | bb pipeline run -R acme/widgets --branch main --custom test --ya
 bb pipeline run -R acme/widgets --pr 3 --source topic --commit 1a372fc --destination main --destination-commit 9f848b7
 bb pipeline stop 14588 --workspace acme --repo widgets --output json
 bb pipeline step start 14588 --step "{step-uuid}" -R acme/widgets --output json
+bb pipeline runner create -R acme/widgets --name Builder --label self.hosted --label linux --label ci.fast
+bb pipeline runner update b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets --name Builder2
 bb commit report put --workspace acme --repo widgets --commit 110daa97 --id mysystem-001 --input ./report.json
 bb commit report annotation put -R acme/widgets --commit 110daa97 --id lint --annotation-id lint-42 --input ./finding.json
 bb commit report annotation bulk -R acme/widgets --commit 110daa97 --id lint --input ./findings.json

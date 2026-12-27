@@ -181,6 +181,9 @@ where
         Request::Permission(_) => check_selectors(&normalized, "permission")?,
         Request::Key(_) => check_selectors(&normalized, "key")?,
         Request::Webhook(_) => check_selectors(&normalized, "webhook")?,
+        Request::Pipeline(bb_core::PipelineRequest::Runner(_)) => {
+            check_selectors(&normalized, "pipeline runner")?
+        }
         Request::Deployment(_) => check_selectors(&normalized, "deployment")?,
         _ => {}
     }

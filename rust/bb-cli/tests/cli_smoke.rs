@@ -1968,6 +1968,9 @@ mod pipeline_step;
 #[path = "cli_smoke/pipeline_log.rs"]
 mod pipeline_log;
 
+#[path = "cli_smoke/pipeline_runner.rs"]
+mod pipeline_runner;
+
 #[test]
 fn pipeline_help_lists_debugging_commands() {
     let output = bb_command()

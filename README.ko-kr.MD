@@ -270,6 +270,21 @@ bb pipeline log 123 --step "{step-uuid}" --log-uuid "{service-uuid}" --range=-40
 
 `PENDING` 상태에서 `PAUSED` 또는 `HALTED`로 표시된 단계는 `bb pipeline step start 123 --step "{step-uuid}"`로 재개를 요청하세요. HTTP 202는 Bitbucket이 요청을 접수했다는 뜻입니다. 진행 상황은 `step get`으로 확인하세요.
 
+#### 파이프라인 러너 관리
+
+러너 명령은 Git에서 대상을 추론하지 않습니다. 저장소를 지정할 때는 `-R acme/widgets` 또는 `--workspace acme --repo widgets`를 쓰세요. 워크스페이스에서 공유하는 러너를 관리할 때는 `--workspace acme`만 쓰세요.
+
+```bash
+bb pipeline runner list --workspace acme --all --output json
+bb pipeline runner list -R acme/widgets --all
+bb pipeline runner get b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets
+bb pipeline runner update b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets --name Builder2
+```
+
+`runner create --name NAME`은 러너 항목을 생성합니다. CLI는 등록에 필요한 일회성 자격 증명을 버립니다. 러너를 설치하려면 Bitbucket의 설정 화면을 이용하세요. 라벨마다 `--label`을 한 번씩 쓰세요. 영문 소문자, 숫자, 점으로 구성한 사용자 지정 라벨을 최대 10개까지 추가할 수 있습니다. 수정할 때 라벨을 지정하면 사용자 지정 라벨 전체를 교체합니다. 시스템 라벨은 유지합니다. `--label`을 생략하면 모든 라벨을 유지합니다.
+
+러너를 삭제할 때는 `list`에서 확인한 UUID를 쓰세요. `--confirm WORKSPACE/REPO/UUID` 또는 `--confirm WORKSPACE/UUID`에 대상과 UUID를 그대로 다시 입력하세요. 추가 확인 없이 삭제합니다.
+
 #### 파이프라인 실행
 
 브랜치나 태그를 지정하세요. 특정 커밋에서 실행하려면 `--commit`을 추가하세요. 브랜치나 태그 없이 커밋만 지정할 때는 사용자 지정 파이프라인 이름이 필요합니다. PR에서는 소스 브랜치와 대상 브랜치의 이름과 커밋 해시를 각각 지정하세요.
@@ -385,6 +400,7 @@ bb completion zsh
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
+| `bb pipeline runner` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb deployment` | `list`, `get` (`view`), `environment` |
 | `bb deployment environment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `approve`, `unapprove`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
@@ -540,6 +556,9 @@ bb auth status --profile work
 | `bb pipeline step get/test-report/test-cases/test-case-reasons` | `read:pipeline:bitbucket` |
 | `bb pipeline step start` | `write:pipeline:bitbucket`. 빌드 번호를 쓰면 `read:pipeline:bitbucket`도 필요합니다. |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
+| `bb pipeline runner list/get` | `read:runner:bitbucket` |
+| `bb pipeline runner create/update` | `read:runner:bitbucket`, `write:runner:bitbucket` |
+| `bb pipeline runner delete` | `write:runner:bitbucket` |
 | `bb deployment list/get`, `bb deployment environment list/get` | API 토큰은 `read:pipeline:bitbucket`, 액세스 토큰은 `pipeline` |
 | `bb deployment environment create/update/delete` | API 토큰은 `admin:pipeline:bitbucket`, 액세스 토큰은 `repository:admin` |
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |

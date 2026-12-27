@@ -270,6 +270,21 @@ bb pipeline log 123 --step "{step-uuid}" --log-uuid "{service-uuid}" --range=-40
 
 For a `PENDING` step at stage `PAUSED` or `HALTED`, use `bb pipeline step start 123 --step "{step-uuid}"`. HTTP 202 means Bitbucket accepted the request. Check progress with `step get`.
 
+#### Manage pipeline runners
+
+Choose the target explicitly. Use `-R acme/widgets` or `--workspace acme --repo widgets` for the repository. Use `--workspace acme` alone for runners shared across the workspace. Runner commands never infer the target from Git.
+
+```bash
+bb pipeline runner list --workspace acme --all --output json
+bb pipeline runner list -R acme/widgets --all
+bb pipeline runner get b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets
+bb pipeline runner update b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets --name Builder2
+```
+
+`runner create --name NAME` creates a record and discards one-time registration credentials. Use Bitbucket's setup flow if you need to install a runner. Repeat `--label` for each label. You can add up to 10 custom labels using lowercase letters, digits and dots. On update, supplying labels replaces the custom set and keeps the system labels. Omit `--label` to keep all labels.
+
+To delete a runner, use its UUID from `list`. Repeat the exact target and UUID in `--confirm WORKSPACE/REPO/UUID` or `--confirm WORKSPACE/UUID`. Deletion runs without another prompt.
+
 #### Run a pipeline
 
 Choose a branch or tag. Add `--commit` to pin the run to a revision. A commit without a branch or tag needs a custom pipeline name. For a PR, supply both branches and their commit hashes.
@@ -385,6 +400,7 @@ bb completion zsh
 | `bb pr merge-queue` | `list`, `get`, `entry list`, `entry get`, `entry remove` |
 | `bb pipeline` | `list`, `get`, `steps`, `log`, `run`, `stop` (`cancel`) |
 | `bb pipeline step` | `get` (`view`), `test-report`, `test-cases`, `test-case-reasons`, `start` |
+| `bb pipeline runner` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb deployment` | `list`, `get` (`view`), `environment` |
 | `bb deployment environment` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb commit` | `list`, `get` (`view`), `diff`, `diffstat`, `patch`, `approve`, `unapprove`, `report list\|get\|put\|delete`, `status list\|get\|create\|update` |
@@ -540,6 +556,9 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb pipeline step get/test-report/test-cases/test-case-reasons` | `read:pipeline:bitbucket` |
 | `bb pipeline step start` | `write:pipeline:bitbucket` plus `read:pipeline:bitbucket` for a build number |
 | `bb pipeline run/stop` | `read:repository`, `read:pipeline`, `write:pipeline` |
+| `bb pipeline runner list/get` | `read:runner:bitbucket` |
+| `bb pipeline runner create/update` | `read:runner:bitbucket`, `write:runner:bitbucket` |
+| `bb pipeline runner delete` | `write:runner:bitbucket` |
 | `bb deployment list/get`, `bb deployment environment list/get` | `read:pipeline:bitbucket` for API tokens or `pipeline` for access tokens |
 | `bb deployment environment create/update/delete` | `admin:pipeline:bitbucket` for API tokens or `repository:admin` for access tokens |
 | [`bb commit list/get/diff/diffstat/patch`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |

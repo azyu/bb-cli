@@ -134,7 +134,11 @@ pub fn merge_queue_entry_usage() -> &'static str {
 }
 
 pub fn pipeline_usage() -> &'static str {
-    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  log    Read a step or container log, optionally by byte range\n  run    Run a pipeline from the repository or supply YAML with --yaml\n  stop   Stop a pipeline (alias: cancel)\n"
+    "Pipeline operations\n\nUsage:\n  bb pipeline <command>\n\nCommands:\n  list   List pipelines with optional server-side filters\n  get    Get a pipeline\n  steps  List pipeline steps\n  step   Inspect a step, read its test results or request a start\n  runner Manage repository and workspace runners\n  log    Read a step or container log, optionally by byte range\n  run    Run a pipeline from the repository or supply YAML with --yaml\n  stop   Stop a pipeline (alias: cancel)\n"
+}
+
+pub fn pipeline_runner_usage() -> &'static str {
+    "Pipeline runners\n\nUsage:\n  bb pipeline runner <command> [options]\n\nCommands:\n  list [--all]          List runners (first page by default)\n  get (view) UUID       Show a runner's status and labels\n  create --name NAME    Create a runner record with optional --label values\n  update (edit) UUID    Change --name or replace custom labels with repeated --label\n  delete UUID           Repeat the exact target and UUID with --confirm TARGET/UUID\n\nUse -R WORKSPACE/REPO or both --workspace and --repo for a repository.\nUse --workspace alone for the workspace. The CLI discards registration credentials.\n"
 }
 
 pub fn pipeline_step_usage() -> &'static str {
@@ -227,8 +231,22 @@ pub fn bash_completion_script() -> &'static str {
     if [[ "$action" == report && "${COMP_WORDS[i]}" == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n "$action" ]]; then sub="${COMP_WORDS[i]}"; break; fi
     action="${COMP_WORDS[i]}"
-    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == repo:deploy-key || "$group:$action" == project:deploy-key || "$group:$action" == deployment:environment ]] || break
+    [[ "$group:$action" == pipeline:runner || "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == repo:deploy-key || "$group:$action" == project:deploy-key || "$group:$action" == deployment:environment ]] || break
   done
+  if [[ "$group:$action" == pipeline:runner ]]; then
+    choices="--workspace --repo -R --repository --profile --help"
+    case "$sub:$prev" in
+      list:--output) choices="table json";;
+      *:--output) choices="text json";;
+      list:*) choices+=" --all --output";;
+      get:*|view:*) choices+=" --output";;
+      create:*|update:*|edit:*) choices+=" --name --label --output";;
+      delete:*) choices+=" --confirm --output";;
+      *) choices+=" list get view create update edit delete";;
+    esac
+    COMPREPLY=($(compgen -W "$choices" -- "$cur"))
+    return
+  fi
   if [[ "$group" == pipeline && "$action" == run ]]; then
     case "${prev}" in
       --variables|--yaml)
@@ -518,7 +536,7 @@ pub fn bash_completion_script() -> &'static str {
     search)     COMPREPLY=($(compgen -W "code" -- "$cur")); return;;
     snippet)    COMPREPLY=($(compgen -W "list get view file create update edit delete" -- "${cur}")); return;;
     pr)         COMPREPLY=($(compgen -W "list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity" -- "${cur}")); return;;
-    pipeline)   COMPREPLY=($(compgen -W "list get steps step log run stop cancel" -- "${cur}")); return;;
+    pipeline)   COMPREPLY=($(compgen -W "list get steps step log run runner stop cancel" -- "${cur}")); return;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish powershell" -- "${cur}")); return;;
   esac
   local cmds="auth api repo project ssh-key webhook branch tag search snippet pr pipeline deployment commit completion version skill help"
@@ -541,7 +559,7 @@ _bb() {
     if [[ $action == report && $words[i] == annotation ]]; then action=report:annotation; continue; fi
     if [[ -n $action ]]; then sub=$words[i]; break; fi
     action=$words[i]
-    [[ "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == repo:deploy-key || "$group:$action" == project:deploy-key || "$group:$action" == deployment:environment ]] || break
+    [[ "$group:$action" == pipeline:runner || "$group:$action" == commit:comment || "$group:$action" == commit:report || "$group:$action" == repo:fork || "$group:$action" == repo:permission || "$group:$action" == project:permission || "$group:$action" == repo:deploy-key || "$group:$action" == project:deploy-key || "$group:$action" == deployment:environment ]] || break
   done
   if [[ $group == auth && $action == status ]]; then
     compadd -- --verify --profile --help
@@ -721,6 +739,24 @@ _bb() {
     compadd -- $subcmds
     return
   fi
+  if [[ $group == pipeline && -z $action ]]; then
+    compadd -- list get steps step log run runner stop cancel
+    return
+  fi
+  if [[ "$group:$action" == pipeline:runner ]]; then
+    subcmds=(--workspace --repo -R --repository --profile --help)
+    case "$sub:${words[CURRENT-1]}" in
+      list:--output) subcmds=(table json);;
+      *:--output) subcmds=(text json);;
+      list:*) subcmds+=(--all --output);;
+      get:*|view:*) subcmds+=(--output);;
+      create:*|update:*|edit:*) subcmds+=(--name --label --output);;
+      delete:*) subcmds+=(--confirm --output);;
+      *) subcmds+=(list get view create update edit delete);;
+    esac
+    compadd -- $subcmds
+    return
+  fi
   if [[ $group == pipeline && $action == log ]]; then
     if [[ $words[CURRENT-1] == --output ]]; then
       compadd -- text json
@@ -831,7 +867,6 @@ _bb() {
     search)     subcmds=(code);;
     snippet)    subcmds=(list get view file create update edit delete);;
     pr)         subcmds=(list create merge merge-status merge-queue get view update edit approve unapprove request-changes remove-request-changes decline close comment comment-update comment-delete comment-resolve comment-reopen comments task diff diffstat statuses checks mergeability activity);;
-    pipeline)   subcmds=(list get steps step log run stop cancel);;
     completion) subcmds=(bash zsh fish powershell);;
   esac
   [[ -n "$subcmds" ]] && _describe 'subcommand' subcmds
@@ -857,7 +892,7 @@ function __bb_repo_at
     argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
     if not set -q argv[1]
         contains -- group $wanted
-    else if contains -- "$kind:$argv[1]" commit:comment commit:report repo:fork repo:permission project:permission repo:deploy-key project:deploy-key deployment:environment
+    else if contains -- "$kind:$argv[1]" pipeline:runner commit:comment commit:report repo:fork repo:permission project:permission repo:deploy-key project:deploy-key deployment:environment
         set -l resource $argv[1]
         argparse -s $flags -- $argv[2..] 2>/dev/null; or return 1
         set -l operation $argv[1]
@@ -994,25 +1029,33 @@ complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_fr
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from create update edit' -x -l content -l body
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from task; and __fish_seen_subcommand_from update edit' -x -l state -a "RESOLVED UNRESOLVED"
 complete -c bb -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from merge' -l strategy -x -a "merge_commit squash fast_forward squash_fast_forward rebase_fast_forward rebase_merge"
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and not __fish_seen_subcommand_from list step log run' -a "list get steps step log run stop cancel"
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from log' -x -l uuid -l build -l step -l log-uuid -l range -l workspace -l repo -s R -l repository -l profile
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from log' -x -l output -a "text json"
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from log' -l help
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and not __fish_seen_subcommand_from get view test-report test-cases test-case-reasons start' -a "get view test-report test-cases test-case-reasons start"
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from get view test-report test-cases test-case-reasons start' -x -l uuid -l build -l step -l workspace -l repo -l repository -l profile
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step' -l help
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from get view test-report test-case-reasons start' -x -l output -a "text json"
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from test-cases' -x -l output -a "table json"
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from test-cases' -l all
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from step; and __fish_seen_subcommand_from test-case-reasons' -x -l test-case
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l status -a "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN"
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l trigger-type -a "PUSH MANUAL SCHEDULED PARENT_STEP"
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -x -l commit -l ref-name -l selector-pattern -l branch -s L -l limit -l sort -l fields -l output -l json-fields -l workspace -l repo -l repository -l profile
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from list' -l all -l help
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -x -l branch -l tag -l commit -l custom -l pr -l source -l destination -l destination-commit -l selector-pattern -l workspace -l repo -l repository -l profile
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -r -F -l variables -l yaml
-complete -c bb -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -x -l output -a "text json"
-complete -c bb -f -n '__fish_seen_subcommand_from pipeline; and __fish_seen_subcommand_from run' -l help
+complete -c bb -f -n '__bb_repo_at pipeline group' -a "list get steps step log run runner stop cancel"
+complete -c bb -f -n '__bb_repo_at pipeline runner' -a "list get view create update edit delete"
+complete -c bb -n '__bb_repo_at pipeline runner runner:list runner:get runner:view runner:create runner:update runner:edit runner:delete' -x -s R -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__bb_repo_at pipeline runner runner:list runner:get runner:view runner:create runner:update runner:edit runner:delete' -l help
+complete -c bb -f -n '__bb_repo_at pipeline runner:list' -l all
+complete -c bb -n '__bb_repo_at pipeline runner:list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at pipeline runner:get runner:view runner:create runner:update runner:edit runner:delete' -x -l output -a "text json"
+complete -c bb -n '__bb_repo_at pipeline runner:create runner:update runner:edit' -x -l name -l label
+complete -c bb -n '__bb_repo_at pipeline runner:delete' -x -l confirm
+complete -c bb -n '__bb_repo_at pipeline log' -x -l uuid -l build -l step -l log-uuid -l range -l workspace -l repo -s R -l repository -l profile
+complete -c bb -n '__bb_repo_at pipeline log' -x -l output -a "text json"
+complete -c bb -f -n '__bb_repo_at pipeline log' -l help
+complete -c bb -f -n '__bb_repo_at pipeline step; and not __fish_seen_subcommand_from get view test-report test-cases test-case-reasons start' -a "get view test-report test-cases test-case-reasons start"
+complete -c bb -n '__bb_repo_at pipeline step; and __fish_seen_subcommand_from get view test-report test-cases test-case-reasons start' -x -l uuid -l build -l step -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__bb_repo_at pipeline step' -l help
+complete -c bb -n '__bb_repo_at pipeline step; and __fish_seen_subcommand_from get view test-report test-case-reasons start' -x -l output -a "text json"
+complete -c bb -n '__bb_repo_at pipeline step; and __fish_seen_subcommand_from test-cases' -x -l output -a "table json"
+complete -c bb -f -n '__bb_repo_at pipeline step; and __fish_seen_subcommand_from test-cases' -l all
+complete -c bb -n '__bb_repo_at pipeline step; and __fish_seen_subcommand_from test-case-reasons' -x -l test-case
+complete -c bb -n '__bb_repo_at pipeline list' -x -l status -a "PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN"
+complete -c bb -n '__bb_repo_at pipeline list' -x -l trigger-type -a "PUSH MANUAL SCHEDULED PARENT_STEP"
+complete -c bb -n '__bb_repo_at pipeline list' -x -l commit -l ref-name -l selector-pattern -l branch -s L -l limit -l sort -l fields -l output -l json-fields -l workspace -l repo -l repository -l profile
+complete -c bb -f -n '__bb_repo_at pipeline list' -l all -l help
+complete -c bb -n '__bb_repo_at pipeline run' -x -l branch -l tag -l commit -l custom -l pr -l source -l destination -l destination-commit -l selector-pattern -l workspace -l repo -l repository -l profile
+complete -c bb -n '__bb_repo_at pipeline run' -r -F -l variables -l yaml
+complete -c bb -n '__bb_repo_at pipeline run' -x -l output -a "text json"
+complete -c bb -f -n '__bb_repo_at pipeline run' -l help
 complete -c bb -f -n '__bb_repo_at commit group' -a "list get view diff diffstat patch report status comment approve unapprove"
 complete -c bb -f -n '__bb_repo_at commit report' -a "list get put delete annotation"
 complete -c bb -f -n '__bb_repo_at commit annotation' -a "list get put bulk delete"
@@ -1061,7 +1104,7 @@ pub fn powershell_completion_script() -> &'static str {
     'search'     = @('code')
     'snippet'    = @('list','get','view','file','create','update','edit','delete')
     'pr'         = @('list','create','merge','merge-status','merge-queue','get','view','update','edit','approve','unapprove','request-changes','remove-request-changes','decline','close','comment','comment-update','comment-delete','comment-resolve','comment-reopen','comments','task','diff','diffstat','statuses','checks','mergeability','activity')
-    'pipeline'   = @('list','get','steps','step','log','run','stop','cancel')
+    'pipeline'   = @('list','get','steps','step','log','run','runner','stop','cancel')
     'deployment' = @('list','get','view','environment')
     'commit'     = @('list','get','view','diff','diffstat','patch','report','status','comment','approve','unapprove')
     'completion' = @('bash','zsh','fish','powershell')
@@ -1084,7 +1127,7 @@ pub fn powershell_completion_script() -> &'static str {
     if ($action -eq 'report' -and $tokens[$i] -eq 'annotation') { $action = 'report:annotation'; continue }
     if ($action) { $sub = $tokens[$i]; break }
     $action = $tokens[$i]
-    if ("${group}:$action" -notin 'commit:comment','commit:report','repo:fork','repo:permission','project:permission','repo:deploy-key','project:deploy-key','deployment:environment') { break }
+    if ("${group}:$action" -notin 'pipeline:runner','commit:comment','commit:report','repo:fork','repo:permission','project:permission','repo:deploy-key','project:deploy-key','deployment:environment') { break }
   }
   if ($group -eq 'auth' -and $action -eq 'status') {
     $choices = '--verify','--profile','--help'
@@ -1272,6 +1315,20 @@ pub fn powershell_completion_script() -> &'static str {
       '--status'       { 'PARSING PENDING PAUSED HALTED BUILDING ERROR PASSED FAILED STOPPED UNKNOWN' -split ' ' }
       '--trigger-type' { 'PUSH MANUAL SCHEDULED PARENT_STEP' -split ' ' }
       default          { '--status --commit --ref-name --selector-pattern --trigger-type --branch --all --limit --sort --fields --output --json-fields --workspace --repo --repository --profile --help' -split ' ' }
+    }
+  } elseif ($group -eq 'pipeline' -and (!$action -or $action -eq $wordToComplete)) {
+    $choices = $subcmds['pipeline']
+  } elseif ($group -eq 'pipeline' -and $action -eq 'runner') {
+    $choices = '--workspace','--repo','-R','--repository','--profile','--help'
+    if ($previous.Extent.Text -eq '--output') {
+      $choices = if ($sub -eq 'list') { 'table','json' } else { 'text','json' }
+    } elseif ($sub -in 'list','get','view','create','update','edit','delete') {
+      $choices += '--output'
+      if ($sub -eq 'list') { $choices += '--all' }
+      if ($sub -in 'create','update','edit') { $choices += '--name','--label' }
+      if ($sub -eq 'delete') { $choices += '--confirm' }
+    } else {
+      $choices += 'list','get','view','create','update','edit','delete'
     }
   } elseif ($group -eq 'pipeline' -and $action -eq 'run') {
     $choices = switch ($previous.Extent.Text) {

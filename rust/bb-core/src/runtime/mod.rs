@@ -201,6 +201,9 @@ fn wants_json_errors(request: &Request) -> bool {
         Request::Pipeline(PipelineRequest::Step(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")
         }
+        Request::Pipeline(PipelineRequest::Runner(req)) => {
+            req.output.trim().eq_ignore_ascii_case("json")
+        }
         Request::Pipeline(PipelineRequest::Log(req)) => {
             req.output.trim().eq_ignore_ascii_case("json")
         }

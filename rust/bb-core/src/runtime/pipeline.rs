@@ -23,6 +23,8 @@ use super::support::{
     parse_write_output, print_json_list, print_json_object, required_string,
 };
 
+mod runner;
+
 enum PipelineSelector {
     Uuid(String, String),
     Build(u64),
@@ -73,6 +75,10 @@ pub(super) fn handle_pipeline<R: Read, O: Write>(
             write!(stdout, "{}", render::pipeline_step_usage()).map_err(CliError::from)
         }
         PipelineRequest::Step(request) => handle_pipeline_step(request, stdout),
+        PipelineRequest::RunnerHelp => {
+            write!(stdout, "{}", render::pipeline_runner_usage()).map_err(CliError::from)
+        }
+        PipelineRequest::Runner(request) => runner::handle(request, stdout),
         PipelineRequest::Log(request) => handle_pipeline_log(request, stdout),
         PipelineRequest::Run(request) => handle_pipeline_run(request, stdin, stdout),
         PipelineRequest::Stop(request) => handle_pipeline_stop(request, stdout),

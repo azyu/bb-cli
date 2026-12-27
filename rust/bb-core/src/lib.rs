@@ -743,6 +743,38 @@ pub enum PipelineStepAction {
 }
 
 #[derive(Debug, Clone)]
+pub struct RunnerRequest {
+    pub workspace: Option<String>,
+    pub repo: Option<String>,
+    pub profile: Option<String>,
+    pub output: String,
+    pub action: RunnerAction,
+}
+
+#[derive(Debug, Clone)]
+pub enum RunnerAction {
+    List {
+        all: bool,
+    },
+    Get {
+        uuid: String,
+    },
+    Create {
+        name: String,
+        labels: Vec<String>,
+    },
+    Update {
+        uuid: String,
+        name: Option<String>,
+        labels: Vec<String>,
+    },
+    Delete {
+        uuid: String,
+        confirm: String,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct PipelineLogRequest {
     pub workspace: Option<String>,
     pub repo: Option<String>,
@@ -911,6 +943,8 @@ pub enum PipelineRequest {
     Steps(PipelineStepsRequest),
     StepHelp,
     Step(PipelineStepRequest),
+    RunnerHelp,
+    Runner(RunnerRequest),
     Log(PipelineLogRequest),
     Run(PipelineRunRequest),
     Stop(PipelineStopRequest),

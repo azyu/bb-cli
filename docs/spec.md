@@ -120,6 +120,13 @@
 - `bb pipeline run --yaml` reads a file or stdin for an existing branch. Reject blank input and conflicting options before HTTP. Use [YAML 1.2.2 §5.2](https://yaml.org/spec/1.2.2/#52-character-encodings) to recognize UTF-8, UTF-16 and UTF-32 when checking for blank input. Send the original bytes as `application/yaml`. Encode the branch and optional custom selector as query parameters. Never request branch creation or put variables in the URL. Require a direct HTTP 201 with a pipeline object and a valid UUID. Never follow redirects or retry. Omit response details and URLs from errors. Limit output to the UUID, build number and state name.
 - Read custom pipeline variables only from a JSON file or stdin. Never put values in a URL or diagnostic. For variable-bearing requests, omit server error details and limit success output to the pipeline UUID, build number and state name. Only HTTP 201 with a pipeline UUID confirms creation.
 
+## Repository and Workspace Pipeline Runners
+- Require an explicit target for every `bb pipeline runner` operation. Use `-R WORKSPACE/REPO` or both `--workspace` and `--repo` for a repository. A lone `--workspace` selects a workspace. Never infer a runner target from Git. Reject repeated selectors across command levels.
+- Validate the runner UUID independently of any pipeline or build. Send a brace-wrapped, hyphenated UUID in one path segment. Require HTTP 200 for every GET. Follow the supplied `next` links with `--all`.
+- POST and PUT send only `name` and `labels`. The published Cloud schema omits both request bodies. Read the selected runner before PUT to preserve omitted values and system labels. Never send state or OAuth data. Require HTTP 200 with the expected name and label set. Creation may add system labels. Check the selected UUID on reads and updates.
+- Restrict runner output to `uuid`, `name`, `labels` and `state.status`. Reject malformed results and credential echoes before output or reuse in PUT. Discard registration credentials and omit server details from errors.
+- Require exact target and UUID confirmation for a bodyless DELETE. Only HTTP 204 confirms deletion. Never follow runner redirects or retry writes. Installation and execution are outside the CLI.
+
 ## Deployments and Environments
 - Use separate repository collections for deployments and environments. Require HTTP 200 for each page and detail. Follow opaque `next` links with `--all`. Validate the resource type and UUID when present. Only partial reads may omit the UUID.
 - Accept a hyphenated UUID with optional braces. Use one brace-wrapped UUID as the encoded path segment. Reject duplicate repository or profile selectors across command levels.

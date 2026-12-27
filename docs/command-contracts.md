@@ -912,6 +912,23 @@ Output and errors
   - Invalid positional `<selector>`, `--uuid`, or `--build` value -> non-zero exit before any API request
   - Unsupported output -> non-zero exit
 
+### `bb pipeline runner`
+
+Select a target for every command, even inside a clone. Use `-R WORKSPACE/REPO` or both `--workspace ID` and `--repo SLUG` for one repository. Use only `--workspace ID` for a workspace runner shared across repositories. A workspace ID can also be a brace-wrapped UUID. Supply each selector and `--profile` at most once.
+
+| Command after `bb pipeline runner` | Behavior |
+|---|---|
+| `list [--all]` | Show the first page or follow `next` with `--all`. The default table shows `UUID`, `NAME`, `STATUS` and `LABELS`. JSON returns an array. |
+| `get UUID` (alias `view`) | Read a runner by its hyphenated UUID from `list`, with or without braces. |
+| `create --name NAME [--label LABEL ...]` | Create a runner record. The CLI discards one-time registration credentials. Use Bitbucket's setup flow if you need credentials for installation. |
+| `update UUID` (alias `edit`) | Pass `--name`, one or more `--label` values or both. A name-only update keeps all labels. Passing labels replaces the custom label set and keeps existing system labels. A label-only update keeps the name. |
+| `delete UUID --confirm TARGET/UUID` | Repeat `WORKSPACE/UUID` or `WORKSPACE/REPO/UUID` exactly, including braces. The CLI deletes the runner without another prompt. Only HTTP 204 confirms deletion. |
+
+- Use a nonblank name without control characters or URLs. Repeat `--label` once per distinct label. Use lowercase ASCII letters, digits and dots with at least one letter or digit. Up to 10 custom labels are allowed in addition to `self.hosted` and the platform labels `linux`, `linux.arm64`, `linux.shell`, `windows` and `macos`.
+- Single-runner commands default to `--output text`. For reads and saves, `--output json` returns only `uuid`, `name`, `labels` and `state.status`. A status is `UNREGISTERED`, `ONLINE`, `OFFLINE`, `DISABLED`, `ENABLED` or `UNHEALTHY`. Deletion returns the confirmed `target` with `"action":"deleted"` and `"ok":true`.
+- The CLI expects HTTP 200 for reads, creation and updates. It reads the runner before PUT. A concurrent edit between GET and PUT can be overwritten. Check the runner before retrying an unconfirmed write.
+- Missing required arguments and conflicting selectors exit 2. Invalid targets, UUIDs, names, labels, empty updates, output formats and confirmations exit 1 before HTTP. Access denials, redirects, unexpected statuses and invalid or conflicting responses exit 1 without partial output or server messages.
+
 ## `bb deployment` and `bb deployment environment`
 
 Select the repository with `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Except for deletion, missing values come from the local Bitbucket origin. Use a workspace ID and repository slug or brace-wrapped UUIDs. Pass the deployment or environment UUID from the corresponding list, with or without braces.
