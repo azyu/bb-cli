@@ -123,7 +123,7 @@ pub(super) fn queue(
             let client = client_from_profile(profile)?;
             let queue = client.request_object(
                 Method::GET,
-                &format!("{base}/{uuid}"),
+                &format!("{base}/{{{uuid}}}"),
                 &[],
                 None,
                 StatusCode::OK,
@@ -151,7 +151,7 @@ pub(super) fn queue(
             let output = parse_list_output(&request.output)?;
             let uuid = queue_uuid(uuid)?;
             let client = client_from_profile(profile)?;
-            let values = fetch_values(&client, &format!("{base}/{uuid}/queue"), &[], *all)?;
+            let values = fetch_values(&client, &format!("{base}/{{{uuid}}}/queue"), &[], *all)?;
             write_list(stdout, output, &values, render::merge_queue_entries_table)
         }
         MergeQueueAction::GetEntry {
@@ -165,7 +165,7 @@ pub(super) fn queue(
             let output = parse_write_output(&request.output)?;
             let uuid = queue_uuid(uuid)?;
             let id = review_id("pull request id", id.as_deref())?;
-            let path = format!("{base}/{uuid}/queue/{id}");
+            let path = format!("{base}/{{{uuid}}}/queue/{id}");
             let client = client_from_profile(profile)?;
             if matches!(request.action, MergeQueueAction::RemoveEntry { .. }) {
                 client.delete_without_redirects(&path, StatusCode::ACCEPTED)?;

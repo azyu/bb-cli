@@ -1,4 +1,5 @@
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::time::Duration;
 
 use reqwest::blocking::{Client as HttpClient, RequestBuilder, Response, multipart::Form};
 use reqwest::{Method, StatusCode, Url, header};
@@ -95,7 +96,13 @@ impl Client {
 
     pub(crate) fn verify_user(&self) -> Result<(), CliError> {
         // Only the original /user response can confirm access. Never echo server details.
-        let network_error = |_| {
+        let network_error = |error: reqwest::Error| {
+            if error.is_builder() {
+                return CliError::Config(
+                    "the saved token contains characters that cannot be sent. Run bb auth login again."
+                        .into(),
+                );
+            }
             CliError::Io(
                 "GET /user failed: network error. Check the API URL and connection.".into(),
             )
@@ -110,7 +117,7 @@ impl Client {
             let mut error = response_error(response, &self.token, false);
             if let CliError::Api { body, .. } = &mut error {
                 body.push_str(match status {
-                    StatusCode::UNAUTHORIZED => ". GET /user: authentication rejected. Check the saved credentials.",
+                    StatusCode::UNAUTHORIZED => ". GET /user: authentication rejected. Check the saved credentials. This endpoint does not accept repository, project or workspace access tokens, even if they work on their own resource.",
                     StatusCode::FORBIDDEN => ". GET /user: check the token type and scope (read:user:bitbucket for API tokens, account for OAuth). Resource tokens may lack access.",
                     _ => ". GET /user requires a direct 200 OK.",
                 });
@@ -119,7 +126,7 @@ impl Client {
         }
         let invalid = || CliError::Api {
             status: 200,
-            body: "GET /user: expected a JSON user or account object".into(),
+            body: "GET /user: expected a JSON account object".into(),
         };
         if let Some(mime) = response.headers().get(header::CONTENT_TYPE)
             && !mime.to_str().is_ok_and(is_json_content_type)
@@ -128,7 +135,10 @@ impl Client {
         }
         let bytes = response.bytes().map_err(network_error)?;
         let user: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        if !matches!(user["type"].as_str(), Some("user" | "account")) || user.get("error").is_some()
+        if !matches!(
+            user["type"].as_str(),
+            Some("user" | "account" | "app_user" | "team")
+        ) || user.get("error").is_some()
         {
             return Err(invalid());
         }
@@ -264,6 +274,7 @@ impl Client {
             url = page_url
                 .join(&next)
                 .map_err(|_| CliError::Internal("invalid pagination link".to_string()))?;
+            repair_report_link(&mut url, &page_url);
         }
 
         Ok(values)
@@ -708,22 +719,12 @@ impl Client {
 
     fn send_url_with_redirects(
         &self,
-        method: Method,
-        url: Url,
-        body: Option<RequestBody>,
-        follow_redirects: bool,
-    ) -> Result<Response, CliError> {
-        self.send(method, url, body, follow_redirects, None)
-    }
-
-    fn send(
-        &self,
         mut method: Method,
         mut url: Url,
         mut body: Option<RequestBody>,
         follow_redirects: bool,
-        range: Option<&str>,
     ) -> Result<Response, CliError> {
+        let upload = matches!(body, Some(RequestBody::Multipart(_)));
         // Even a short error message can echo values from a sensitive request.
         let allow_summary = !self.sensitive
             && !matches!(
@@ -731,12 +732,7 @@ impl Client {
                 Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_))
             );
         for _ in 0..=10 {
-            let mut request = self.authenticated_request(method.clone(), url)?;
-            if let Some(range) = range {
-                request = request
-                    .header(header::RANGE, range)
-                    .header(header::ACCEPT_ENCODING, "identity");
-            }
+            let request = self.authenticated_request(method.clone(), url)?;
             let request = match body.take() {
                 Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
                     request.json(&payload)
@@ -750,9 +746,17 @@ impl Client {
                 Some(RequestBody::Multipart(form)) => request.multipart(form),
                 None => request,
             };
-            let response = request.send().map_err(|error| CliError::Api {
-                status: 0,
-                body: error.without_url().to_string(),
+            let request = if upload {
+                with_upload_timeout(request)
+            } else {
+                request
+            };
+            let response = request.send().map_err(|error| {
+                let mut body = error.without_url().to_string();
+                if upload {
+                    body.push_str(". The upload is not confirmed. Bitbucket may have rejected it early or completed it. Check the result before retrying");
+                }
+                CliError::Api { status: 0, body }
             })?;
             let status = response.status();
             if status.is_success() {
@@ -769,12 +773,7 @@ impl Client {
             if follow_redirects
                 && !self.sensitive
                 && matches!(method, Method::GET | Method::HEAD)
-                && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
-                && let Some(next) = response
-                    .headers()
-                    .get(header::LOCATION)
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|path| response.url().join(path).ok())
+                && let Some(next) = redirect_target(&response)
             {
                 url = next;
                 continue;
@@ -788,6 +787,30 @@ impl Client {
     }
 }
 
+/// Bitbucket's `next` links for commit reports and annotations use `/commits/{sha}/reports`,
+/// which returns HTTP 404. Both collections exist only under `/commit/{sha}/reports`.
+/// These links also drop the `fields` parameter of the previous page.
+fn repair_report_link(url: &mut Url, previous: &Url) {
+    let mut parts: Vec<&str> = url.path().split('/').collect();
+    let index = match parts.as_slice() {
+        [head @ .., "commits", sha, "reports"]
+        | [head @ .., "commits", sha, "reports", _, "annotations"]
+            if sha.len() == 40 =>
+        {
+            head.len()
+        }
+        _ => return,
+    };
+    parts[index] = "commit";
+    let path = parts.join("/");
+    url.set_path(&path);
+    if !url.query_pairs().any(|(key, _)| key == "fields")
+        && let Some((_, fields)) = previous.query_pairs().find(|(key, _)| key == "fields")
+    {
+        url.query_pairs_mut().append_pair("fields", &fields);
+    }
+}
+
 fn expect_status(response: Response, expected: StatusCode) -> Result<Response, CliError> {
     if response.status() != expected {
         return Err(CliError::Api {
@@ -796,6 +819,19 @@ fn expect_status(response: Response, expected: StatusCode) -> Result<Response, C
         });
     }
     Ok(response)
+}
+
+fn with_upload_timeout(request: RequestBuilder) -> RequestBuilder {
+    // The client default of 30 seconds covers the whole upload and the reply.
+    request.timeout(Duration::from_secs(60 * 60))
+}
+
+fn redirect_target(response: &Response) -> Option<Url> {
+    if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return None;
+    }
+    let location = response.headers().get(header::LOCATION)?.to_str().ok()?;
+    response.url().join(location).ok()
 }
 
 fn response_location(response: &Response) -> Option<String> {
@@ -1158,6 +1194,13 @@ mod tests {
             .unwrap();
         assert_eq!(value, json!({"id":"B4"}));
         upload.assert();
+    }
+
+    #[test]
+    fn uploads_are_not_limited_to_the_default_thirty_seconds() {
+        let request = HttpClient::new().post("https://example.org/downloads");
+        let request = with_upload_timeout(request).build().unwrap();
+        assert_eq!(request.timeout(), Some(&Duration::from_secs(3600)));
     }
 
     #[test]

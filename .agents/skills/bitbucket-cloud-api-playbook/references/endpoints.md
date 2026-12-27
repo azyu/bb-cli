@@ -1,12 +1,12 @@
 # Bitbucket Cloud Endpoint Map (MVP)
 
-- Check the selected profile with `GET /user` only for `bb auth status --verify`. Require a direct HTTP 200 with a user or account object. A resource token can lack access to this endpoint.
+- Check the selected profile with `GET /user` only for `bb auth status --verify`. Require a direct HTTP 200 with an account object of type `user`, `app_user`, `team` or `account`. Bitbucket does not support repository, project or workspace access tokens on this endpoint ([BCLOUD-23528](https://jira.atlassian.com/browse/BCLOUD-23528)).
 - Workspaces: `GET /user/workspaces`
 - `GET|POST /workspaces/{workspace}/projects` lists projects (HTTP 200 with `next` for more pages) or creates one (HTTP 201). The CLI defaults new projects to private.
 - `GET|PUT|DELETE /workspaces/{workspace}/projects/{project_key}` selects the exact project key. Use a direct GET before PUT. Send only the requested settings and omit `key`. PUT 200 confirms an update. PUT 201 indicates unexpected creation. Require an explicit confirmed target and DELETE 204.
 - Repositories list: `GET /repositories/{workspace}`
-- Direct grants use `/permissions-config/users` and `/permissions-config/groups` under `/repositories/{workspace}/{repo_slug}` or `/workspaces/{workspace}/projects/{project_key}`. List with GET and follow `next` without BBQL. Append the account ID, brace-wrapped user UUID or group slug for GET, PUT or DELETE.
-- Use stable user IDs only. Before a project user PUT or DELETE with an account ID without a colon, GET the exact grant without redirects. Require `read:project:bitbucket` and a matching `user.account_id` even for `none`. Skip the check for all other selectors.
+- Direct grants use `/permissions-config/users` and `/permissions-config/groups` under `/repositories/{workspace}/{repo_slug}` or `/workspaces/{workspace}/projects/{project_key}`. List with GET and follow `next` without BBQL. Append the account ID, brace-wrapped user UUID or group slug for GET, PUT or DELETE. The user path also resolves legacy usernames. The group slug can be the group UUID without braces.
+- Use stable user IDs only. Before a user PUT or DELETE with an account ID without a colon, GET the exact grant without redirects. Require `read:repository:bitbucket` or `read:project:bitbucket` and a matching `user.account_id` even for `none`. Skip the check for all other selectors.
 - Permission GET and PUT require HTTP 200. PUT sends only `permission` (`read`, `write`, `admin` or project-only `create-repo`). GET can return `none`. Require explicit confirmation and DELETE 204 for removal. Never follow write redirects. Inherited access may remain.
 - `GET|POST|PUT|DELETE /repositories/{workspace}/{repo_slug}` returns HTTP 200 for lookups, creation and updates. Check the target with GET before PUT. A PUT 201 means creation. Report a rename’s `Location` without fetching it. Only DELETE 204 confirms deletion.
 - `GET|POST /repositories/{workspace}/{repo_slug}/forks` uses the parent path. GET returns HTTP 200 with paginated forks. POST sends a distinct `name` and the parent’s `workspace.slug`. Require HTTP 201 with the fork. New repositories and forks default to private in the CLI.
@@ -14,6 +14,7 @@
 - Upload repository Downloads with `POST /repositories/{workspace}/{repo_slug}/downloads` and repeated `files` file parts. Both repository uploads require a direct HTTP 201 and can return empty bodies.
 - List or create branches with `GET|POST /repositories/{workspace}/{repo_slug}/refs/branches`. Use `/refs/tags` for tags. POST takes `name` and `target.hash` plus an optional tag `message`. Require HTTP 201.
 - Append the entire short ref name as one encoded segment for `GET` or `DELETE`. Require HTTP 200 for reads and HTTP 204 for deletion. Never follow write redirects.
+- Delete a repository by the UUID from a direct GET of the target. Bitbucket resolves `NAME.git` to `NAME`, so a DELETE by name can remove another repository.
 - Search code with `POST /workspaces/{workspace}/codesearch`. Preserve `query` and its filter order across pages. Send `request_id` and `pagination.next_cursor` for the next page.
 - Use `/repositories/{workspace}/{repo_slug}/hooks` or `/workspaces/{workspace}/hooks` for webhook GET (HTTP 200 with `next`) and POST (HTTP 201). Append `/{uid}` for GET or PUT (HTTP 200) and DELETE (HTTP 204).
 - Merge partial webhook updates with a direct GET. Send only `url`, `description`, `active` and `events`. Omit `secret` to preserve the signing key. Never follow redirects, visit callback URLs or print them.
@@ -57,13 +58,13 @@
 - List test cases with `GET .../steps/{step_uuid}/test_reports/test_cases`. Follow `next` for all pages.
 - Read case output with `GET .../steps/{step_uuid}/test_reports/test_cases/{test_case_uuid}/test_case_reasons`.
 - Request a start with `POST .../steps/{step_uuid}/start` without a body. Only HTTP 202 confirms acceptance. Preserve `Location` when present.
-- Read the step log with `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps/{step_uuid}/log` or a container log with `GET .../steps/{step_uuid}/logs/{log_uuid}`. Preserve a single `Range` on same-origin redirects. Check HTTP 206, `Content-Range` and body length before printing a range. Whole logs require HTTP 200.
+- Read the step log with `GET /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/steps/{step_uuid}/log` or a container log with `GET .../steps/{step_uuid}/logs/{log_uuid}`. An archived log redirects to a signed external URL. Preserve a single `Range` on that redirect but drop `Authorization`. Use absolute ranges, because a suffix range can return HTTP 503. Check HTTP 206, `Content-Range` and body length before printing a range. Whole logs require HTTP 200.
 - Run a pipeline with `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use JSON by default. For on-demand branch runs, send the original bytes as `application/yaml` with `target.type=pipeline_ref_target`, `target.ref_type=branch` and `target.ref_name` in the query. An optional custom selector adds `target.selector.type=custom` and `target.selector.pattern`. Require a direct HTTP 201 with the pipeline. Never send variable values in the query or request branch creation.
 - Pipeline stop: `POST /repositories/{workspace}/{repo_slug}/pipelines/{uuid}/stopPipeline`
 - Read history with `GET /repositories/{workspace}/{repo_slug}/commits` or `.../commits/{revision}`. Read one SHA with `GET .../commit/{commit}`.
 - Compare one revision or `SOURCE..DESTINATION` with `GET .../diff/{spec}`, `.../diffstat/{spec}` or `.../patch/{spec}`. Encode the whole spec as one segment. Follow `next` for history and diffstat. Preserve the raw bytes of diffs and patches.
 - List or create commit comments with `GET|POST /repositories/{workspace}/{repo_slug}/commit/{commit}/comments`. Only POST accepts `parent.id`.
-- Get, update or delete one comment with `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/comments/{comment_id}`. POST and PUT send `content.raw`. Both can return HTTP 201 with only `Location`. DELETE requires HTTP 204.
+- Get, update or delete one comment with `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/comments/{comment_id}`. POST and PUT send `content.raw`. POST can return HTTP 201 with only `Location`. PUT returns HTTP 200 with the comment. DELETE requires HTTP 204.
 - Send a bodyless `POST|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/approve`. Require HTTP 200 with the approved participant for POST and HTTP 204 for DELETE. Never follow redirects for commit review writes.
 - Commit reports list: `GET /repositories/{workspace}/{repo_slug}/commit/{commit}/reports`
 - Commit report get/put/delete: `GET|PUT|DELETE /repositories/{workspace}/{repo_slug}/commit/{commit}/reports/{reportId}`

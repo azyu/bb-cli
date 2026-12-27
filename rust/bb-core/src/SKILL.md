@@ -45,7 +45,7 @@ bb version
 - `bb pipeline run` takes `--branch` or `--tag` with an optional `--commit <hex>`. Bitbucket picks the pipeline unless you add `--custom <name>`. Without a ref, use `--commit <hex> --custom <name>`. Quote selector patterns to preserve spaces and wildcards.
 - For PR runs use `--pr <id>` with `--source`, `--commit` (source hash), `--destination` and `--destination-commit`. The PR pattern defaults to `**`. Override it with `--selector-pattern`. Omit `--branch`, `--tag` and `--custom`.
 - Only `--custom` accepts `--variables <file>` or `--variables -` (stdin). Supply a JSON array with unique string keys, string values and an optional boolean `secured`. Set `secured` to `true` for secrets. Keep values out of command arguments. With variables, output includes only the pipeline UUID, build number and state name when available. Check pipeline status before retrying an unconfirmed run.
-- For an on-demand run on an existing branch, use `--branch NAME --yaml FILE` or `--yaml -` for stdin. The YAML applies only to this run. Use `--custom` to select a definition from that YAML. Omit `--tag`, `--commit`, PR flags and `--variables`. Both output modes show only the UUID, build number and state name when available.
+- For an on-demand run on an existing branch, use `--branch NAME --yaml FILE` or `--yaml -` for stdin. The YAML applies only to this run. Use `--custom` to select a definition from that YAML. Omit `--tag`, `--commit`, PR flags and `--variables`. Both output modes show only the UUID, build number and state name when available. Exit 0 with state `PARSING` means accepted, not valid. A wrong structure or an unknown `--custom` name fails the run later. Check it with `bb pipeline get`.
 - Use `bb pr comment --path <file>` for a file comment. Add `--from <line>` for the old side or `--to <line>` for the new side. Line numbers start at 1. Replies use `--parent <comment-id>` without any location flags.
 - `bb pr comment-delete <PR_ID> --comment-id <id>` deletes a comment. `bb pr task delete <PR_ID> --task-id <id>` deletes a task. Neither command prompts. Verify both IDs before deletion.
 - `pr comment`, `pr comment-delete` and task writes reject redirects. Check the PR before retrying an unconfirmed write.
@@ -64,7 +64,7 @@ bb version
 - `login` - Save a profile and set it active. New profiles default to plaintext config storage. On macOS, use `--keychain --with-token` to opt in or migrate the named profile. Keychain remains selected until logout. Never retry a failed Keychain login without the flag to bypass the failure.
 - Personal API tokens support Basic with the Atlassian account email or Bearer with the token alone. For Bearer, omit `--username` and unset `BITBUCKET_USERNAME` before login. Use Bearer for repository, project and workspace access tokens.
 - `status` checks the selected profile offline. `Token: configured` only indicates local availability. Use `bb auth status --verify` to send one `GET /user` to that profile's API. Success confirms current-user access only. This command uses text output. Check the exit code and stderr.
-- HTTP 401 means authentication was rejected. For HTTP 403, check the token type and scope (`read:user:bitbucket` for API tokens, `account` for OAuth). A resource token can still work on its own resource. Do not infer expiry from a denied user lookup.
+- HTTP 401 means authentication was rejected. A valid repository, project or workspace access token also fails here, because `GET /user` does not support it. Test such a token on its own resource. For HTTP 403, check the token type and scope (`read:user:bitbucket` for API tokens, `account` for OAuth). Do not infer expiry from a denied user lookup.
 - `list` - List saved profiles and mark the active one.
 - `switch --profile <name>` - Set the active profile without re-entering credentials.
 - `logout` - Remove the selected profile and its Keychain entry, if any.
@@ -74,7 +74,7 @@ bb version
 - `list` takes only a workspace. `get` (alias `view`) reads one repository. `fork list` lists the selected repository’s forks. Both lists return the first page unless you pass `--all`.
 - `create` requires an explicit target. New Git repositories and forks default to private. Use `--public` only if anyone should be able to read the repository. Set `--project-key` to choose a project.
 - `update` (alias `edit`) checks the target before PUT. Supply only the changes you intend. Use `--name SLUG` to rename, `--description ""` to clear the description and `--private` to restrict access. A rename changes the URL. If PUT returns HTTP 201, Bitbucket created a repository unexpectedly. Inspect the result before taking further action.
-- `delete` is irreversible. Get explicit approval first. Supply the full target and repeat it with `--confirm WORKSPACE/REPO`. The CLI never infers a deletion target or prompts for confirmation.
+- `delete` is irreversible. Get explicit approval first. Supply the full target and repeat it with `--confirm WORKSPACE/REPO`. The CLI never infers a deletion target or prompts for confirmation. It reads the target first and deletes it by UUID, so the token needs `read:repository:bitbucket` and `delete:repository:bitbucket`.
 - `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent.
 - HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` appears as `location` in JSON. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
 - `permission list|get|set|remove` requires an explicit `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Use `read:repository:bitbucket` for reads and `admin:repository:bitbucket` plus the permission scope below for changes.
@@ -91,8 +91,8 @@ bb version
 #### Direct grants on repositories and projects
 
 - Use an administrator's personal API token. Resource access tokens cannot read or change permissions. For HTTP 403, check administrator access and scopes.
-- `permission list` requires `--users` or `--groups`. Pass `--all` for every page. Use `permission get` with one `--user` (Atlassian account ID or brace-wrapped UUID) or `--group` (slug). A result of `none` means no direct grant. Inherited access can remain.
-- Copy the exact `account_id` or brace-wrapped `uuid` from a user record. Never substitute a username, nickname or display name. For a project account ID without a colon, `set` and `remove` first check the grant with `read:project:bitbucket`. If Bitbucket omits the account ID or returns a different ID, stop and obtain the intended user's brace-wrapped UUID.
+- `permission list` requires `--users` or `--groups`. Pass `--all` for every page. Use `permission get` with one `--user` (Atlassian account ID or brace-wrapped UUID) or `--group` (slug). In a workspace with user management at admin.atlassian.com, the slug is the group UUID without braces. A result of `none` means no direct grant. Inherited access can remain.
+- Copy the exact `account_id` or brace-wrapped `uuid` from a user record. Never substitute a username, nickname or display name. For an account ID without a colon, `set` and `remove` first check the grant with `read:repository:bitbucket` or `read:project:bitbucket`. If Bitbucket omits the account ID or returns a different ID, stop and obtain the intended user's brace-wrapped UUID.
 - Use the same selector for `permission set --permission read|write|admin`. Only projects accept `create-repo`. Add `write:permission:bitbucket` to the resource admin scope.
 - Get approval before `permission remove`. Add `delete:permission:bitbucket` to the resource admin scope. Repeat the full target with `--confirm`, e.g. `repo/acme/widgets/group/devs` or `project/acme/APP/user/USER_ID`. Only HTTP 204 confirms removal of the direct grant.
 
@@ -170,7 +170,7 @@ Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-u
 
 Use the UUID from `bb pipeline steps` for `--step`. Get the test case UUID for `--test-case` from `step test-cases --all`. Without `--all`, only the first page is returned. An empty report can succeed. HTTP 404 remains an error.
 
-Use `bb pipeline log` for the whole step log. For `--log-uuid`, supply the step UUID for the build container or a service container UUID for its log. Request one byte range with `--range 0-4095` (inclusive), `--range 4096-` (to the end) or `--range=-4096` (last 4096 bytes). Use text output for exact bytes. JSON fails if the range splits a UTF-8 character. A server that ignores the range or returns HTTP 416 causes an error.
+Use `bb pipeline log` for the whole step log. For `--log-uuid`, supply the step UUID for the build container or a service container UUID for its log. The step details do not list service container UUIDs. Request one byte range with `--range 0-4095` (inclusive), `--range 4096-` (to the end) or `--range=-4096` (last 4096 bytes). Use text output for exact bytes. JSON fails if the range splits a UTF-8 character. A server that ignores the range or returns HTTP 416 causes an error.
 
 Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSED` or `HALTED`. A successful request returns `http_status: 202` and an optional `location` in JSON. Check progress with `step get`. The CLI does not poll or retry. HTTP 409 means the current step state prevents a start.
 
@@ -186,13 +186,13 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 - `approve` and `unapprove` affect only your approval of `--commit <hex>`. PR approvals are separate. Commit review writes reject redirects. Check the commit before retrying an unconfirmed write.
 - API tokens need `read:repository:bitbucket` for commit comments, `read:repository:bitbucket` and `write:repository:bitbucket` for approval, and `write:repository:bitbucket` to withdraw approval.
 - `report list`, `report get`, `report put`, `report delete` - Code Insights reports on a commit.
-- `report annotation list|get|put|bulk|delete` requires `--commit <hex>` and `--id <REPORT_ID>` for the existing report. Use `list --all` to find annotation IDs across pages. Pass `--annotation-id` for `get`, `put` and `delete`. Deletion needs no confirmation.
-- `put` reads one JSON object with `--input <file|->`. `bulk` reads a bare array of 1–100 objects with distinct `external_id` values. Each finding needs `annotation_type` and `summary`. Add a repository-relative `path` for a file and a positive `line` for a specific line. Check the report before retrying a failed write.
+- `report annotation list|get|put|bulk|delete` requires `--commit <hex>` and `--id <REPORT_ID>` for the existing report. Use `list --all` to find annotation IDs across pages. Pass `--annotation-id` for `get`, `put` and `delete`. Use the external ID, or a UUID in braces. Deletion needs no confirmation and also succeeds for an unknown ID.
+- `put` reads one JSON object with `--input <file|->`. `bulk` reads a bare array of 1–100 objects with distinct `external_id` values. Each finding needs `annotation_type` and `summary`. Add a repository-relative `path` for a file and a positive `line` for a specific line. Check the report before retrying a failed write. New annotations can take a few seconds to appear in `list`.
 - `status list`, `status get` (alias: `view`), `status create`, `status update` (alias: `edit`) - Build statuses on a commit.
 
 ### api
 
-- For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omitting `--branch` targets the main branch. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
+- For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch, so check the spelling first. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
 - For repository Downloads, use `--method POST` on `repositories/<workspace>/<repo>/downloads`. Repeat `--file LOCAL`. Each basename replaces any existing download with that name. Pipeline artifacts are separate step outputs.
 - Both uploads require `write:repository:bitbucket`. Use an endpoint without a query string. Omit `--input` and `--paginate`. An empty HTTP 201 prints nothing. Check the exit code and verify the repository before retrying a failed write.
 
@@ -361,7 +361,7 @@ bb commit approve -R acme/widgets --commit 110daa97 --output json
 # Escape hatch
 bb api repositories/acme/widgets/pullrequests --paginate
 bb api --method POST --input ./body.json repositories/acme/widgets/pullrequests/123/comments
-bb api repositories/acme/widgets/src --method POST --file /docs/guide.md=guide.md --branch docs --message "Update guide"
+bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md --branch docs --message "Update guide"
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 printf '{"content":{"raw":"Reply text"}}' | bb api --method POST --input - repositories/acme/widgets/pullrequests/123/comments
 ```

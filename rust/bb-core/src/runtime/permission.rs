@@ -65,11 +65,25 @@ impl PrincipalKind {
 }
 
 impl PermissionRequest {
-    fn ambiguous_project_user(&self, id: &str) -> bool {
-        matches!(self.scope, PermissionScope::Project(_))
-            && self.kind == PrincipalKind::User
-            && !id.contains(':')
-            && !braced_uuid(id)
+    /// Bitbucket also resolves legacy usernames in the user path, and an account ID without a
+    /// colon can look like one.
+    fn ambiguous_user(&self, id: &str) -> bool {
+        self.kind == PrincipalKind::User && !id.contains(':') && !braced_uuid(id)
+    }
+
+    fn unverified_user(&self, status: u16) -> CliError {
+        let mut body =
+            "could not verify the account ID. Use the brace-wrapped user UUID for --user"
+                .to_string();
+        let name = self.scope.name();
+        match status {
+            403 => body.push_str(&format!(
+                ". Check {name} administrator access and read:{name}:bitbucket"
+            )),
+            404 => body.push_str(&format!(". Check that the {name} exists")),
+            _ => {}
+        }
+        CliError::Api { status, body }
     }
 
     fn matches_resource(&self, value: &Value) -> bool {
@@ -110,11 +124,8 @@ impl PermissionRequest {
 
     fn grant(&self, value: &Value, token: &str) -> Result<Value, CliError> {
         let invalid = || match &self.action {
-            PermissionAction::Set { .. } => CliError::Api {
-                status: 200,
-                body: "unconfirmed direct permission. Check the grant before retrying".into(),
-            },
-            PermissionAction::Get { id } if self.ambiguous_project_user(id) => unverified_user(200),
+            PermissionAction::Set { .. } => unconfirmed_grant(),
+            PermissionAction::Get { id } if self.ambiguous_user(id) => self.unverified_user(200),
             _ => CliError::Internal("expected a direct permission for the selected target".into()),
         };
         let grant = self.parse_grant(value, token).ok_or_else(invalid)?;
@@ -169,7 +180,7 @@ impl PermissionRequest {
                     principal["uuid"].as_str()?.eq_ignore_ascii_case(id)
                 }
                 PrincipalKind::User => principal["account_id"] == id.as_str(),
-                PrincipalKind::Group => principal["slug"] == id.as_str(),
+                PrincipalKind::Group => principal["slug"].as_str()?.eq_ignore_ascii_case(id),
             };
             if !matches {
                 return None;
@@ -199,14 +210,11 @@ impl PermissionRequest {
     }
 }
 
-fn unverified_user(status: u16) -> CliError {
-    let mut body = String::from(
-        "could not verify the project account ID. Use the brace-wrapped user UUID for --user",
-    );
-    if status == 403 {
-        body.push_str(". Check project administrator access and read:project:bitbucket");
+fn unconfirmed_grant() -> CliError {
+    CliError::Api {
+        status: 200,
+        body: "unconfirmed direct permission. Check the grant before retrying".into(),
     }
-    CliError::Api { status, body }
 }
 
 pub(super) fn handle_permission(
@@ -321,16 +329,20 @@ pub(super) fn handle_permission(
         ));
     }
     let client = Client::from_profile(&profile)?;
-    // Project paths can also interpret colonless account IDs as legacy usernames.
-    if method != Method::GET && request.ambiguous_project_user(id) {
+    if method != Method::GET && request.ambiguous_user(id) {
         let current = client.get_for_update(&path).map_err(|error| match error {
-            CliError::Api { status, .. } => unverified_user(status),
-            CliError::Internal(_) => unverified_user(200),
+            // A UUID would not solve a network, sign-in, rate limit or server problem.
+            CliError::Api {
+                status: 0 | 401 | 429 | 500..,
+                ..
+            } => error,
+            CliError::Api { status, .. } => request.unverified_user(status),
+            CliError::Internal(_) => request.unverified_user(200),
             other => other,
         })?;
         request
             .parse_grant(&current, profile.token.trim())
-            .ok_or_else(|| unverified_user(200))?;
+            .ok_or_else(|| request.unverified_user(200))?;
     }
     if method == Method::DELETE {
         client
@@ -350,7 +362,11 @@ pub(super) fn handle_permission(
     }
     let value = client
         .request_object(method, &path, &[], body, StatusCode::OK)
-        .map_err(check_access)?;
+        .map_err(|error| match (&request.action, error) {
+            // Bitbucket has already accepted the PUT when only its body is unusable.
+            (PermissionAction::Set { .. }, CliError::Internal(_)) => unconfirmed_grant(),
+            (_, error) => check_access(error),
+        })?;
     let grant = request.grant(&value, profile.token.trim())?;
     match output {
         WriteOutput::Json => render::print_json(stdout, &grant),

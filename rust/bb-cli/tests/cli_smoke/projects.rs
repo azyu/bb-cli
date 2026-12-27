@@ -140,7 +140,7 @@ fn get_uses_the_exact_project_key_and_accepts_an_explicit_workspace() {
 fn workspace_uuid_overrides_a_non_bitbucket_origin() {
     let server = MockServer::start();
     let uuid = "{aaaaaaaa-2222-4444-8888-aaaaaaaaaaaa}";
-    let project = json!({"key":"A.B~C","workspace":{"uuid":uuid},"extra":42});
+    let project = json!({"key":"A.B~C","workspace":{"slug":"acme","uuid":uuid},"extra":42});
     let get = server.mock(|when, then| {
         when.method(GET)
             .path("/2.0/workspaces/%7Baaaaaaaa-2222-4444-8888-aaaaaaaaaaaa%7D/projects/A.B~C")
@@ -280,6 +280,41 @@ fn update_checks_the_selected_key_and_sends_only_requested_fields() {
     clear.assert();
     change.assert();
     extra.assert_hits(0);
+}
+
+#[test]
+fn saved_changes_succeed_when_the_response_normalizes_text() {
+    for (args, reply) in [
+        (
+            &["update", "APP", "--description", ""][..],
+            json!({"name":"Apps","description":null,"is_private":false}),
+        ),
+        (
+            &["update", "APP", "--description", " Web apps\n"],
+            json!({"name":"Apps","description":"Web apps","is_private":false}),
+        ),
+        (
+            &["update", "APP", "--name", " Apps "],
+            json!({"name":"Apps","description":"Old","is_private":false}),
+        ),
+    ] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path(PROJECT);
+            then.json_body(
+                json!({"key":"APP","name":"Apps","description":"Old","is_private":false}),
+            );
+        });
+        let put = server.mock(|when, then| {
+            when.method(PUT).path(PROJECT);
+            let mut project = reply.clone();
+            project["key"] = json!("APP");
+            then.json_body(project);
+        });
+        let output = run(&server, args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        put.assert();
+    }
 }
 
 #[test]

@@ -19,8 +19,9 @@
 - Go entrypoints and Go-only workflows are removed after Rust verification passes.
 
 ## Current Phase
-- Phase: v0.6.0 released
+- Phase: Post-v0.6.0 Bitbucket Cloud compatibility and command expansion
 - Owner: Main
+- Restore Bitbucket Cloud compatibility first. Then expand command coverage in priority order. Track work, ownership and verification in the [GitHub backlog](https://github.com/azyu/bb-cli/issues?q=is%3Aissue%20is%3Aopen%20label%3Abacklog).
 - [v0.6.0](https://github.com/azyu/bb-cli/releases/tag/v0.6.0) shipped from `7df4f43`. All 8 jobs passed in [Release Build 49990236148](https://github.com/azyu/bb-cli/actions/runs/49990236148). The workflow synced the workspace version in `0a9a7c1` and the [Homebrew formula](https://github.com/azyu/homebrew-tap/commit/82e2c018dc4ebcdb37a81b5c68dddcddef7d83f4) in `82e2c01`.
 - [PR #73](https://github.com/azyu/bb-cli/pull/73) added `bb pipeline run --custom` ([#72](https://github.com/azyu/bb-cli/issues/72)). [PR #81](https://github.com/azyu/bb-cli/pull/81) added stricter write and pagination checks, opt-in macOS Keychain storage and help updates (#74–#77). [PR #82](https://github.com/azyu/bb-cli/pull/82) added workspace snippets (#78–#80). The macOS suite passed 233 tests sequentially. The snippet checks covered creation, listing, metadata, file downloads, updates and deletion on a local mock server.
 - All 5 archives matched `checksums.txt` and their target architectures. All 3 Homebrew URLs and checksums matched the release. The published macOS ARM64 binary reported `0.6.0+7df4f43` and passed the help, embedded skill, completion and raw file checks. Linux and Windows binaries were inspected without execution. The `built:` field still shows the repository timestamp (`2026-11-09T06:11:34Z`).

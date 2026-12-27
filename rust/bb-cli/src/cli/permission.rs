@@ -2,6 +2,9 @@ use bb_core::{PermissionAction, PermissionRequest, PermissionScope, PrincipalKin
 use clap::{Args, Subcommand};
 
 #[derive(Debug, Args)]
+#[command(
+    after_help = "For account IDs without a colon, set and remove first verify the user with read:repository:bitbucket. Use the brace-wrapped user UUID if verification fails."
+)]
 pub(super) struct Repository {
     /// Explicit workspace ID or brace-wrapped UUID (or use -R)
     #[arg(long)]
