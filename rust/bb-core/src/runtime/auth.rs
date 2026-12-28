@@ -54,6 +54,11 @@ fn handle_auth_list<O: Write>(request: &AuthListRequest, stdout: &mut O) -> Resu
         .map(|(name, profile)| {
             let token = profile.token.trim();
             let username = profile.username.trim();
+            let base_url = if profile.base_url.trim().is_empty() {
+                config::DEFAULT_BASE_URL
+            } else {
+                &profile.base_url
+            };
             let mode = if username.is_empty() {
                 "bearer"
             } else {
@@ -62,7 +67,7 @@ fn handle_auth_list<O: Write>(request: &AuthListRequest, stdout: &mut O) -> Resu
             (
                 status_field(name, token),
                 status_field(username, token),
-                status_base_url(&profile.base_url, token),
+                status_base_url(base_url, token),
                 *name == config.current,
                 mode,
             )

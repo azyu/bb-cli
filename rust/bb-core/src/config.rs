@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CliError;
 
-const DEFAULT_BASE_URL: &str = "https://api.bitbucket.org/2.0";
+pub(crate) const DEFAULT_BASE_URL: &str = "https://api.bitbucket.org/2.0";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Profile {

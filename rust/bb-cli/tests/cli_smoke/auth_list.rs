@@ -112,3 +112,14 @@ fn keeps_the_active_marker_and_every_row_when_names_are_redacted() {
         )
     );
 }
+
+#[test]
+fn shows_the_default_url_for_a_blank_base_url() {
+    for base_url in ["", "  "] {
+        let profiles = json!({"work": {"base_url": base_url, "token": "canary"}});
+        assert_eq!(
+            list(profiles, &[]),
+            "* work  bearer token  https://api.bitbucket.org/2.0\n"
+        );
+    }
+}
