@@ -1777,11 +1777,9 @@ pub fn render_pr_diffstat_table(values: &[Value]) -> String {
                 string_field(value, &["status"]).unwrap_or("-").to_string(),
                 pr_diffstat_path(value).unwrap_or("-").to_string(),
                 int_field(value, &["lines_added"])
-                    .unwrap_or_default()
-                    .to_string(),
+                    .map_or_else(|| "-".to_string(), |n| n.to_string()),
                 int_field(value, &["lines_removed"])
-                    .unwrap_or_default()
-                    .to_string(),
+                    .map_or_else(|| "-".to_string(), |n| n.to_string()),
             ]
         })
         .collect::<Vec<_>>();

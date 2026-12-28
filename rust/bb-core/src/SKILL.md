@@ -117,7 +117,7 @@ bb version
 
 - `list` returns the first page. Use `--all` for all pages. Both branch and tag lists support `--q`, `--sort` and `--fields`.
 - `get <NAME>` (alias `view`) reads a remote branch. Use short names such as `feature/one`. Omit `refs/heads/` and pass `/`, `#` and `%` literally. The CLI encodes the name.
-- `create <NAME> --target <REVISION>` requires an explicit revision. Prefer a full commit hash. Check the ref before retrying a failed write.
+- `create <NAME> --target <REVISION>` requires an explicit revision. Prefer a full commit hash. Branch and tag names must not contain `;`, because Bitbucket cannot read or delete such a ref. Check the ref before retrying a failed write.
 - `delete <NAME>` deletes one remote branch without prompting. Check the repository and exact name first.
 
 ### tag
@@ -174,9 +174,9 @@ Use `bb pr mergeability <PR_ID> --output json` for merge checks. `bb pr checks` 
 
 For `pr merge`, HTTP 200 returns the completed PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or returns `state: "PENDING"` and the requested `id`. Check `status_url` if available or look up the PR before continuing. Do not resubmit the merge.
 
-Pass the last path segment of `status_url` to `bb pr merge-status <PR_ID> --task-id <TASK_ID> --output json`. The merge task ID can contain letters. This command checks once. `task_status: "PENDING"` can include `queued_pullrequest` or mean an unknown or expired task. Only `SUCCESS` with the requested merged PR in `merge_result` confirms completion. A failed task exits 1.
+Pass the last path segment of `status_url` to `bb pr merge-status <PR_ID> --task-id <TASK_ID> --output json`. The merge task ID can contain letters. This command checks once. `task_status: "PENDING"` can include `queued_pullrequest` or mean an unknown or expired task. Only `SUCCESS` with the requested merged PR in `merge_result` confirms completion. A failed task exits 1. A failed lookup, such as HTTP 401, 429, 500 or 503, also exits 1. It does not mean that the merge failed. Check the PR before merging again.
 
-Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-uuid <UUID>` to `merge-queue get` and all `merge-queue entry` commands. Use `entry list` for ranks and statuses or `entry get <PR_ID>` for one PR. Both lists take `--all`. Only `entry remove <PR_ID>` requests removal. HTTP 202 means removal is pending. Inspect the queue before retrying.
+Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-uuid <UUID>` to `merge-queue get` and all `merge-queue entry` commands. Use `entry list` for ranks and statuses or `entry get <PR_ID>` for one PR. Both lists take `--all`. Exit 1 with `incomplete list` means that Bitbucket did not return every item. Merge queues need a Standard or Premium plan, Pipelines and a matching `merge-queues` definition in `bitbucket-pipelines.yml`. Only `entry remove <PR_ID>` requests removal. HTTP 202 means removal is pending. Inspect the queue before retrying.
 
 ### pipeline
 
@@ -210,13 +210,13 @@ Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` 
 
 - `list` covers all branches and tags. Pass `--revision` with a hash or an unencoded short ref name such as `feature/widgets`. `get <SHA>` (alias `view`) requires a hexadecimal hash.
 - `diff`, `diffstat` and `patch` take one revision against its first parent or `SOURCE..DESTINATION`. Put the source changes first, opposite to `git diff`. Use hashes for a reproducible comparison.
-- `diff` and `diffstat` accept `--topic true` for the merge base or `--topic false` to compare directly with the destination. Only `diff` documents a default of `true`.
+- `diff` and `diffstat` accept `--topic true` for the merge base or `--topic false` to compare directly with the destination. Atlassian documents a default of `true` only for `diff`. The live `diffstat` default is the same.
 - `list` and `diffstat` fetch one page by default. Use `--all` or `--limit N`. Both commands and `get` support `--output json`, `--fields` and `--json-fields`.
 - Redirect `diff` and `patch` to files. Both write the original bytes and reject `--output`. A patch series contains source-side commits.
 - `comment list`, `comment get` (alias `view`), `comment create`, `comment update` (alias `edit`), `comment delete`. Use `--commit <hex>`. Get the positive `--comment-id` for lookup, update or deletion from `comment list --all`. The default list shows only the first page, oldest first. Deletion needs no confirmation. A deleted parent can remain visible with `deleted: true`.
 - For creation and updates, use `--content` (alias `--body`) or `--input <file>` for plain UTF-8 text. Use `--input -` to preserve stdin, including trailing newlines. Add `--parent <id>` only when creating a reply. Both writes can return HTTP 201 with an empty body. JSON then includes `ok: true` and a nullable `location`. Do not repeat the write to get an ID.
-- `approve` and `unapprove` affect only your approval of `--commit <hex>`. PR approvals are separate. Commit review writes reject redirects. Check the commit before retrying an unconfirmed write.
-- API tokens need `read:repository:bitbucket` for commit comments, `read:repository:bitbucket` and `write:repository:bitbucket` for approval, and `write:repository:bitbucket` to withdraw approval.
+- `approve` and `unapprove` affect only your approval of `--commit <hex>`. PR approvals are separate. A second `approve` returns HTTP 409, and a second `unapprove` returns HTTP 404. Both exit 1. Commit review writes, including comment writes, first look up a hash with fewer than 40 characters. They exit 1 without a write if a branch name matches instead. Prefer the full hash. Commit review writes reject redirects. Check the commit before retrying an unconfirmed write.
+- API tokens need `read:repository:bitbucket` for commit comments, `read:repository:bitbucket` and `write:repository:bitbucket` for approval, and `write:repository:bitbucket` to withdraw approval. Withdrawal with a short hash also needs `read:repository:bitbucket`.
 - `report list`, `report get`, `report put`, `report delete` - Code Insights reports on a commit.
 - `report annotation list|get|put|bulk|delete` requires `--commit <hex>` and `--id <REPORT_ID>` for the existing report. Use `list --all` to find annotation IDs across pages. Pass `--annotation-id` for `get`, `put` and `delete`. Use the external ID, or a UUID in braces. Deletion needs no confirmation and also succeeds for an unknown ID.
 - `put` reads one JSON object with `--input <file|->`. `bulk` reads a bare array of 1–100 objects with distinct `external_id` values. Each finding needs `annotation_type` and `summary`. Add a repository-relative `path` for a file and a positive `line` for a specific line. Check the report before retrying a failed write. New annotations can take a few seconds to appear in `list`.

@@ -194,7 +194,7 @@ bb tag create v1.0 --target 1234abcd --message "Release 1.0"
 bb tag get v1.0
 ```
 
-Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
+Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. `create` rejects a name with `;`, because Bitbucket cannot read or delete such a ref through its API. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
 
 #### Repository and workspace webhooks
 
@@ -240,7 +240,7 @@ bb commit approve --commit 110daa97
 
 For a new thread, omit `--parent`. Use `--input -` to read plain UTF-8 text from stdin, including trailing newlines. Both creation and updates can succeed with HTTP 201 and an empty body. In that case, `--output json` includes `ok: true` and a nullable `location`. Check the commit before retrying a write.
 
-`bb commit comment delete` deletes the selected `--comment-id` without prompting. `bb commit unapprove` withdraws your approval of the commit. PR approvals are separate.
+`bb commit comment delete` deletes the selected `--comment-id` without prompting. `bb commit unapprove` withdraws your approval of the commit. PR approvals are separate. For comment and approval writes, prefer the 40-character hash. The CLI looks up a shorter hash first and stops if a branch name matches instead.
 
 #### Add findings to a Code Insights report
 
@@ -450,9 +450,9 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 
 `bb pr checks` lists commit statuses. Use `bb pr mergeability` to inspect merge checks. Exit 0 means the query succeeded. A failed check blocks the merge only when `blocking` is `true`. An empty list or an unknown result cannot confirm that the PR can merge.
 
-After a pending merge, pass the last path segment of `status_url` to `bb pr merge-status <id> --task-id <task_id>`. Each call checks once. Bitbucket can return `PENDING` even for an unknown or expired task. Look for `task_status: "SUCCESS"` and the merged PR in `merge_result`.
+After a pending merge, pass the last path segment of `status_url` to `bb pr merge-status <id> --task-id <task_id>`. Each call checks once. Bitbucket can return `PENDING` even for an unknown or expired task. Look for `task_status: "SUCCESS"` and the merged PR in `merge_result`. Exit 1 can mean a failed merge or a failed lookup. Check the PR before merging again.
 
-Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
+Merge queues need a Standard or Premium plan, Pipelines and a matching `merge-queues` definition in `bitbucket-pipelines.yml`. Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
 `repo delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
@@ -586,7 +586,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb commit status list/get/create/update` | `read:repository` |
 | [`bb commit comment list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit approve` | `read:repository:bitbucket`, `write:repository:bitbucket` |
-| `bb commit unapprove` | `write:repository:bitbucket` |
+| `bb commit unapprove` | `write:repository:bitbucket` plus `read:repository:bitbucket` for a short hash |
 | `bb api` | Varies by endpoint |
 | `bb completion`, `bb version`, `bb skill` | None |
 

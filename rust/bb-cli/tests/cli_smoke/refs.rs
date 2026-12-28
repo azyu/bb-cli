@@ -484,6 +484,39 @@ fn invalid_refs_targets_and_conflicting_flags_never_send_a_request() {
 }
 
 #[test]
+fn creation_rejects_a_semicolon_in_the_name_before_http() {
+    for (kind, collection) in KINDS {
+        let server = MockServer::start();
+        let any = server.mock(|_, then| {
+            then.status(500);
+        });
+        let output = run_write(
+            &server,
+            &[kind, "create", "topic;x", "--target", "main"],
+            "json",
+        );
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(value["error"]["code"], "invalid_input", "{value}");
+        assert!(
+            value["error"]["message"].as_str().unwrap().contains("';'"),
+            "{value}"
+        );
+        any.assert_hits(0);
+
+        let server = MockServer::start();
+        let create = server.mock(|when, then| {
+            when.method(POST)
+                .path(collection)
+                .json_body(json!({"name":"topic","target":{"hash":"old;x"}}));
+            then.status(201).json_body(json!({"name":"topic"}));
+        });
+        as_json(&server, &[kind, "create", "topic", "--target", "old;x"]);
+        create.assert();
+    }
+}
+
+#[test]
 fn help_and_completions_expose_the_two_ref_commands() {
     let stdout = |args: &[&str]| {
         let output = bb_command().args(args).output().unwrap();

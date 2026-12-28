@@ -335,6 +335,58 @@ fn unconfirmed_writes_do_not_report_success() {
 }
 
 #[test]
+fn task_writes_confirm_the_requested_state_and_comment_link() {
+    for (args, method, path, status, bodies) in [
+        (
+            &[
+                "pr",
+                "task",
+                "update",
+                "42",
+                "--task-id=91",
+                "--state=resolved",
+            ][..],
+            "PUT",
+            format!("{TASKS}/91"),
+            200,
+            [json!({"id":91,"state":"UNRESOLVED"}), json!({"id":91})],
+        ),
+        (
+            &[
+                "pr",
+                "task",
+                "create",
+                "42",
+                "--content=Fix",
+                "--comment-id=7",
+            ],
+            "POST",
+            TASKS.to_owned(),
+            201,
+            [json!({"id":91,"comment":{"id":8}}), json!({"id":91})],
+        ),
+    ] {
+        for body in bodies {
+            let server = MockServer::start();
+            let write = server.mock(|when, then| {
+                when.method(method).path(&path);
+                then.status(status).json_body(body);
+            });
+            for mode in ["text", "json"] {
+                let output = run_write(&server, args, mode);
+                assert_write_error(&output, mode, status);
+                let message = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+                assert!(
+                    message.contains("task #91") && message.contains("before retrying"),
+                    "{message}"
+                );
+            }
+            write.assert_hits(2);
+        }
+    }
+}
+
+#[test]
 fn review_writes_reject_redirects_without_following_them() {
     let cases: [(&[&str], _, _, _); 5] = [
         (
@@ -468,6 +520,7 @@ fn rejects_invalid_review_inputs_before_http() {
         &["comment", "42", "--content", "x", "--parent", " "],
         &["comment-delete", "42"],
         &["comment-delete", "42", "--comment-id", "0"],
+        &["comment-delete", "42", "--comment-id", "+7"],
         &["comment-delete", "42", "--comment-id", "7/resolve"],
         &["task", "list", "0"],
         &["task", "list", "42", "--all", "--fields", "values.id"],

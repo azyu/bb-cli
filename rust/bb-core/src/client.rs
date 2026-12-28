@@ -574,7 +574,8 @@ impl Client {
         method: Method,
         path: &str,
         body: Value,
-    ) -> Result<(Option<Value>, Option<String>), CliError> {
+    ) -> Result<(StatusCode, Option<Value>, Option<String>), CliError> {
+        let update = method == Method::PUT;
         let response = self.send_url_with_redirects(
             method,
             self.request_url(path, &[])?,
@@ -582,19 +583,25 @@ impl Client {
             false,
         )?;
         // Cloud documents a 201 with Location and no response schema for both POST and PUT.
-        let response = expect_status(response, StatusCode::CREATED)?;
+        // The live PUT returns 200 with the comment (checked 2026-12-27).
+        let status = response.status();
+        let response = if update && status == StatusCode::OK {
+            response
+        } else {
+            expect_status(response, StatusCode::CREATED)?
+        };
         let location = self.safe_location(&response);
         let invalid = || CliError::Api {
-            status: 201,
+            status: status.as_u16(),
             body: "could not read the comment. Check the commit before retrying".into(),
         };
         let bytes = response.bytes().map_err(|_| invalid())?;
-        let comment = if bytes.is_empty() {
+        let comment = if bytes.is_empty() && status == StatusCode::CREATED {
             None
         } else {
             Some(serde_json::from_slice(&bytes).map_err(|_| invalid())?)
         };
-        Ok((comment, location))
+        Ok((status, comment, location))
     }
 
     pub(crate) fn run_pipeline(&self, path: &str, body: Value) -> Result<Value, CliError> {

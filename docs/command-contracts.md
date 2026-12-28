@@ -263,7 +263,7 @@ Account IDs allow 1–128 ASCII letters, digits, `-` or `:` with at least one le
 
 These commands operate on Bitbucket Cloud. A branch and a tag can share a name. Select the repository with `-R <workspace>/<repo>`, `--workspace` and `--repo`, or the local Bitbucket origin.
 
-Pass the exact short [Git ref name](https://git-scm.com/docs/git-check-ref-format) as one argument. For example, use `feature/one`. Omit `refs/heads/` and `refs/tags/`. The CLI encodes `/`, `#` and `%` for the URL. Pre-encoding `/` as `%2F` selects a name containing the literal characters `%2F`. Branch names cannot start with `-` or equal `HEAD`.
+Pass the exact short [Git ref name](https://git-scm.com/docs/git-check-ref-format) as one argument. For example, use `feature/one`. Omit `refs/heads/` and `refs/tags/`. The CLI encodes `/`, `#` and `%` for the URL. Pre-encoding `/` as `%2F` selects a name containing the literal characters `%2F`. Branch names cannot start with `-` or equal `HEAD`. `create` rejects a name that contains `;` before HTTP. Bitbucket can create such a ref, but it then answers HTTP 400 to each request with `;` in the path. `get`, `delete` and `bb commit list --revision` therefore fail for an existing ref with `;`. Use `git push --delete` to remove it.
 
 | Command after `bb branch` or `bb tag` | Behavior |
 |---|---|
@@ -442,11 +442,13 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 - Supply a positive PR number as `<id>` or `--id`. Use ASCII letters, digits, `-`, `_`, `.`, `~`, `{` or `}` in the task ID. A single dot, two dots and full URLs are invalid.
 - HTTP 200 with `task_status: "PENDING"` exits 0. Bitbucket also returns this status for unknown or expired IDs. The default text output shows the queue UUID, rank and status when `queued_pullrequest` is present.
 - HTTP 200 with `task_status: "SUCCESS"` exits 0 only if `merge_result` identifies the requested PR with `state: "MERGED"`. Text shows the merged PR summary. `--output json` preserves the full task object for both outcomes.
-- Errors, including HTTP 400, 403, 409, an error object or an unconfirmed result, exit 1. A missing `--task-id` or conflicting PR selectors exit 2.
+- Errors, including HTTP 400, 403, 409, an error object or an unconfirmed result, exit 1. Exit 1 can also mean that the lookup failed, for example with HTTP 401, 429, 500 or 503. A failed lookup does not show the result of the merge. Check the pull request before merging again. A missing `--task-id` or conflicting PR selectors exit 2.
 
 ### `bb pr merge-queue`
 
 The CLI can infer the repository from the local Bitbucket origin. To override it, pass either `-R <workspace>/<repo>` or the pair `--workspace` and `--repo`. Use the queue's hyphenated UUID with or without braces for `--queue-uuid`. The CLI sends the UUID with braces, because Bitbucket rejects a bare queue UUID with HTTP 400. Pass a positive PR number as `<id>` or `--id`.
+
+Merge queues need a Standard or Premium plan and enabled Pipelines. The `bitbucket-pipelines.yml` file also needs a definition under `merge-queues`. The key of that definition must match the queue name exactly. See the [Atlassian guide](https://support.atlassian.com/bitbucket-cloud/docs/manage-pull-requests-with-merge-queues/).
 
 | Command after `bb pr merge-queue` | Default output |
 |---|---|
@@ -457,6 +459,7 @@ The CLI can infer the repository from the local Bitbucket origin. To override it
 | `entry remove <id> --queue-uuid <UUID>` | A pending removal message with the PR number and queue UUID. |
 
 - Both lists default to the first page. Add `--all` to follow the server's `next` links. Empty lists show a message in table mode. `--output json` returns an array, including `[]` for an empty list. Both `get` commands return the API object in JSON mode.
+- With `--all`, a list exits 1 without partial output if Bitbucket reports a larger `size` than the number of returned items and sends no further `next` link. The CLI skips this check with `--target-branch`, because it is unverified whether `size` counts only matching queues.
 - Queue lookup checks the returned UUID. Entry lookup rejects a different queue UUID or PR number when the response includes those fields.
 - `entry remove` sends one DELETE without a body. Only HTTP 202 exits 0. JSON returns `{"id":42,"queue_uuid":"d883ebdf-87eb-448d-98db-39119936e494","state":"PENDING"}`. Check the queue to confirm removal. The CLI never follows a redirect or retries the DELETE.
 - Invalid UUIDs, blank filters, missing or invalid PR numbers, unsupported output formats and API failures exit 1. A missing required `--queue-uuid` or conflicting selectors exit 2. Invalid arguments cause no request.
@@ -703,11 +706,12 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
 |---|---|
 | `list` | Return the first page by default. Use `--all` for every page. Pass `--q`, `--sort` and `--fields` to Bitbucket. Include `next` in `--fields` with `--all`. |
 | `get` (`view`) | Require `--task-id`. HTTP 200 must return the requested task ID unless `--fields` omits it. |
-| `create` | Require nonblank `--content`. Optionally set `--comment-id` at creation. HTTP 201 must include the new task ID. |
-| `update` (`edit`) | Require `--task-id` and at least one of `--content` or `--state RESOLVED\|UNRESOLVED`. Send only the supplied fields. HTTP 200 must return the requested task ID. |
+| `create` | Require nonblank `--content`. Optionally set `--comment-id` at creation. HTTP 201 must include the new task ID. With `--comment-id`, it must also include that comment ID. |
+| `update` (`edit`) | Require `--task-id` and at least one of `--content` or `--state RESOLVED\|UNRESOLVED`. Send only the supplied fields. HTTP 200 must return the requested task ID. With `--state`, it must also return that state. |
 | `delete` | Require `--task-id`. Delete without prompting. Only HTTP 204 confirms deletion. |
 
 - `create`, `update` and `delete` exit 1 on a redirect without following it. `list` and `get` can follow same-origin redirects.
+- A write that Bitbucket accepted can still exit 1 if the response does not confirm the state or the comment link. The error shows the task ID. Check the task before retrying.
 - `--body` is an alias for `--content`. Task content retains whitespace. A blank value fails even if the update includes a state. State names are case-insensitive.
 - `list` defaults to `--output table` with `ID`, `STATE`, `COMMENT` and `CONTENT`. JSON returns an array. Missing fields display as `-` in the table.
 - Other commands default to `--output text`. The summary identifies the task and PR. The CLI also shows state, linked comment ID, URL and full content when available.
@@ -742,7 +746,7 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
   - `--q`, `--sort`, `--fields`
   - `--json-fields` (requires `--output json`)
 - Output:
-  - `table`: `STATUS`, `PATH`, `ADDED`, `REMOVED`
+  - `table`: `STATUS`, `PATH`, `ADDED`, `REMOVED`. A missing line count displays as `-`.
   - `json`: array of Bitbucket diffstat objects
 - Failure behavior:
   - Missing required flags -> non-zero exit
@@ -997,10 +1001,10 @@ Use a single revision for changes against its first parent. A pair uses `SOURCE.
 | Command | Output and options |
 |---|---|
 | `diff` | Raw diff bytes, without commit headers. |
-| `diffstat` | A table of `STATUS`, `PATH`, `ADDED` and `REMOVED`. The path comes from `new.path` or, for a deletion, `old.path`. `--output json` returns an array of change objects. Use `--fields` for API fields. With JSON, `--json-fields` accepts `lines_added`, `lines_removed`, `new`, `old`, `status` and `type`. |
+| `diffstat` | A table of `STATUS`, `PATH`, `ADDED` and `REMOVED`. The path comes from `new.path` or, for a deletion, `old.path`. A missing line count displays as `-`. `--output json` returns an array of change objects. Use `--fields` for API fields. With JSON, `--json-fields` accepts `lines_added`, `lines_removed`, `new`, `old`, `status` and `type`. |
 | `patch` | Raw patch bytes with commit headers. A pair returns a series for commits on the source side. |
 
-- `diff` and `diffstat` accept `--topic true` for a merge-base comparison or `--topic false` for a direct comparison. Omitting the flag leaves the choice to Cloud. Only `diff` documents a default of `true`.
+- `diff` and `diffstat` accept `--topic true` for a merge-base comparison or `--topic false` for a direct comparison. Omitting the flag leaves the choice to Cloud. Atlassian documents a default of `true` only for `diff`. In a live check, the `diffstat` default matched `--topic true`.
 - `diff` and `patch` take no `--output` flag. An empty comparison writes zero bytes. The CLI never adds a newline.
 - Invalid ref names, missing sides of a pair, extra separators and non-hexadecimal detail selectors exit 1 before any request. HTTP failures, including comparison timeout 555, exit 1 without partial results. Raw commands write errors to stderr.
 
@@ -1153,6 +1157,8 @@ Shared flags for every `bb commit status` subcommand:
 
 Specify a hexadecimal SHA-1 or prefix with `--commit <SHA>`. A comment ID is a positive integer from the selected commit. These commands do not use a PR ID.
 
+Bitbucket also accepts branch names in the commit path. A short hash such as `feed` can therefore select a branch with that name. Before `create`, `update`, `delete`, `approve` or `unapprove` with fewer than 40 characters, the CLI reads the commit. It sends the write to the full hash only if that hash starts with the given value, ignoring case. Otherwise the command exits 1 without a write. A 40-character hash needs no extra request. Reads send the given value unchanged. Output names the commit as given.
+
 | Command after `bb commit comment` | Behavior |
 |---|---|
 | `list` | List general and inline comments, oldest first by default. Pass `--q`, `--sort` and `--fields` to Bitbucket. Use `--all` to follow every `next` link. Include `next` when combining `--fields` with `--all`. |
@@ -1164,15 +1170,16 @@ Specify a hexadecimal SHA-1 or prefix with `--commit <SHA>`. A comment ID is a p
 - For `create` and `update`, pass either `--content <TEXT>` (alias `--body`) or `--input <FILE>`. Use `--input -` for stdin. The input is plain UTF-8 text. The CLI rejects blank text and preserves all other whitespace, including trailing newlines.
 - `list` defaults to `--output table` with `ID`, `PARENT`, `AUTHOR` and `CONTENT`. `--output json` returns an array, including `[]` for an empty page. Other commands default to `--output text`. `get` shows the full text or `[deleted]`. Its JSON output preserves the API object.
 - Each read requires HTTP 200. A partial response can omit the ID. A conflicting ID, a different resource type or a malformed page fails without partial output. If a comment includes `commit.hash`, the hash must start with the requested SHA, ignoring case.
-- `create` requires HTTP 201. `update` requires HTTP 200 with the saved comment. Text identifies the commit and shows the comment ID and `Location` when available. JSON preserves a returned comment object with a positive ID. An update must match the requested ID. If a creation returns an empty body, JSON returns `{"commit":"110daa97","action":"created","ok":true,"location":"/comments/7"}`. The CLI never fetches `Location`. A missing or invalid link, embedded credentials or a link containing the configured token produces `null`.
+- `create` requires HTTP 201. `update` requires HTTP 200 with the saved comment or HTTP 201, which can have an empty body. Text identifies the commit and shows the comment ID and `Location` when available. JSON preserves a returned comment object with a positive ID. An update must match the requested ID. If a creation returns an empty body, JSON returns `{"commit":"110daa97","action":"created","ok":true,"location":"/comments/7"}`. An update with an empty body returns `"action":"updated"` and adds `comment_id`. The CLI never fetches `Location`. A missing or invalid link, embedded credentials or a link containing the configured token produces `null`.
 - `delete` requires HTTP 204. Text identifies the deleted comment and commit. JSON returns `{"commit":"110daa97","comment_id":7,"action":"deleted","ok":true}`.
 
 ### `bb commit approve` and `bb commit unapprove`
 
-Use the same repository selectors and `--commit <SHA>` as for comments. These commands affect only the authenticated user's approval of the selected commit. Bitbucket requires explicit repository access.
+Use the same repository selectors and `--commit <SHA>` as for comments. These commands affect only the authenticated user's approval of the selected commit. Bitbucket requires explicit repository access. A short hash follows the lookup rule for comment writes.
 
 - `approve` sends a bodyless POST. HTTP 200 must return a participant with `approved: true`. Its `state` is usually `null`. The default text confirms the commit hash. `--output json` returns the participant.
 - `unapprove` sends a bodyless DELETE. Only HTTP 204 confirms removal. Text names the commit. JSON returns `{"commit":"110daa97","action":"unapproved","ok":true}`.
+- Neither command can be repeated. A second `approve` returns HTTP 409. A second `unapprove` returns HTTP 404. Both exit 1.
 - For all commit reviews, missing or invalid identifiers, blank messages, unreadable input and unsupported output modes exit 1 before HTTP. Incompatible flags exit 2. API errors and unexpected responses exit 1. Writes never follow redirects or retry. Check the commit before resubmitting an unconfirmed write.
 
 ## `bb completion`

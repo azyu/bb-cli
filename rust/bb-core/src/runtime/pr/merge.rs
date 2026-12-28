@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use super::super::support::{
     client_from_profile, collect_query, parse_list_output, parse_write_output,
 };
-use super::{bare_uuid, fetch_values, is_merged_pr, review_id, write_pr_response_text};
+use super::{bare_uuid, is_merged_pr, review_id, write_pr_response_text};
+use crate::client::Client;
 use crate::{
     CliError, ListOutput, MergeQueueAction, PrMergeQueueRequest, PrMergeStatusRequest, WriteOutput,
     context, render,
@@ -76,6 +77,31 @@ pub(super) fn status(
     Ok(())
 }
 
+fn queue_values(
+    client: &Client,
+    path: &str,
+    query: &[(String, String)],
+    all: bool,
+) -> Result<Vec<Value>, CliError> {
+    if !all {
+        return Ok(client.get_page(path, query)?.0);
+    }
+    let mut size = None;
+    let values = client.get_all_values_with_progress(path, query, |_, total| {
+        size = total;
+        Ok(())
+    })?;
+    // The API schema for these lists omits `next`, so only `size` can reveal a missing page.
+    // It is unverified whether `size` counts the items that a filter excludes.
+    if let Some(size) = size.filter(|size| query.is_empty() && *size > values.len() as u64) {
+        return Err(CliError::Internal(format!(
+            "incomplete list: Bitbucket returned {} of {size} items without a next link. Omit --all to show the first page",
+            values.len()
+        )));
+    }
+    Ok(values)
+}
+
 fn write_list(
     stdout: &mut impl Write,
     output: ListOutput,
@@ -114,7 +140,7 @@ pub(super) fn queue(
             }
             let query = collect_query([("target_branch", target_branch.as_deref())]);
             let client = client_from_profile(profile)?;
-            let values = fetch_values(&client, &base, &query, *all)?;
+            let values = queue_values(&client, &base, &query, *all)?;
             write_list(stdout, output, &values, render::merge_queues_table)
         }
         MergeQueueAction::Get { queue_uuid: uuid } => {
@@ -151,7 +177,7 @@ pub(super) fn queue(
             let output = parse_list_output(&request.output)?;
             let uuid = queue_uuid(uuid)?;
             let client = client_from_profile(profile)?;
-            let values = fetch_values(&client, &format!("{base}/{{{uuid}}}/queue"), &[], *all)?;
+            let values = queue_values(&client, &format!("{base}/{{{uuid}}}/queue"), &[], *all)?;
             write_list(stdout, output, &values, render::merge_queue_entries_table)
         }
         MergeQueueAction::GetEntry {
