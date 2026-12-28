@@ -287,10 +287,30 @@ fn handle_pr_create<O: Write>(request: &PrCreateRequest, stdout: &mut O) -> Resu
     }
 
     let client = client_from_profile(request.profile.as_deref())?;
+    let path = format!("/repositories/{workspace}/{repo}/pullrequests");
+    // Bitbucket overwrites an open pull request that has the same branches.
+    // It also ignores a separate `state` parameter when `q` is present.
+    let q = format!(
+        r#"state="OPEN" AND source.branch.name={} AND destination.branch.name={}"#,
+        query_string(source),
+        query_string(destination)
+    );
+    let open = client.list_values(&path, &collect_query([("q", Some(&q))]), true, None)?;
+    if let Some(pr) = open
+        .iter()
+        .find(|pr| has_source_repo(pr, request.source_repo.as_deref()))
+    {
+        let id = render::int_field(pr, &["id"]).unwrap_or_default();
+        let url = render::string_field(pr, &["links", "html", "href"]).unwrap_or("-");
+        return Err(CliError::InvalidInput(format!(
+            "PR #{id} is already open for these branches: {url}. To change it, use bb pr update {id} -R {workspace}/{repo}"
+        )));
+    }
+
     let (value, _) = client.write_resource(
         "pull request",
         Method::POST,
-        &format!("/repositories/{workspace}/{repo}/pullrequests"),
+        &path,
         body,
         StatusCode::CREATED,
     )?;
@@ -331,6 +351,21 @@ fn validate_source_repo(full_name: &str) -> Result<(), CliError> {
         ));
     }
     Ok(())
+}
+
+/// Quote a value for the Bitbucket `q` filter language.
+fn query_string(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', r"\\").replace('"', r#"\""#))
+}
+
+/// Compare the source repository with `source_repo`, or with the destination if that is absent.
+fn has_source_repo(pr: &Value, source_repo: Option<&str>) -> bool {
+    let full_name = |side| render::string_field(pr, &[side, "repository", "full_name"]);
+    full_name("source").is_some_and(|source| {
+        source_repo
+            .or_else(|| full_name("destination"))
+            .is_some_and(|expected| source.eq_ignore_ascii_case(expected))
+    })
 }
 
 fn normalize_reviewer_uuid(value: &str) -> Result<String, CliError> {
