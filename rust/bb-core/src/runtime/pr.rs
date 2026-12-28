@@ -245,6 +245,13 @@ fn write_pr_progress<E: Write>(
 
 fn handle_pr_create<O: Write>(request: &PrCreateRequest, stdout: &mut O) -> Result<(), CliError> {
     let output = parse_write_output(&request.output)?;
+    if request.source_repo.is_some() && (request.workspace.is_none() || request.repo.is_none()) {
+        // In a fork checkout, the origin is the fork.
+        return Err(CliError::InvalidInput(
+            "--source-repo requires an explicit destination repository. Use -R WORKSPACE/REPO, or both --workspace and --repo"
+                .into(),
+        ));
+    }
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let title = required_string("--title is required", request.title.as_deref())?;
@@ -263,11 +270,14 @@ fn handle_pr_create<O: Write>(request: &PrCreateRequest, stdout: &mut O) -> Resu
         body["draft"] = Value::Bool(true);
     }
     if !request.reviewers.is_empty() {
-        let mut reviewers = Vec::with_capacity(request.reviewers.len());
+        let mut reviewers: Vec<String> = Vec::with_capacity(request.reviewers.len());
         for reviewer in &request.reviewers {
-            reviewers.push(json!({"uuid": normalize_reviewer_uuid(reviewer)?}));
+            let uuid = normalize_reviewer_uuid(reviewer)?;
+            if !reviewers.iter().any(|r| r.eq_ignore_ascii_case(&uuid)) {
+                reviewers.push(uuid);
+            }
         }
-        body["reviewers"] = Value::Array(reviewers);
+        body["reviewers"] = reviewers.iter().map(|uuid| json!({"uuid": uuid})).collect();
     }
     if let Some(description) = optional_trimmed(request.description.as_deref()) {
         body["description"] = Value::String(description.to_string());
@@ -277,12 +287,19 @@ fn handle_pr_create<O: Write>(request: &PrCreateRequest, stdout: &mut O) -> Resu
     }
 
     let client = client_from_profile(request.profile.as_deref())?;
-    let value = client.request_value(
+    let (value, _) = client.write_resource(
+        "pull request",
         Method::POST,
         &format!("/repositories/{workspace}/{repo}/pullrequests"),
-        &[],
-        Some(body),
+        body,
+        StatusCode::CREATED,
     )?;
+    if value["id"].as_u64().is_none_or(|id| id == 0) {
+        return Err(CliError::Api {
+            status: 201,
+            body: "expected a pull request ID. Check the pull requests before retrying".into(),
+        });
+    }
 
     match output {
         WriteOutput::Json => render::print_json(stdout, &value),

@@ -425,7 +425,8 @@ bb completion zsh
 
 > [!NOTE]
 > - `bb pr list`는 기본적으로 열린 PR만 표시합니다. 여러 상태를 함께 조회하려면 `bb pr list --state MERGED --state SUPERSEDED`처럼 `--state`를 반복하세요. 모든 페이지를 조회하려면 `--all`을 추가하세요.
-> - 포크에서 PR을 만들 때는 `-R`로 대상 저장소를 지정하세요. 포크는 `--source-repo`로 지정합니다. 초안으로 만들려면 `--draft`를 추가하세요. 리뷰어마다 `--reviewer <UUID>`를 한 번씩 쓰세요. 이 옵션을 생략하면 기본 리뷰어를 유지합니다.
+> - 포크에서 PR을 만들 때는 `-R`로 대상 저장소를 지정하세요. 포크는 `--source-repo`로 지정합니다. `--source-repo`를 쓰면 대상 저장소를 반드시 지정해야 합니다. 초안으로 만들려면 `--draft`를 추가하세요. 리뷰어마다 `--reviewer <UUID>`를 한 번씩 쓰세요. 이 옵션을 생략하면 CLI는 리뷰어를 보내지 않습니다. Bitbucket이 기본 리뷰어를 추가한다고 가정하지 마세요. 기본 리뷰어는 `bb api repositories/<workspace>/<repo>/effective-default-reviewers --paginate`로 확인하세요. PR 작성자는 빼세요. Bitbucket은 작성자를 리뷰어로 지정한 요청을 거부합니다.
+> - 주의: 소스 브랜치와 대상 브랜치가 각각 같은 열린 PR이 이미 있으면 `bb pr create`가 그 PR의 제목, 설명, 초안 상태, `close_source_branch`를 덮어씁니다. 먼저 `bb pr list -R <workspace>/<repo> --all`로 대상 저장소의 열린 PR을 확인하세요.
 > - `bb pr merge --help`에서 `--strategy`에 쓸 수 있는 값을 확인하세요. 이 옵션을 생략하면 Bitbucket의 기본 병합 전략을 사용합니다.
 > - `bb pr`에서 기존 PR ID는 위치 인자(`<id>`)나 `--id`로 넘길 수 있습니다. `bb pr comments 123`과 `bb pr comments --id 123`은 같게 동작합니다. `bb pipeline run`에서는 `--pr`을 쓰세요.
 > - `bb pr`에서 `--id`는 PR ID입니다. 리뷰 작업은 `--task-id`로 지정하세요. 댓글은 `--comment-id`로 지정하세요.

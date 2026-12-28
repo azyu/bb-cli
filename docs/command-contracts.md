@@ -396,12 +396,14 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
 ### `bb pr create`
 
 - Supply `--title`, `--source <branch>` and `--destination <branch>`. Both branch names are required, including for forks.
-- Select the destination repository with `-R <workspace>/<repo>` or `--workspace` and `--repo`. Missing values come from the local Bitbucket origin.
+- Select the destination repository with `-R <workspace>/<repo>` or `--workspace` and `--repo`. Without `--source-repo`, missing values come from the local Bitbucket origin. With `--source-repo`, supply both values, because the origin of a fork checkout is the fork.
 - For a fork, pass `--source-repo <workspace>/<repo>` to identify the repository that contains the source branch. Otherwise both branches belong to the destination repository. Bitbucket checks the relationship between repositories. A detached fork cannot open a new PR against its former parent. Use ASCII letters, digits, `-` or `_` in the workspace ID. The repository slug also allows `.` and has a 62-character limit. Neither `.` nor `..` is a valid slug.
-- Add `--draft` to create a draft. Repeat `--reviewer <UUID>` once per Bitbucket user. Use hyphenated UUIDs with or without braces. Omit `--reviewer` to keep Bitbucket's default reviewers. You can combine all three options.
+- Add `--draft` to create a draft. Repeat `--reviewer <UUID>` once per Bitbucket user. Use hyphenated UUIDs with or without braces. The CLI sends a repeated UUID once, ignoring case and braces. Without `--reviewer`, the CLI sends no reviewers. Do not rely on Bitbucket to add the default reviewers. List them with `bb api repositories/<workspace>/<repo>/effective-default-reviewers --paginate`. Bitbucket rejects the PR author as a reviewer. You can combine all three options.
 - `--description` (alias `--body`) sets the PR description. `--close-branch` requests deletion of the source branch after merge.
 - `--output text` (default) prints the created PR summary and URL when available. `--output json` prints the API response as received. Bitbucket can omit the reviewer list from this response.
-- A missing or blank required value, malformed source repository, invalid reviewer UUID or unsupported output exits 1 before any request. Repeating `--source-repo` or combining `-R` with `--workspace` or `--repo` exits 2. Server rejection exits 1 with an API error.
+- Warning: if an open PR already has the same source and destination branches, Bitbucket overwrites it and returns HTTP 201 with its existing ID. Title, description, draft state and `close_source_branch` take the new values or their defaults. The CLI reports `Created` in that case too. First check `bb pr list -R <workspace>/<repo> --all` for the destination repository.
+- Success requires HTTP 201 and a positive pull request ID. Any other response exits 1. Redirects are not followed. Check the open pull requests before a retry.
+- A missing or blank required value, a missing destination with `--source-repo`, malformed source repository, invalid reviewer UUID or unsupported output exits 1 before any request. Repeating `--source-repo` or combining `-R` with `--workspace` or `--repo` exits 2. Server rejection exits 1 with an API error.
 
 ### `bb pr merge`
 - Purpose: Merge a pull request.
