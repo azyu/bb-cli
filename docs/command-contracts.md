@@ -819,7 +819,7 @@ With `--commit`, the CLI requests 100 pipelines on the first page, even for a sm
   - `--json-fields` requires `--output json` and selects output fields after matching. For build numbers alone, use `--json-fields build_number`.
 - Output:
   - `table`: `BUILD`, `UUID`, `STATE`, `REF`
-  - `json`: array of pipeline objects
+  - `json`: array of pipeline objects without `variables`, even if `--fields` selects it
 - Failure behavior:
   - Missing required flags -> non-zero exit
   - Invalid status or trigger type, a nonpositive limit, `--limit` with `--all`, or `--branch` with `--ref-name` -> exit 2 before any request
@@ -837,7 +837,7 @@ With `--commit`, the CLI requests 100 pipelines on the first page, even for a sm
   - `--json-fields` (requires `--output json`)
 - Output:
   - `text`: pipeline summary (`UUID`, state, ref, optional build number and URL)
-  - `json`: raw pipeline object
+  - `json`: pipeline object without `variables`, even if `--fields` selects it
 - Failure behavior:
   - Missing required flags -> non-zero exit
   - Passing positional `<selector>` together with `--uuid` or `--build` -> non-zero exit
@@ -856,7 +856,7 @@ With `--commit`, the CLI requests 100 pipelines on the first page, even for a sm
   - `--json-fields` (requires `--output json`)
 - Output:
   - `table`: `UUID`, `STATE`, `NAME`
-  - `json`: array of pipeline step objects
+  - `json`: array of pipeline step objects. The CLI removes registry credentials. It omits `password`, `auth` and `aws` from each `image` object at any depth. The live response for private service containers is unverified.
 - Failure behavior:
   - Missing required flags -> non-zero exit
   - Passing positional `<selector>` together with `--uuid` or `--build` -> non-zero exit
@@ -869,16 +869,17 @@ Use `bb pipeline steps <selector>` to find the step UUID. Each command below req
 
 | Command after `bb pipeline step` | Default output | `--output json` |
 |---|---|---|
-| `get` (alias `view`) | Step UUID and state, plus name, stage, result, timestamps and URL when available | Step object without `image.password` and `image.auth` |
+| `get` (alias `view`) | Step UUID and state, plus name, stage, result, timestamps and URL when available | Step object without registry credentials, as in `bb pipeline steps` |
 | `test-report` | Summary fields returned by Bitbucket | Original summary |
 | `test-cases [--all]` | Table with `UUID`, `RESULT` and `NAME OR DETAIL` | Array of test cases |
 | `test-case-reasons --test-case <UUID>` | Output for the case selected from `test-cases` | Original test case reasons |
 | `start` | Acceptance message with HTTP 202 and the optional `Location` | `pipeline_uuid`, `step_uuid`, `http_status` (202) and `location` (string or `null`) |
 
 - `test-cases` defaults to `--output table` and the first page. Use `--all` to follow opaque `next` links. A malformed page fails without partial output. An empty page returns `[]` in JSON mode.
+- `test-cases` lists failed cases only. Bitbucket keeps at most 100 failed cases per step, and `--all` cannot return more. The list can be incomplete shortly after a step finishes. An empty list does not prove that no test failed. Compare the list with the counts from `test-report`.
 - Other commands default to `--output text`. Empty JSON objects and arrays are valid report summaries or reasons. A missing report (HTTP 404) exits 1.
 - `start` sends a single POST without a body. Bitbucket requires `state.name` to be `PENDING` and `state.stage.name` to be `PAUSED` or `HALTED`. HTTP 202 exits 0 for acceptance only. Use `step get` to check progress. The CLI never follows a redirect, polls or retries the POST.
-- Any other start response exits 1, including permission denial (403), a missing step (404), an invalid state (409) or another 2xx status. Invalid identifiers and unsupported output formats exit 1 before any request. Conflicting pipeline selectors or flags on the wrong command exit 2.
+- Any other start response exits 1, including permission denial (403), a missing step (404), an invalid state (409) or another 2xx status. Invalid identifiers and unsupported output formats exit 1 before any request. The `--step` value must be a hyphenated UUID. Conflicting pipeline selectors or flags on the wrong command exit 2.
 
 ### `bb pipeline log`
 
@@ -901,7 +902,7 @@ Send one `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WORKSPA
 | Commit without a ref | `--commit SHA --custom PATTERN` | `custom` |
 | Pull request | `--pr ID --source BRANCH --commit SHA --destination BRANCH --destination-commit SHA` | `pull-requests` with pattern `**`. Use `--selector-pattern PATTERN` to override it. |
 
-- Use hexadecimal hashes. A PR needs a positive numeric ID. With `--pr`, `--commit` is the source hash. Supply both hashes directly. The CLI does no PR lookup.
+- Use full or abbreviated hexadecimal hashes. The CLI converts them to lowercase before the request. A PR needs a positive numeric ID. With `--pr`, `--commit` is the source hash. Supply both hashes directly. The CLI does no PR lookup.
 - `--pr` conflicts with `--branch`, `--tag` and `--custom`. The PR branch flags, `--destination-commit` and `--selector-pattern` require `--pr`. Quote patterns to preserve spaces and wildcards. Blank names and patterns are invalid.
 - `--variables FILE` requires `--custom`. Use `--variables -` for stdin. Supply a JSON array such as `[{"key":"REGION","value":"west"},{"key":"PIN","value":"example","secured":true}]`. Each entry needs string `key` and `value` fields. Optional `secured` must be a boolean and defaults to false. Values retain whitespace and may be empty.
 - Keys are case-sensitive and unique. Use ASCII letters, digits and underscores. The first character cannot be a digit. The value limit is 120,000 characters. Reject unknown or duplicate fields, invalid types, unreadable input and incompatible flags before any request.

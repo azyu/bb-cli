@@ -186,7 +186,9 @@ Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-u
 - `list --status` accepts `PARSING`, `PENDING`, `PAUSED`, `HALTED`, `BUILDING`, `ERROR`, `PASSED`, `FAILED`, `STOPPED` or `UNKNOWN`. Use `PASSED` for successful pipelines.
 - `list --trigger-type` accepts `PUSH`, `MANUAL`, `SCHEDULED` or `PARENT_STEP`.
 
-Use the UUID from `bb pipeline steps` for `--step`. Get the test case UUID for `--test-case` from `step test-cases --all`. Without `--all`, only the first page is returned. An empty report can succeed. HTTP 404 remains an error.
+Use the UUID from `bb pipeline steps` for `--step`. The `step` commands reject any other value before a request. JSON from `steps` and `step get` omits registry credentials. JSON from `list`, `get` and `run` omits `variables`. Get the test case UUID for `--test-case` from `step test-cases --all`. Without `--all`, only the first page is returned. An empty report can succeed. HTTP 404 remains an error.
+
+`step test-cases` lists failed cases only. Bitbucket keeps at most 100 of them per step, even with `--all`. The list can be incomplete shortly after a step finishes. An empty list does not prove that no test failed. Always compare the list with the counts from `step test-report`.
 
 Use `bb pipeline log` for the whole step log. For `--log-uuid`, supply the step UUID for the build container or a service container UUID for its log. The step details do not list service container UUIDs. Request one byte range with `--range 0-4095` (inclusive), `--range 4096-` (to the end) or `--range=-4096` (last 4096 bytes). Use text output for exact bytes. JSON fails if the range splits a UTF-8 character. A server that ignores the range or returns HTTP 416 causes an error.
 
