@@ -1,9 +1,34 @@
 use super::*;
 
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener};
 use std::process::Output;
+
+const UNCONFIRMED: &str = "The write may have completed";
 
 fn text(output: &Output) -> String {
     String::from_utf8([output.stdout.as_slice(), &output.stderr].concat()).unwrap()
+}
+
+/// Answers one request with raw bytes after its headers, then closes the connection.
+fn answer_once(answer: &'static [u8]) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/2.0", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(&stream);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap() > 2 {
+            line.clear();
+        }
+        if !answer.is_empty() {
+            (&stream).write_all(answer).unwrap();
+            stream.shutdown(Shutdown::Write).unwrap();
+            // Unread request bytes would reset the connection and discard the answer.
+            let _ = std::io::copy(&mut reader.take(64 << 20), &mut std::io::sink());
+        }
+    });
+    url
 }
 
 fn run_at(url: &str, args: &[&str]) -> Output {
@@ -92,6 +117,107 @@ fn later_pages_keep_fields_when_the_next_link_omits_them() {
         first.assert();
         second.assert();
         third.assert();
+    }
+}
+
+#[test]
+fn only_writes_without_an_answer_say_that_they_may_have_completed() {
+    const FORK: &[&str] = &["repo", "fork", "create", "-R", "acme/widgets"];
+    const SEARCH: &[&str] = &["search", "code", "x", "--workspace", "acme"];
+    let cases: [(&[&str], bool); 6] = [
+        (&["api", "items", "--method", "POST"], true),
+        (&["api", "items", "--method", "DELETE"], true),
+        (&[FORK, &["--name", "copy"]].concat(), true),
+        (&["api", "items"], false),
+        (&["api", "items", "--paginate"], false),
+        (SEARCH, false),
+    ];
+    for (args, write) in cases {
+        for (status, answer) in [
+            (0, &b""[..]),
+            (
+                504,
+                b"HTTP/1.1 504 Gateway Timeout\r\nContent-Length: 0\r\n\r\n",
+            ),
+            (
+                502,
+                b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n",
+            ),
+        ] {
+            let url = answer_once(answer);
+            let output = run_at(&url, args);
+            let message = text(&output);
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {message}");
+            assert!(message.contains(&format!("status {status}")), "{message}");
+            assert_eq!(
+                message.contains(UNCONFIRMED),
+                write && status != 502,
+                "{args:?}: {message}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_write_that_never_connected_does_not_say_that_it_may_have_completed() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/2.0", listener.local_addr().unwrap());
+    drop(listener);
+    let temp = tempdir().unwrap();
+    let file = temp.path().join("data");
+    fs::write(&file, "data").unwrap();
+    let downloads = "repositories/acme/widgets/downloads";
+    for args in [
+        &["api", "items", "--method", "POST"][..],
+        &[
+            "api",
+            downloads,
+            "--method",
+            "POST",
+            "--file",
+            file.to_str().unwrap(),
+        ],
+    ] {
+        let output = run_at(&url, args);
+        assert_write_error(&output, "json", 0);
+        let message = text(&output);
+        assert!(!message.contains("completed"), "{message}");
+    }
+}
+
+#[test]
+fn an_upload_that_the_server_cuts_off_mentions_the_size() {
+    let temp = tempdir().unwrap();
+    let file = temp.path().join("large");
+    fs::write(&file, vec![b'x'; 8 << 20]).unwrap();
+    let output = run_at(
+        &answer_once(b""),
+        &[
+            "api",
+            "repositories/acme/widgets/downloads",
+            "--method",
+            "POST",
+            "--file",
+            file.to_str().unwrap(),
+        ],
+    );
+    assert_write_error(&output, "json", 0);
+    let message = text(&output);
+    assert!(
+        message.contains("not confirmed") && message.contains("because of its size"),
+        "{message}"
+    );
+}
+
+#[test]
+fn truncated_comparison_downloads_leave_stdout_empty() {
+    for command in ["diff", "patch"] {
+        let url =
+            answer_once(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\ndiff --git a/x b/x\n");
+        let output = run_at(&url, &["commit", command, "abc1234", "-R", "acme/widgets"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(!output.stderr.is_empty());
     }
 }
 

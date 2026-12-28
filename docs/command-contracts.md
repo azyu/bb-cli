@@ -26,6 +26,7 @@ This document is the contract baseline for `bb` command behavior.
   - JSON output for automation where supported
 - Error policy:
   - HTTP failures preserve the status and reason. The CLI shows only short, safe messages from bounded responses. For 429, it reports a numeric `Retry-After` delay in seconds or advises waiting if the delay is missing, invalid or contains the token. Check the result of a write before retrying.
+  - A request without a response reports status 0. After the 30-second limit, the error names the timeout. If a write gets no response or HTTP 504, the error says that the write may have completed. Check the result before retrying.
   - Exit 0 means success or acceptance. For `pr merge`, check `state` before acting on completion. Exit 1 means runtime failure. Read stderr in text mode or `error.code` and `error.message` on stdout in JSON mode and `bb api`.
   - Parser errors exit 2 before any request. Errors go to stderr as text even when JSON is selected. Help exits 0.
 
@@ -136,7 +137,7 @@ bb api repositories/acme/widgets/downloads --method POST --file app.zip --file c
 - `/downloads` takes a local path alone. The CLI repeats the `files` part with each file’s basename. Bitbucket replaces an existing download of the same name. Repository Downloads are separate from pipeline step artifacts.
 - Use readable regular files on disk. The CLI opens all files before sending any data. It sends each file up to the size it had when opened, so later appends are not included. A bare `-` cannot supply file contents. Remote paths and local basenames must exclude double quotes, backslashes and control characters. Empty, `.` and `..` path components and duplicate destinations are invalid.
 - Missing files, invalid values, unsupported endpoints or methods, and combinations with `--input` or `--paginate` fail before HTTP. Runtime errors exit 1 with the usual JSON envelope.
-- Only an HTTP 201 from the POST confirms success. Empty responses print nothing. Nonempty responses follow the content type rules above. The CLI never follows a redirect or retries an upload. It stops waiting after 1 hour. If the request ends without a response, the error says that the upload is not confirmed. Check the repository before resubmitting an unconfirmed write.
+- Only an HTTP 201 from the POST confirms success. Empty responses print nothing. Nonempty responses follow the content type rules above. The CLI never follows a redirect or retries an upload. It stops waiting after 1 hour. If the request ends without a response, the error says that the upload is not confirmed. The server may have rejected it because of its size. The CLI cannot show the HTTP status if the connection closes during the upload. Check the repository before resubmitting an unconfirmed write.
 
 ## `bb repo`
 

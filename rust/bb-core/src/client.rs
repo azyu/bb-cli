@@ -13,6 +13,10 @@ use crate::error::CliError;
 mod log_range;
 pub(crate) use log_range::LogRange;
 
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+const UNCONFIRMED_WRITE: &str = ". The write may have completed. Check the result before retrying";
+
 #[derive(Debug, Deserialize)]
 struct ListPage {
     values: Vec<Value>,
@@ -83,6 +87,7 @@ impl Client {
                 .user_agent("bb-cli/dev")
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
+                .timeout(REQUEST_TIMEOUT)
                 .build()
                 .map_err(|error| CliError::Internal(error.to_string()))?,
         })
@@ -786,6 +791,9 @@ impl Client {
         follow_redirects: bool,
     ) -> Result<Response, CliError> {
         let upload = matches!(body, Some(RequestBody::Multipart(_)));
+        // Bitbucket code search reads with POST.
+        let write =
+            !matches!(method, Method::GET | Method::HEAD) && !url.path().ends_with("/codesearch");
         // Even a short error message can echo values from a sensitive request.
         let allow_summary = !self.sensitive
             && !matches!(
@@ -813,9 +821,13 @@ impl Client {
                 request
             };
             let response = request.send().map_err(|error| {
-                let mut body = error.without_url().to_string();
-                if upload {
-                    body.push_str(". The upload is not confirmed. Bitbucket may have rejected it early or completed it. Check the result before retrying");
+                let sent = !error.is_builder() && !error.is_connect();
+                let limit = if upload { UPLOAD_TIMEOUT } else { REQUEST_TIMEOUT };
+                let mut body = transport_message(error, limit);
+                if sent && upload {
+                    body.push_str(". The upload is not confirmed. The server may have rejected it, for example because of its size, or completed it. Check the result before retrying");
+                } else if sent && write {
+                    body.push_str(UNCONFIRMED_WRITE);
                 }
                 CliError::Api { status: 0, body }
             })?;
@@ -839,7 +851,11 @@ impl Client {
                 url = next;
                 continue;
             }
-            return Err(response_error(response, &self.token, allow_summary));
+            let mut error = response_error(response, &self.token, allow_summary);
+            if write && let CliError::Api { status: 504, body } = &mut error {
+                body.push_str(UNCONFIRMED_WRITE);
+            }
+            return Err(error);
         }
         Err(CliError::Api {
             status: 0,
@@ -881,6 +897,14 @@ fn repair_report_path(url: &mut Url) -> bool {
     true
 }
 
+fn transport_message(error: reqwest::Error, limit: Duration) -> String {
+    if error.is_timeout() {
+        format!("request timed out (limit: {} seconds)", limit.as_secs())
+    } else {
+        error.without_url().to_string()
+    }
+}
+
 fn expect_status(response: Response, expected: StatusCode) -> Result<Response, CliError> {
     if response.status() != expected {
         return Err(CliError::Api {
@@ -892,8 +916,8 @@ fn expect_status(response: Response, expected: StatusCode) -> Result<Response, C
 }
 
 fn with_upload_timeout(request: RequestBuilder) -> RequestBuilder {
-    // The client default of 30 seconds covers the whole upload and the reply.
-    request.timeout(Duration::from_secs(60 * 60))
+    // The client default covers the whole upload and the reply.
+    request.timeout(UPLOAD_TIMEOUT)
 }
 
 fn redirect_target(response: &Response) -> Option<Url> {
@@ -1271,6 +1295,36 @@ mod tests {
         let request = HttpClient::new().post("https://example.org/downloads");
         let request = with_upload_timeout(request).build().unwrap();
         assert_eq!(request.timeout(), Some(&Duration::from_secs(3600)));
+    }
+
+    #[test]
+    fn timeouts_are_named_and_only_a_write_may_have_completed() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = Client {
+            http: HttpClient::builder()
+                .timeout(Duration::from_millis(100))
+                .build()
+                .unwrap(),
+            ..Client::from_profile(&Profile {
+                base_url: format!("http://{}", listener.local_addr().unwrap()),
+                token: "token".into(),
+                ..Profile::default()
+            })
+            .unwrap()
+        };
+        for (method, write) in [(Method::GET, false), (Method::PUT, true)] {
+            let error = client
+                .request_value(method, "/items", &[], None)
+                .unwrap_err()
+                .message();
+            assert!(
+                error.contains("status 0: request timed out (limit: 30 seconds)"),
+                "{error}"
+            );
+            assert_eq!(error.contains(UNCONFIRMED_WRITE), write, "{error}");
+        }
+        let error = client.pipeline_log("/log", None).err().unwrap().message();
+        assert!(error.contains("timed out"), "{error}");
     }
 
     #[test]
