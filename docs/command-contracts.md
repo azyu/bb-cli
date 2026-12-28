@@ -696,11 +696,12 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
 |---|---|
 | `list` | Return the first page by default. Use `--all` for every page. Pass `--q`, `--sort` and `--fields` to Bitbucket. Include `next` in `--fields` with `--all`. |
 | `get` (`view`) | Require `--task-id`. HTTP 200 must return the requested task ID unless `--fields` omits it. |
-| `create` | Require nonblank `--content`. Optionally set `--comment-id` at creation. HTTP 201 must include the new task ID. |
-| `update` (`edit`) | Require `--task-id` and at least one of `--content` or `--state RESOLVED\|UNRESOLVED`. Send only the supplied fields. HTTP 200 must return the requested task ID. |
+| `create` | Require nonblank `--content`. Optionally set `--comment-id` at creation. HTTP 201 must include the new task ID. With `--comment-id`, it must also include that comment ID. |
+| `update` (`edit`) | Require `--task-id` and at least one of `--content` or `--state RESOLVED\|UNRESOLVED`. Send only the supplied fields. HTTP 200 must return the requested task ID. With `--state`, it must also return that state. |
 | `delete` | Require `--task-id`. Delete without prompting. Only HTTP 204 confirms deletion. |
 
 - `create`, `update` and `delete` exit 1 on a redirect without following it. `list` and `get` can follow same-origin redirects.
+- A write that Bitbucket accepted can still exit 1 if the response does not confirm the state or the comment link. The error shows the task ID. Check the task before retrying.
 - `--body` is an alias for `--content`. Task content retains whitespace. A blank value fails even if the update includes a state. State names are case-insensitive.
 - `list` defaults to `--output table` with `ID`, `STATE`, `COMMENT` and `CONTENT`. JSON returns an array. Missing fields display as `-` in the table.
 - Other commands default to `--output text`. The summary identifies the task and PR. The CLI also shows state, linked comment ID, URL and full content when available.
