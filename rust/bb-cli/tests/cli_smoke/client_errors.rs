@@ -12,7 +12,7 @@ fn text(output: &Output) -> String {
 }
 
 /// Answers one request with raw bytes after its headers, then closes the connection.
-fn answer_once(answer: &'static [u8]) -> String {
+pub(super) fn answer_once(answer: &'static [u8]) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/2.0", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -32,7 +32,7 @@ fn answer_once(answer: &'static [u8]) -> String {
     url
 }
 
-fn run_at(url: &str, args: &[&str]) -> Output {
+pub(super) fn run_at(url: &str, args: &[&str]) -> Output {
     let temp = tempdir().unwrap();
     let config = temp.path().join("config.json");
     write_config(&config, url);

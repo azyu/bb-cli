@@ -43,7 +43,6 @@ pub(super) fn handle_api<R: Read, O: Write>(
         return render::print_json(stdout, &values);
     }
 
-    let mut notice = None;
     let response = if request.files.is_empty() {
         let method = request.method.trim().to_uppercase();
         let body = read_api_input_body_from(request.input.as_deref(), stdin)?;
@@ -61,19 +60,17 @@ pub(super) fn handle_api<R: Read, O: Write>(
         let form = upload_form(request, source)?;
         let (response, location) = client.post_repository_upload(url.clone(), form, stdout)?;
         if source {
-            notice = Some(match location.and_then(|value| commit_hash(&url, &value)) {
+            let notice = match location.and_then(|value| commit_hash(&url, &value)) {
                 Some(hash) => format!("Bitbucket created commit {hash}."),
                 None => "Bitbucket accepted the upload but reported no commit. Check the branch history.".into(),
-            });
+            };
+            // The commit exists. A closed stderr must not turn the upload into a failure.
+            let _ = writeln!(stderr, "{notice}");
         }
-        response
+        response?
     };
     if let ApiResponse::Json(value) = response {
         render::print_json(stdout, &value)?;
-    }
-    if let Some(notice) = notice {
-        // The commit exists. A closed stderr must not turn the upload into a failure.
-        let _ = writeln!(stderr, "{notice}");
     }
     Ok(())
 }

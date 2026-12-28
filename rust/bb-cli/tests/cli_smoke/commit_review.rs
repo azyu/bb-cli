@@ -726,6 +726,34 @@ fn writes_resolve_a_short_hash_and_send_the_full_hash() {
 }
 
 #[test]
+fn a_saved_comment_must_name_the_resolved_commit() {
+    let other = format!("{SHORT}{}", "f".repeat(32));
+    for (args, method, path, status) in [
+        (CREATE, "POST", SAVE_COMMENTS, 201),
+        (UPDATE, "PUT", SAVE_COMMENT, 200),
+    ] {
+        for (hash, saved) in [(SHA, true), (&other, false)] {
+            let server = MockServer::start();
+            server.mock(|when, then| {
+                when.method(GET).path(COMMIT);
+                then.json_body(json!({"type":"commit","hash":SHA}));
+            });
+            let write = server.mock(|when, then| {
+                when.method(method).path(path);
+                then.status(status)
+                    .json_body(json!({"id":7,"commit":{"hash":hash}}));
+            });
+            let output = review_commit(&server, args, SHORT, "json");
+            assert_eq!(output.status.success(), saved, "{args:?}: {output:?}");
+            if !saved {
+                assert_write_error(&output, "json", status);
+            }
+            write.assert();
+        }
+    }
+}
+
+#[test]
 fn an_unconfirmed_short_hash_stops_every_write() {
     for (status, body) in [
         (

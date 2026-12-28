@@ -279,6 +279,36 @@ fn source_upload_reports_only_a_commit_from_a_usable_location() {
 }
 
 #[test]
+fn source_upload_reports_the_commit_when_the_reply_body_is_unusable() {
+    let temp = tempdir().unwrap();
+    let file = temp.path().join("data");
+    fs::write(&file, BINARY).unwrap();
+    let hash = "0123456789abcdef0123456789abcdef01234567";
+    for body in [
+        "Content-Type: application/json\r\nContent-Length: 1\r\n\r\n{",
+        "Content-Type: text/plain\r\nContent-Length: 100\r\n\r\npart",
+    ] {
+        let url = client_errors::answer_once(
+            format!(
+                "HTTP/1.1 201 Created\r\nLocation: /2.0/repositories/acme/widgets/commit/{hash}\r\nConnection: close\r\n{body}"
+            )
+            .leak()
+            .as_bytes(),
+        );
+        let pair = format!("a.md={}", file.display());
+        let output =
+            client_errors::run_at(&url, &["api", "--method", "POST", SOURCE, "--file", &pair]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("Bitbucket created commit {hash}.\n")),
+            "{output:?}"
+        );
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("part"));
+    }
+}
+
+#[test]
 fn source_upload_rejects_paths_that_start_with_a_drive_letter() {
     let server = MockServer::start();
     let upload = server.mock(|when, then| {

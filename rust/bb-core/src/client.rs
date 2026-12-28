@@ -182,7 +182,7 @@ impl Client {
         };
         let page_url = response.url().clone();
         let bytes = response.bytes().map_err(|error| {
-            body_timeout(&error)
+            body_timeout(&error, REQUEST_TIMEOUT)
                 .unwrap_or_else(|| CliError::Internal("could not read page".to_string()))
         })?;
         let invalid_page =
@@ -375,7 +375,7 @@ impl Client {
         raw_out: &mut W,
     ) -> Result<ApiResponse, CliError> {
         let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
-        Self::api_response(response, raw_out)
+        Self::api_response(response, raw_out, REQUEST_TIMEOUT)
     }
 
     pub(crate) fn repository_upload_url(
@@ -399,12 +399,13 @@ impl Client {
         self.request_url(path, query)
     }
 
+    /// Returns `Location` even if the body is unusable, because HTTP 201 confirms the upload.
     pub(crate) fn post_repository_upload(
         &self,
         url: Url,
         form: Form,
         raw_out: &mut impl Write,
-    ) -> Result<(ApiResponse, Option<String>), CliError> {
+    ) -> Result<(Result<ApiResponse, CliError>, Option<String>), CliError> {
         let response = self.send_url_with_redirects(
             Method::POST,
             url,
@@ -413,10 +414,17 @@ impl Client {
         )?;
         let response = expect_status(response, StatusCode::CREATED)?;
         let location = self.safe_location(&response);
-        Ok((Self::api_response(response, raw_out)?, location))
+        Ok((
+            Self::api_response(response, raw_out, UPLOAD_TIMEOUT),
+            location,
+        ))
     }
 
-    fn api_response(response: Response, raw_out: &mut impl Write) -> Result<ApiResponse, CliError> {
+    fn api_response(
+        response: Response,
+        raw_out: &mut impl Write,
+        limit: Duration,
+    ) -> Result<ApiResponse, CliError> {
         let is_json = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -424,13 +432,14 @@ impl Client {
             .is_some_and(is_json_content_type);
 
         if !is_json {
-            copy_raw(response, raw_out)?;
+            copy_raw(response, raw_out, limit)?;
             return Ok(ApiResponse::Raw);
         }
 
-        let bytes = response
-            .bytes()
-            .map_err(|error| CliError::Internal(format!("decode response: {error}")))?;
+        let bytes = response.bytes().map_err(|error| {
+            body_timeout(&error, limit)
+                .unwrap_or_else(|| CliError::Internal(format!("decode response: {error}")))
+        })?;
         if bytes.is_empty() {
             return Ok(ApiResponse::Raw);
         }
@@ -449,7 +458,11 @@ impl Client {
         url.path_segments_mut()
             .expect("HTTP(S) URL")
             .extend(path.split('/'));
-        copy_raw(self.send_url(Method::GET, url, None)?, stdout)
+        copy_raw(
+            self.send_url(Method::GET, url, None)?,
+            stdout,
+            REQUEST_TIMEOUT,
+        )
     }
 
     pub(crate) fn get_raw(
@@ -459,7 +472,11 @@ impl Client {
         stdout: &mut impl Write,
     ) -> Result<(), CliError> {
         let response = self.send_request(Method::GET, path, query, None)?;
-        copy_raw(expect_status(response, StatusCode::OK)?, stdout)
+        copy_raw(
+            expect_status(response, StatusCode::OK)?,
+            stdout,
+            REQUEST_TIMEOUT,
+        )
     }
 
     pub fn request_text(
@@ -939,10 +956,10 @@ fn timeout_message(limit: Duration) -> String {
 }
 
 /// The error for a response body that stops before the request limit.
-fn body_timeout(error: &reqwest::Error) -> Option<CliError> {
+fn body_timeout(error: &reqwest::Error, limit: Duration) -> Option<CliError> {
     error.is_timeout().then(|| CliError::Api {
         status: 0,
-        body: timeout_message(REQUEST_TIMEOUT),
+        body: timeout_message(limit),
     })
 }
 
@@ -992,14 +1009,14 @@ fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T, CliError> {
         .map_err(|error| CliError::Internal(format!("decode response: {error}")))
 }
 
-fn copy_raw(mut source: impl Read, out: &mut impl Write) -> Result<(), CliError> {
+fn copy_raw(mut source: impl Read, out: &mut impl Write, limit: Duration) -> Result<(), CliError> {
     // A failed download must leave stdout untouched, including when it carries a JSON error.
     let mut spool = tempfile::tempfile()?;
     std::io::copy(&mut source, &mut spool).map_err(|error| {
         error
             .get_ref()
             .and_then(|source| source.downcast_ref())
-            .and_then(body_timeout)
+            .and_then(|error| body_timeout(error, limit))
             .unwrap_or_else(|| error.into())
     })?;
     spool.seek(SeekFrom::Start(0))?;
@@ -1172,7 +1189,7 @@ mod tests {
 
         let mut stdout = Vec::new();
         let source = b"first chunk".as_slice().chain(InterruptedDownload);
-        assert!(copy_raw(source, &mut stdout).is_err());
+        assert!(copy_raw(source, &mut stdout, REQUEST_TIMEOUT).is_err());
         assert!(stdout.is_empty());
     }
 
@@ -1466,6 +1483,42 @@ mod tests {
         }
         assert!(stdout.is_empty());
         drop(server.join().unwrap());
+    }
+
+    #[test]
+    fn a_stalled_upload_reply_names_the_upload_limit() {
+        for mime in ["text/plain", "application/json"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 1024]).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 201 Created\r\nContent-Type: {mime}\r\nContent-Length: 100\r\n\r\n{{"
+                )
+                .unwrap();
+                stream
+            });
+            let response = HttpClient::builder()
+                .timeout(Duration::from_millis(500))
+                .build()
+                .unwrap()
+                .post(url)
+                .send()
+                .unwrap();
+            let mut stdout = Vec::new();
+            let message = Client::api_response(response, &mut stdout, UPLOAD_TIMEOUT)
+                .err()
+                .unwrap()
+                .message();
+            assert!(
+                message.contains("request timed out (limit: 3600 seconds)"),
+                "{mime}: {message}"
+            );
+            assert!(stdout.is_empty());
+            drop(server.join().unwrap());
+        }
     }
 
     #[test]

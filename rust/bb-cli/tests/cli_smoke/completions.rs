@@ -51,7 +51,7 @@ await() {
   exit 1
 }
 zpty shell zsh -f -i
-zpty -w shell "source $DIR/setup"
+zpty -w shell 'source "$DIR/setup"'
 await ready
 while IFS= read -r line; do
   rm -f $DIR/done
@@ -87,7 +87,11 @@ fn stdout(args: &[&str]) -> String {
 
 /// Returns the candidates for each line, or `None` when the shell is not installed.
 fn complete(shell: &str, lines: &[String]) -> Option<Vec<BTreeSet<String>>> {
-    let dir = tempdir().unwrap();
+    // TMPDIR can contain spaces.
+    let dir = tempfile::Builder::new()
+        .prefix("bb completion ")
+        .tempdir()
+        .unwrap();
     let work = dir.path().join("work");
     fs::create_dir(&work).unwrap();
     fs::write(work.join("body.json"), "{}").unwrap();
