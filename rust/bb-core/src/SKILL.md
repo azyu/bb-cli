@@ -117,7 +117,7 @@ bb version
 
 - `list` returns the first page. Use `--all` for all pages. Both branch and tag lists support `--q`, `--sort` and `--fields`.
 - `get <NAME>` (alias `view`) reads a remote branch. Use short names such as `feature/one`. Omit `refs/heads/` and pass `/`, `#` and `%` literally. The CLI encodes the name.
-- `create <NAME> --target <REVISION>` requires an explicit revision. Prefer a full commit hash. Check the ref before retrying a failed write.
+- `create <NAME> --target <REVISION>` requires an explicit revision. Prefer a full commit hash. Branch and tag names must not contain `;`, because Bitbucket cannot read or delete such a ref. Check the ref before retrying a failed write.
 - `delete <NAME>` deletes one remote branch without prompting. Check the repository and exact name first.
 
 ### tag
@@ -208,7 +208,7 @@ Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` 
 
 - `list` covers all branches and tags. Pass `--revision` with a hash or an unencoded short ref name such as `feature/widgets`. `get <SHA>` (alias `view`) requires a hexadecimal hash.
 - `diff`, `diffstat` and `patch` take one revision against its first parent or `SOURCE..DESTINATION`. Put the source changes first, opposite to `git diff`. Use hashes for a reproducible comparison.
-- `diff` and `diffstat` accept `--topic true` for the merge base or `--topic false` to compare directly with the destination. Only `diff` documents a default of `true`.
+- `diff` and `diffstat` accept `--topic true` for the merge base or `--topic false` to compare directly with the destination. Atlassian documents a default of `true` only for `diff`. The live `diffstat` default is the same.
 - `list` and `diffstat` fetch one page by default. Use `--all` or `--limit N`. Both commands and `get` support `--output json`, `--fields` and `--json-fields`.
 - Redirect `diff` and `patch` to files. Both write the original bytes and reject `--output`. A patch series contains source-side commits.
 - `comment list`, `comment get` (alias `view`), `comment create`, `comment update` (alias `edit`), `comment delete`. Use `--commit <hex>`. Get the positive `--comment-id` for lookup, update or deletion from `comment list --all`. The default list shows only the first page, oldest first. Deletion needs no confirmation. A deleted parent can remain visible with `deleted: true`.

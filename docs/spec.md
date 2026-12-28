@@ -187,7 +187,7 @@
 - Require exact confirmation of the owner scope, target and key ID before a bodyless DELETE. Only HTTP 204 confirms deletion. Never follow redirects or retry writes.
 
 ## Repository Branches and Tags
-- Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion.
+- Keep `/refs/branches` and `/refs/tags` separate. Validate short Git names before the request. Never trim, normalize or decode a name. Append the whole name as one URL segment for lookup and deletion. Reject `;` in the name of a new ref, because Bitbucket then rejects each request with that name in the path.
 - Require HTTP 200 on each read. Preserve API objects in JSON. Reject a conflicting ref type or name in the response. Partial reads can omit identity fields.
 - Creation sends the exact name and an explicit `target.hash`. Only tag creation accepts `message`. Require a direct HTTP 201 with the requested name. Delete exactly one named ref and require a direct HTTP 204. Never follow a write redirect or retry the write.
 

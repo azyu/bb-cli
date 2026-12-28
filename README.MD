@@ -190,7 +190,7 @@ bb tag create v1.0 --target 1234abcd --message "Release 1.0"
 bb tag get v1.0
 ```
 
-Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
+Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. `create` rejects a name with `;`, because Bitbucket cannot read or delete such a ref through its API. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
 
 #### Repository and workspace webhooks
 

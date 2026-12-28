@@ -276,6 +276,45 @@ fn diff_and_diffstat_send_only_explicit_topic_and_preserve_both_file_sides() {
 }
 
 #[test]
+fn diffstat_table_shows_a_dash_for_missing_line_counts() {
+    for (args, path) in [
+        (
+            &["commit", "diffstat", "a1..b2"][..],
+            format!("{REPO}/diffstat/a1..b2"),
+        ),
+        (
+            &["pr", "diffstat", "42"],
+            format!("{REPO}/pullrequests/42/diffstat"),
+        ),
+    ] {
+        let server = MockServer::start();
+        let changes = server.mock(|when, then| {
+            when.method(GET).path(&path);
+            then.json_body(json!({"values":[
+                {"status":"modified","new":{"path":"partial.rs"}},
+                {"status":"renamed","new":{"path":"full.rs"},"lines_added":0,"lines_removed":7}
+            ]}));
+        });
+        let output = run_write(&server, args, "table");
+        assert!(output.status.success(), "{output:?}");
+        let table = String::from_utf8(output.stdout).unwrap();
+        let rows: Vec<Vec<_>> = table
+            .lines()
+            .map(|line| line.split_whitespace().collect())
+            .collect();
+        assert!(
+            rows.contains(&vec!["modified", "partial.rs", "-", "-"]),
+            "{table}"
+        );
+        assert!(
+            rows.contains(&vec!["renamed", "full.rs", "0", "7"]),
+            "{table}"
+        );
+        changes.assert();
+    }
+}
+
+#[test]
 fn diffstat_uses_the_selected_profile_and_repository_with_partial_results() {
     let server = MockServer::start();
     let temp = tempdir().unwrap();

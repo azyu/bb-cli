@@ -256,7 +256,7 @@ Account IDs allow 1–128 ASCII letters, digits, `-` or `:` with at least one le
 
 These commands operate on Bitbucket Cloud. A branch and a tag can share a name. Select the repository with `-R <workspace>/<repo>`, `--workspace` and `--repo`, or the local Bitbucket origin.
 
-Pass the exact short [Git ref name](https://git-scm.com/docs/git-check-ref-format) as one argument. For example, use `feature/one`. Omit `refs/heads/` and `refs/tags/`. The CLI encodes `/`, `#` and `%` for the URL. Pre-encoding `/` as `%2F` selects a name containing the literal characters `%2F`. Branch names cannot start with `-` or equal `HEAD`.
+Pass the exact short [Git ref name](https://git-scm.com/docs/git-check-ref-format) as one argument. For example, use `feature/one`. Omit `refs/heads/` and `refs/tags/`. The CLI encodes `/`, `#` and `%` for the URL. Pre-encoding `/` as `%2F` selects a name containing the literal characters `%2F`. Branch names cannot start with `-` or equal `HEAD`. `create` rejects a name that contains `;` before HTTP. Bitbucket can create such a ref, but it then answers HTTP 400 to each request with `;` in the path. `get`, `delete` and `bb commit list --revision` therefore fail for an existing ref with `;`. Use `git push --delete` to remove it.
 
 | Command after `bb branch` or `bb tag` | Behavior |
 |---|---|
@@ -739,7 +739,7 @@ Each subcommand takes a positive PR ID as `<PR_ID>` or `--id <PR_ID>`. Use `--ta
   - `--q`, `--sort`, `--fields`
   - `--json-fields` (requires `--output json`)
 - Output:
-  - `table`: `STATUS`, `PATH`, `ADDED`, `REMOVED`
+  - `table`: `STATUS`, `PATH`, `ADDED`, `REMOVED`. A missing line count displays as `-`.
   - `json`: array of Bitbucket diffstat objects
 - Failure behavior:
   - Missing required flags -> non-zero exit
@@ -993,10 +993,10 @@ Use a single revision for changes against its first parent. A pair uses `SOURCE.
 | Command | Output and options |
 |---|---|
 | `diff` | Raw diff bytes, without commit headers. |
-| `diffstat` | A table of `STATUS`, `PATH`, `ADDED` and `REMOVED`. The path comes from `new.path` or, for a deletion, `old.path`. `--output json` returns an array of change objects. Use `--fields` for API fields. With JSON, `--json-fields` accepts `lines_added`, `lines_removed`, `new`, `old`, `status` and `type`. |
+| `diffstat` | A table of `STATUS`, `PATH`, `ADDED` and `REMOVED`. The path comes from `new.path` or, for a deletion, `old.path`. A missing line count displays as `-`. `--output json` returns an array of change objects. Use `--fields` for API fields. With JSON, `--json-fields` accepts `lines_added`, `lines_removed`, `new`, `old`, `status` and `type`. |
 | `patch` | Raw patch bytes with commit headers. A pair returns a series for commits on the source side. |
 
-- `diff` and `diffstat` accept `--topic true` for a merge-base comparison or `--topic false` for a direct comparison. Omitting the flag leaves the choice to Cloud. Only `diff` documents a default of `true`.
+- `diff` and `diffstat` accept `--topic true` for a merge-base comparison or `--topic false` for a direct comparison. Omitting the flag leaves the choice to Cloud. Atlassian documents a default of `true` only for `diff`. In a live check, the `diffstat` default matched `--topic true`.
 - `diff` and `patch` take no `--output` flag. An empty comparison writes zero bytes. The CLI never adds a newline.
 - Invalid ref names, missing sides of a pair, extra separators and non-hexadecimal detail selectors exit 1 before any request. HTTP failures, including comparison timeout 555, exit 1 without partial results. Raw commands write errors to stderr.
 
