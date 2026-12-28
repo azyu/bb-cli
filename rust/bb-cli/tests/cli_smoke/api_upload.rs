@@ -2,6 +2,8 @@ use super::*;
 
 const SOURCE: &str = "repositories/acme/widgets/src";
 const DOWNLOADS: &str = "repositories/acme/widgets/downloads";
+const NO_COMMIT: &str =
+    "Bitbucket accepted the upload but reported no commit. Check the branch history.\n";
 const BINARY: &[u8] = b"\x00\xff\x80\r\nfile\x00\n";
 
 fn has_exact_parts(request: &HttpMockRequest, parts: &[(&str, &[u8])]) -> bool {
@@ -65,7 +67,8 @@ fn source_commit_uses_literal_paths_and_separate_text_metadata() {
         ],
     );
     assert!(output.status.success(), "{output:?}");
-    assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    assert!(output.stdout.is_empty());
+    assert_eq!(String::from_utf8_lossy(&output.stderr), NO_COMMIT);
     create.assert();
     extra.assert_hits(0);
 }
@@ -151,7 +154,7 @@ fn upload_keeps_api_query_and_response_handling_for_same_origin_urls() {
         );
         assert!(output.status.success(), "{output:?}");
         assert_eq!(output.stdout, expected);
-        assert!(output.stderr.is_empty());
+        assert_eq!(String::from_utf8_lossy(&output.stderr), NO_COMMIT);
         upload.assert();
     }
 }
@@ -232,6 +235,77 @@ fn upload_rejects_invalid_inputs_and_preflights_every_file_before_http() {
     assert_invalid(&server, &[DOWNLOADS, "--method", "PUT", "--file", valid]);
     assert_invalid(&server, &[DOWNLOADS, "--paginate", "--file", valid]);
     any.assert_hits(0);
+}
+
+#[test]
+fn source_upload_reports_only_a_commit_from_a_usable_location() {
+    let temp = tempdir().unwrap();
+    let file = temp.path().join("data");
+    fs::write(&file, BINARY).unwrap();
+    let hash = "0123456789abcdef0123456789abcdef01234567";
+    let commit = format!("/2.0/repositories/acme/widgets/commit/{hash}");
+    let created = format!("Bitbucket created commit {hash}.\n");
+    for (location, expected) in [
+        (format!("{{base}}{commit}"), created.as_str()),
+        (commit.clone(), &created),
+        (format!("https://other.invalid{commit}"), NO_COMMIT),
+        (format!("{{base}}{commit}/statuses"), NO_COMMIT),
+        (
+            "{base}/2.0/repositories/acme/widgets/commit/token-123".into(),
+            NO_COMMIT,
+        ),
+        (
+            format!("{{base}}/2.0/repositories/acme/widgets/src/{hash}"),
+            NO_COMMIT,
+        ),
+        (String::new(), NO_COMMIT),
+    ] {
+        let server = MockServer::start();
+        let location = location.replace("{base}", &server.base_url());
+        server.mock(|when, then| {
+            when.method(POST).path(format!("/2.0/{SOURCE}"));
+            then.status(201).header("location", &location);
+        });
+        let pair = format!("a.md={}", file.display());
+        let output = run_api(&server, &["--method", "POST", SOURCE, "--file", &pair]);
+        assert!(output.status.success(), "{location} {output:?}");
+        assert!(output.stdout.is_empty(), "{location}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            expected,
+            "{location}"
+        );
+    }
+}
+
+#[test]
+fn source_upload_rejects_paths_that_start_with_a_drive_letter() {
+    let server = MockServer::start();
+    let upload = server.mock(|when, then| {
+        when.method(POST).path(format!("/2.0/{SOURCE}"));
+        then.status(201);
+    });
+    let temp = tempdir().unwrap();
+    let file = temp.path().join("data");
+    fs::write(&file, BINARY).unwrap();
+    let run = |remote: &str| {
+        let pair = format!("{remote}={}", file.display());
+        run_api(&server, &["--method", "POST", SOURCE, "--file", &pair])
+    };
+    for remote in ["C:/Program Files/Git/docs/a.md", "d:/a.md", "/C:/a.md"] {
+        let output = run(remote);
+        assert_eq!(output.status.code(), Some(1), "{remote} {output:?}");
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "invalid_input");
+        let message = body["error"]["message"].as_str().unwrap();
+        assert!(message.contains("without a leading slash"), "{message}");
+    }
+    upload.assert_hits(0);
+    for remote in ["a:b", "docs/C:/a.md", "ab:/a.md"] {
+        let output = run(remote);
+        assert!(output.status.success(), "{remote} {output:?}");
+    }
+    upload.assert_hits(3);
 }
 
 #[cfg(unix)]

@@ -3,8 +3,8 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 
-use reqwest::Method;
 use reqwest::blocking::multipart::Form;
+use reqwest::{Method, Url};
 use serde_json::Value;
 
 use crate::ApiRequest;
@@ -22,6 +22,7 @@ pub(super) fn handle_api<R: Read, O: Write>(
     request: &ApiRequest,
     stdin: &mut R,
     stdout: &mut O,
+    stderr: &mut impl Write,
 ) -> Result<(), CliError> {
     validate_api_request_options(request)?;
     let endpoint = request
@@ -42,6 +43,7 @@ pub(super) fn handle_api<R: Read, O: Write>(
         return render::print_json(stdout, &values);
     }
 
+    let mut notice = None;
     let response = if request.files.is_empty() {
         let method = request.method.trim().to_uppercase();
         let body = read_api_input_body_from(request.input.as_deref(), stdin)?;
@@ -55,12 +57,39 @@ pub(super) fn handle_api<R: Read, O: Write>(
         )?
     } else {
         let url = client.repository_upload_url(endpoint, &query)?;
-        let form = upload_form(request, url.path().ends_with("/src"))?;
-        client.post_repository_upload(url, form, stdout)?
+        let source = url.path().ends_with("/src");
+        let form = upload_form(request, source)?;
+        let (response, location) = client.post_repository_upload(url.clone(), form, stdout)?;
+        if source {
+            notice = Some(match location.and_then(|value| commit_hash(&url, &value)) {
+                Some(hash) => format!("Bitbucket created commit {hash}."),
+                None => "Bitbucket accepted the upload but reported no commit. Check the branch history.".into(),
+            });
+        }
+        response
     };
-    match response {
-        ApiResponse::Json(value) => render::print_json(stdout, &value),
-        ApiResponse::Raw => Ok(()),
+    if let ApiResponse::Json(value) = response {
+        render::print_json(stdout, &value)?;
+    }
+    if let Some(notice) = notice {
+        // The commit exists. A closed stderr must not turn the upload into a failure.
+        let _ = writeln!(stderr, "{notice}");
+    }
+    Ok(())
+}
+
+fn commit_hash(upload: &Url, location: &str) -> Option<String> {
+    let url = upload.join(location).ok()?;
+    let segments: Vec<_> = url.path_segments()?.collect();
+    match segments.as_slice() {
+        [.., "repositories", _, _, "commit", hash]
+            if url.origin() == upload.origin()
+                && hash.len() == 40
+                && hash.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+        {
+            Some((*hash).to_owned())
+        }
+        _ => None,
     }
 }
 
@@ -107,6 +136,13 @@ fn upload_form(request: &ApiRequest, source: bool) -> Result<Form, CliError> {
         } else {
             name
         };
+        if source
+            && matches!(destination.as_bytes(), [drive, b':', b'/', ..] if drive.is_ascii_alphabetic())
+        {
+            return Err(CliError::InvalidInput(
+                "the repository path starts with a Windows drive letter. Git Bash rewrites paths that start with '/'. Use a path without a leading slash".into(),
+            ));
+        }
         if [name, destination]
             .iter()
             .any(|part| !is_relative_file_path(part) || part.contains('"'))

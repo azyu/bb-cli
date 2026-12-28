@@ -387,14 +387,16 @@ impl Client {
         url: Url,
         form: Form,
         raw_out: &mut impl Write,
-    ) -> Result<ApiResponse, CliError> {
+    ) -> Result<(ApiResponse, Option<String>), CliError> {
         let response = self.send_url_with_redirects(
             Method::POST,
             url,
             Some(RequestBody::Multipart(form)),
             false,
         )?;
-        Self::api_response(expect_status(response, StatusCode::CREATED)?, raw_out)
+        let response = expect_status(response, StatusCode::CREATED)?;
+        let location = self.safe_location(&response);
+        Ok((Self::api_response(response, raw_out)?, location))
     }
 
     fn api_response(response: Response, raw_out: &mut impl Write) -> Result<ApiResponse, CliError> {

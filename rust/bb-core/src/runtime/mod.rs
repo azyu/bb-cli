@@ -88,7 +88,7 @@ fn dispatch<R: BufRead, O: Write, E: Write>(
             writeln!(stdout, "{script}")?;
         }
         Request::Auth(auth) => auth::handle_auth(auth, stdin, stdout)?,
-        Request::Api(api) => api::handle_api(api, stdin, stdout)?,
+        Request::Api(api) => api::handle_api(api, stdin, stdout, stderr)?,
         Request::Repo(repo) => repo::handle_repo(repo, stdout)?,
         Request::ProjectHelp => write!(stdout, "{}", render::project_usage())?,
         Request::Project(project) => project::handle_project(project, stdout)?,
