@@ -47,6 +47,8 @@ fn run_at(url: &str, args: &[&str]) -> Output {
 fn later_pages_keep_fields_when_the_next_link_omits_them() {
     type Matcher = fn(&HttpMockRequest) -> bool;
     const FIELDS: &str = "values.id,next";
+    // Bitbucket links name the workspace and repository by UUID, whatever the first path used.
+    const NEXT_PATH: &str = "/2.0/%7Blist-1%7D/items/";
     let cases: [(&str, &[&str], &str, Matcher, Matcher); 4] = [
         (
             "items",
@@ -95,18 +97,18 @@ fn later_pages_keep_fields_when_the_next_link_omits_them() {
     for (endpoint, flags, link_fields, second_query, third_query) in cases {
         let server = MockServer::start();
         let third = server.mock(|when, then| {
-            when.path("/2.0/items").matches(third_query);
+            when.path(NEXT_PATH).matches(third_query);
             then.json_body(json!({"values":[3]}));
         });
         let second = server.mock(|when, then| {
-            when.path("/2.0/items").matches(second_query);
+            when.path(NEXT_PATH).matches(second_query);
             then.json_body(json!({"values":[2], "next":"?page=3"}));
         });
         let first = server.mock(|when, then| {
             when.query_param("pagelen", "100");
             then.json_body(json!({
                 "values":[1],
-                "next":server.url(format!("/2.0/items?q=a%2Bb&page=2{link_fields}"))
+                "next":server.url(format!("{NEXT_PATH}?q=a%2Bb&page=2{link_fields}"))
             }));
         });
         let output = run_api(&server, &[&[endpoint, "--paginate"][..], flags].concat());
@@ -361,7 +363,7 @@ fn truncated_comparison_downloads_leave_stdout_empty() {
 
 #[test]
 fn accepted_writes_omit_an_unsafe_location() {
-    let step = "/2.0/repositories/acme/widgets/pipelines/%7Bpipe-1%7D/steps/%7Bstep-2%7D/start";
+    let step = "/2.0/repositories/acme/widgets/pipelines/%7Bpipe-1%7D/steps/%7B11111111-2222-3333-4444-555555555555%7D/start";
     let unsafe_url = "https://example.invalid/tasks/1".replace("://", "://user:marker@");
     for location in [
         unsafe_url.as_str(),
@@ -379,7 +381,13 @@ fn accepted_writes_omit_an_unsafe_location() {
             (&["pr", "merge", "42"][..], "status_url"),
             (
                 &[
-                    "pipeline", "step", "start", "--uuid", "{pipe-1}", "--step", "{step-2}",
+                    "pipeline",
+                    "step",
+                    "start",
+                    "--uuid",
+                    "{pipe-1}",
+                    "--step",
+                    "11111111-2222-3333-4444-555555555555",
                 ],
                 "location",
             ),

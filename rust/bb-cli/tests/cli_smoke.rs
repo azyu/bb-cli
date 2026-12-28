@@ -1186,9 +1186,9 @@ fn pr_list_repeats_states_in_order_only_on_the_first_page() {
         then.json_body(json!({"values":[{"id":9}], "next":"/next?cursor=abc"}));
     });
     let next = server.mock(|when, then| {
-        when.method(GET)
-            .path("/next")
-            .matches(|request| query_is(request, &[("cursor", "abc")]));
+        when.method(GET).path("/next").matches(|request| {
+            query_is(request, &[("cursor", "abc"), ("fields", "values.id,next")])
+        });
         then.json_body(json!({"values":[{"id":3}]}));
     });
     let (_temp, config) = report_config(&server);
@@ -1877,16 +1877,23 @@ fn pagination_partial_fields_preserve_opaque_next() {
     let second = server.mock(|when, then| {
         when.method(GET)
             .path("/opaque")
-            .matches(|req| query_is(req, &[("cursor", "a+b=")]));
+            .matches(|req| query_is(req, &[("cursor", "a+b="), ("fields", "values.id,next")]));
         then.json_body(json!({
             "values": (51..=100).map(|id| json!({"id":id})).collect::<Vec<_>>(),
             "next": "?cursor=last&pagelen=10"
         }));
     });
     let third = server.mock(|when, then| {
-        when.method(GET)
-            .path("/opaque")
-            .matches(|req| query_is(req, &[("cursor", "last"), ("pagelen", "10")]));
+        when.method(GET).path("/opaque").matches(|req| {
+            query_is(
+                req,
+                &[
+                    ("cursor", "last"),
+                    ("pagelen", "10"),
+                    ("fields", "values.id,next"),
+                ],
+            )
+        });
         then.json_body(json!({"values":[{"id":101},{"id":102}]}));
     });
     let (_temp, config) = report_config(&server);
@@ -2812,7 +2819,8 @@ fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
             when.method(GET)
                 .path("/opaque")
                 .query_param("cursor", "a+b=")
-                .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(1));
+                .query_param("fields", fields)
+                .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(2));
             then.json_body(json!({"values": [
                 pipeline_for_commit(8, &PIPELINE_HASH.to_ascii_uppercase()),
                 pipeline_for_commit(7, PIPELINE_HASH)

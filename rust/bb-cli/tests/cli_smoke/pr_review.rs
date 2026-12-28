@@ -126,7 +126,7 @@ fn task_list_defaults_to_one_page_and_follows_opaque_next_with_all() {
     let next = server.mock(|when, then| {
         when.method(GET)
             .path("/cursor")
-            .matches(|r| query_is(r, &[("key", "abc")]));
+            .matches(|r| query_is(r, &[("key", "abc"), ("fields", "values.id,next")]));
         then.json_body(json!({"values":[{"id":92}]}));
     });
     let table = success(&server, &["task", "list", "42"]);

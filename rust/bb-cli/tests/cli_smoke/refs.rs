@@ -50,7 +50,7 @@ fn lists_use_separate_namespaces_and_follow_only_the_opaque_next_link() {
         let next = server.mock(|when, then| {
             when.method(GET)
                 .path("/more")
-                .matches(|req| query_is(req, &[("cursor", "a/b+9")]));
+                .matches(|req| query_is(req, &[("cursor", "a/b+9"), ("fields", "values,next")]));
             then.json_body(json!({"values":[last]}));
         });
         let extra = server.mock(|_, then| {

@@ -90,7 +90,7 @@ fn list_defaults_to_one_page_and_renders_report_file_and_line_findings() {
 }
 
 #[test]
-fn list_follows_opaque_next_without_reapplying_fields_or_sending_credentials_elsewhere() {
+fn list_follows_opaque_next_with_fields_without_sending_credentials_elsewhere() {
     let server = MockServer::start();
     let first = server.mock(|when, then| {
         when.method(GET)
@@ -108,7 +108,7 @@ fn list_follows_opaque_next_without_reapplying_fields_or_sending_credentials_els
     let next = server.mock(|when, then| {
         when.method(GET)
             .path("/cursor")
-            .matches(|req| query_is(req, &[("pos", "a/b+9")]));
+            .matches(|req| query_is(req, &[("pos", "a/b+9"), ("fields", "values.summary,next")]));
         then.json_body(json!({"values":[{"summary":"second"}]}));
     });
     assert_eq!(

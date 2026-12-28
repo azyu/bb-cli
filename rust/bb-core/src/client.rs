@@ -898,19 +898,16 @@ impl Client {
 /// The links for commit reports and annotations also use `/commits/{sha}/reports`,
 /// which returns HTTP 404. Both collections exist only under `/commit/{sha}/reports`.
 fn repair_next_link(url: &mut Url, previous: &Url) {
-    let report = repair_report_path(url);
-    // A report link has the full hash even if the previous path has a short one.
-    let same_list =
-        report || url.path().trim_end_matches('/') == previous.path().trim_end_matches('/');
-    if same_list
-        && !url.query_pairs().any(|(key, _)| key == "fields")
+    repair_report_path(url);
+    // The path can differ from the previous one, because links use UUIDs for the repository.
+    if !url.query_pairs().any(|(key, _)| key == "fields")
         && let Some((_, fields)) = previous.query_pairs().find(|(key, _)| key == "fields")
     {
         url.query_pairs_mut().append_pair("fields", &fields);
     }
 }
 
-fn repair_report_path(url: &mut Url) -> bool {
+fn repair_report_path(url: &mut Url) {
     let mut parts: Vec<&str> = url.path().split('/').collect();
     let index = match parts.as_slice() {
         [head @ .., "commits", sha, "reports"]
@@ -919,12 +916,11 @@ fn repair_report_path(url: &mut Url) -> bool {
         {
             head.len()
         }
-        _ => return false,
+        _ => return,
     };
     parts[index] = "commit";
     let path = parts.join("/");
     url.set_path(&path);
-    true
 }
 
 fn transport_message(error: reqwest::Error, limit: Duration) -> String {

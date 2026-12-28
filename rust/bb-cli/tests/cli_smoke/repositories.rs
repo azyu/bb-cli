@@ -486,9 +486,12 @@ fn fork_list_projects_across_opaque_pages_without_filtering_by_workspace() {
         );
     });
     let last = server.mock(|when, then| {
-        when.method(GET)
-            .path("/more")
-            .matches(|r| query_is(r, &[("cursor", "a/b+9")]));
+        when.method(GET).path("/more").matches(|r| {
+            query_is(
+                r,
+                &[("cursor", "a/b+9"), ("fields", "values.full_name,next")],
+            )
+        });
         then.json_body(json!({"values":[{"full_name":"old/work","extra":42}]}));
     });
     let extra = server.mock(|_, then| {

@@ -82,7 +82,7 @@ fn revision_is_one_encoded_segment_and_history_follows_opaque_next_even_after_an
         when.method(GET)
             .path("/cursor")
             .header("authorization", "Bearer token-123")
-            .matches(|req| query_is(req, &[("token", "a/b+9")]));
+            .matches(|req| query_is(req, &[("token", "a/b+9"), ("fields", "values.hash,next")]));
         then.json_body(json!({"values":[{"hash":"a123","extra":1},{"hash":"b234"}]}));
     });
     assert_eq!(
