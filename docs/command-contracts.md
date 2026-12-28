@@ -380,8 +380,9 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - `--all` requests 50 PRs on the first page and follows every `next` link.
     - When stderr is a TTY, page progress is rewritten on stderr; non-TTY execution remains quiet
   - `-L`, `--limit <N>` returns up to N PRs across pages. The first request uses N as the page size within the range 10–50. For example, `--limit 51` can return 50 PRs from the first page and 1 from the next. N must be positive. This option conflicts with `--all`.
-  - `--state <STATE>` accepts `OPEN`, `MERGED`, `DECLINED` or `SUPERSEDED` (case-insensitive). Repeat the flag to match any listed state, for example `--state MERGED --state SUPERSEDED`. The CLI sends each value in input order. Without `--state`, Bitbucket returns open PRs, even with `--all`.
-  - `--q`, `--sort`, `--fields`
+  - `--state <STATE>` accepts `OPEN`, `MERGED`, `DECLINED` or `SUPERSEDED` (case-insensitive). Repeat the flag to match any listed state, for example `--state MERGED --state SUPERSEDED`. The CLI sends each value in input order. Without `--state` and `--q`, Bitbucket returns open PRs, even with `--all`.
+  - `--q <FILTER>` accepts a Bitbucket filter expression. With `--state`, a PR must match one of the states and the filter. Without `--state`, the filter searches every state. Add `--state OPEN` for open PRs only.
+  - `--sort`, `--fields`
   - `--json-fields` (requires `--output json`)
 - Output:
   - `table`: summary line (`Showing <n> [of <total>] [<state>] pull requests in <workspace>/<repo>`) and columns `ID`, `TITLE`, `BRANCH`, `CREATED AT` (relative time). The summary names the state only for a single filter.

@@ -1171,7 +1171,6 @@ fn pr_list_repeats_states_in_order_only_on_the_first_page() {
                         ("state", "SUPERSEDED"),
                         ("state", "OPEN"),
                         ("state", "MERGED"),
-                        ("q", "draft=false"),
                         ("sort", "-updated_on"),
                         ("fields", "values.id,next"),
                         ("pagelen", "50"),
@@ -1191,7 +1190,7 @@ fn pr_list_repeats_states_in_order_only_on_the_first_page() {
         .args(["pr", "list", "-R", "acme/widgets"])
         .args(["--all", "--output", "json"])
         .args(["--state", " merged ", "--state", "SUPERSEDED"])
-        .args(["--state=open", "--state", "MERGED", "--q", "draft=false"])
+        .args(["--state=open", "--state", "MERGED", "--q", "  "])
         .args(["--sort=-updated_on", "--fields", "values.id,next"])
         .env("BB_CONFIG_PATH", config)
         .output()
@@ -1207,6 +1206,49 @@ fn pr_list_repeats_states_in_order_only_on_the_first_page() {
 }
 
 #[test]
+fn pr_list_sends_states_inside_the_filter_when_both_are_present() {
+    // Bitbucket ignores a separate state parameter when q is present.
+    for (args, q) in [
+        (
+            &["--state", "merged", "--q", "id=1 OR id=2"][..],
+            r#"(state="MERGED") AND (id=1 OR id=2)"#,
+        ),
+        (
+            &[
+                "--state",
+                "OPEN",
+                "--q",
+                r#" title~"x" "#,
+                "--state",
+                "DECLINED",
+            ],
+            r#"(state="OPEN" OR state="DECLINED") AND (title~"x")"#,
+        ),
+        (&["--q", "id=1 OR id=2"], "id=1 OR id=2"),
+    ] {
+        for paging in [&["--limit", "50"][..], &["--all"]] {
+            let server = MockServer::start();
+            let list = server.mock(|when, then| {
+                when.method(GET)
+                    .path("/2.0/repositories/acme/widgets/pullrequests")
+                    .query_param("q", q)
+                    .query_param("sort", "-id")
+                    .query_param("pagelen", "50")
+                    .matches(|request| request.query_params.as_ref().unwrap().len() == 3);
+                then.json_body(json!({"values": [{"id": 1}]}));
+            });
+            let output = run_write(
+                &server,
+                &[&["pr", "list", "--sort=-id"][..], args, paging].concat(),
+                "json",
+            );
+            assert!(output.status.success(), "{args:?} {output:?}");
+            list.assert();
+        }
+    }
+}
+
+#[test]
 fn pr_list_labels_only_single_state_filters() {
     let server = MockServer::start();
     let list = server.mock(|when, then| {
@@ -1219,6 +1261,10 @@ fn pr_list_labels_only_single_state_filters() {
         (&[][..], "pull requests"),
         (&["--state", " declined "], "declined pull requests"),
         (&["--state", "superseded"], "superseded pull requests"),
+        (
+            &["--state", "MERGED", "--q", "draft=false"],
+            "merged pull requests",
+        ),
         (&["--state", "OPEN", "--state", "MERGED"], "pull requests"),
     ] {
         let output = bb_command()
@@ -1234,7 +1280,7 @@ fn pr_list_labels_only_single_state_filters() {
             format!("Showing 0 {label} in acme/widgets")
         );
     }
-    list.assert_hits(4);
+    list.assert_hits(5);
 }
 
 #[test]

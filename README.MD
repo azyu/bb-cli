@@ -424,7 +424,7 @@ bb completion zsh
 | `bb skill` | Agent skill (Markdown) for coding agents, matching this `bb` version |
 
 > [!NOTE]
-> - `bb pr list` shows open PRs by default. Repeat `--state` to include multiple states, as in `bb pr list --state MERGED --state SUPERSEDED`. Add `--all` for every page.
+> - `bb pr list` shows open PRs by default. Repeat `--state` to include multiple states, as in `bb pr list --state MERGED --state SUPERSEDED`. Add `--all` for every page. `--q` alone also searches closed PRs. Add `--state OPEN` for open PRs only.
 > - For a PR from a fork, use `-R` for the destination repository and `--source-repo` for the fork. `--source-repo` requires an explicit destination. Add `--draft` for a draft. Repeat `--reviewer <UUID>` for each reviewer. Without `--reviewer`, the CLI sends no reviewers. Do not rely on Bitbucket to add the default reviewers. List them with `bb api repositories/<workspace>/<repo>/effective-default-reviewers --paginate`. Leave out the PR author, because Bitbucket rejects that reviewer.
 > - If an open PR already has the same source repository, source branch and destination branch, `bb pr create` exits 1 and shows the PR ID and URL. Use `bb pr update <id>` to change its title, description or branches.
 > - Run `bb pr merge --help` for the available `--strategy` values. Omit the flag to use Bitbucket's default.

@@ -94,7 +94,7 @@
 - The agent skill printed by `bb skill` is `rust/bb-core/src/SKILL.md`, embedded with `include_str!`. `bb-cli` tests parse every `bb ...` example in its code blocks with the clap definitions and require every top-level group to have a `### <group>` section naming each of its visible direct subcommands (nested ones such as `commit report list` are not checked), so command-surface changes must update the skill in the same change.
 
 ## Bitbucket Client Rules
-- `bb pr list` sends one uppercase `state` parameter per `--state` in input order. Omit `state` by default. `--all` controls pagination only.
+- `bb pr list` sends one uppercase `state` parameter per `--state` in input order. Omit `state` by default. Bitbucket ignores `state` when `q` is present. With both flags, send no `state` parameter and combine them as `(state="MERGED" OR state="DECLINED") AND (<filter>)`. Send `--q` alone unchanged. `--all` controls pagination only.
 - Interactive `bb pr list --all` writes page progress to stderr only when stderr is a TTY; piped and captured executions remain quiet.
 - Each GET list page must be a JSON object with a `values` array. Follow opaque `next` links without reapplying the initial query.
 - Remove spaces around each selector in `--fields` before the request. Cloud ignores a selector with a space and would return a partial result without an error.
