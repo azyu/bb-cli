@@ -16,7 +16,7 @@ pub(super) enum PrCommands {
     /// Create a pull request or draft from a branch or fork
     #[command(
         override_usage = "bb pr create --title <TITLE> --source <BRANCH> --destination <BRANCH> [OPTIONS]",
-        after_help = "Use -R for the destination repository. Omit --reviewer to keep the default reviewers.\n\n  bb pr create -R acme/widgets --title \"Add widgets\" --source-repo acme/widgets-fork --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70"
+        after_help = "Use -R for the destination repository. With --source-repo, the destination must be explicit, because the origin of a fork checkout is the fork.\n\nIf an open PR already has the same branches, Bitbucket overwrites it. First check bb pr list -R WORKSPACE/REPO --all.\n\nWithout --reviewer, bb sends no reviewers. Do not rely on Bitbucket to add the default reviewers. List them with:\n  bb api repositories/acme/widgets/effective-default-reviewers --paginate\n\nExample:\n  bb pr create -R acme/widgets --title \"Add widgets\" --source-repo acme/widgets-fork --source feature/widgets --destination main --draft --reviewer 504c3b62-8120-4f0c-a7bc-87800b9d6f70"
     )]
     Create(PrCreateArgs),
     /// Merge a pull request
@@ -136,7 +136,7 @@ pub(super) struct PrCreateArgs {
     /// Source branch
     #[arg(long, value_name = "BRANCH")]
     pub(super) source: Option<String>,
-    /// Source repository for a fork. Defaults to the destination repository
+    /// Fork that contains the source branch. Requires an explicit destination repository
     #[arg(long, value_name = "WORKSPACE/REPO")]
     pub(super) source_repo: Option<String>,
     /// Destination branch
@@ -145,7 +145,7 @@ pub(super) struct PrCreateArgs {
     /// Create a draft pull request
     #[arg(long)]
     pub(super) draft: bool,
-    /// Bitbucket user UUID with or without braces. Repeat --reviewer for each user
+    /// Bitbucket user UUID with or without braces. Repeat --reviewer for each user. Not the PR author
     #[arg(long = "reviewer", value_name = "UUID")]
     pub(super) reviewers: Vec<String>,
     /// Pull request description

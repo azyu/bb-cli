@@ -4721,6 +4721,22 @@ fn pr_create_sends_only_the_requested_options() {
             json!({"draft": true, "reviewers": [{"uuid": "{12345678-abcd-4321-8abc-0123456789ab}"}]}),
         ),
         (
+            &[
+                "--reviewer",
+                REVIEWER,
+                "--reviewer",
+                "{504c3b62-8120-4f0c-a7bc-87800b9d6f70}",
+                "--reviewer",
+                "{12345678-ABCD-4321-8ABC-0123456789AB}",
+                "--reviewer",
+                REVIEWER,
+            ],
+            json!({"reviewers": [
+                {"uuid": "{12345678-abcd-4321-8abc-0123456789ab}"},
+                {"uuid": "{504c3b62-8120-4f0c-a7bc-87800b9d6f70}"}
+            ]}),
+        ),
+        (
             &["--source-repo", "fork/widgets"],
             json!({"source": {"repository": {"full_name": "fork/widgets"}}}),
         ),
@@ -4835,6 +4851,93 @@ fn pr_create_rejects_invalid_values_and_ambiguous_targets_before_http() {
 }
 
 #[test]
+fn pr_create_from_a_fork_requires_an_explicit_destination_repository() {
+    let server = MockServer::start();
+    let (_temp, config) = report_config(&server);
+    let run = |args: &[&str]| {
+        bb_command()
+            .args(CREATE_ARGS)
+            .args(["--output", "json"])
+            .args(args)
+            .env("BB_CONFIG_PATH", &config)
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "remote.origin.url")
+            .env("GIT_CONFIG_VALUE_0", "git@bitbucket.org:dev/widgets.git")
+            .output()
+            .unwrap()
+    };
+    let create = server.mock(|when, then| {
+        when.method(POST);
+        then.status(201)
+            .json_body(json!({"id": 42, "state": "OPEN", "title": "Example"}));
+    });
+    // The origin of a fork checkout is the fork, not the destination.
+    for args in [
+        &["--source-repo", "dev/widgets"][..],
+        &["--source-repo", "dev/widgets", "--repo", "widgets"],
+        &["--source-repo", "dev/widgets", "--workspace", "acme"],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
+        assert!(output.stderr.is_empty());
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_input");
+        let message = error["error"]["message"].as_str().unwrap();
+        assert!(message.contains("--source-repo") && message.contains("-R"));
+    }
+    create.assert_hits(0);
+    for args in [
+        &[][..],
+        &["--source-repo", "dev/widgets", "-R", "acme/widgets"],
+        &[
+            "--source-repo",
+            "dev/widgets",
+            "--workspace",
+            "acme",
+            "--repo",
+            "widgets",
+        ],
+    ] {
+        assert!(run(args).status.success(), "{args:?}");
+    }
+    create.assert_hits(3);
+}
+
+#[test]
+fn pr_create_requires_201_with_a_pull_request_id() {
+    for (status, body, reported) in [
+        (201, "{}", 201),
+        (201, r#"{"id":0,"state":"OPEN"}"#, 201),
+        (201, r#"{"id":"42","state":"OPEN"}"#, 201),
+        (201, "[]", 201),
+        (201, "", 201),
+        (201, "<html>login</html>", 201),
+        (200, r#"{"id":42,"state":"OPEN","title":"Example"}"#, 200),
+        (202, "{}", 202),
+        (303, "", 303),
+    ] {
+        let server = MockServer::start();
+        let create = server.mock(|when, then| {
+            when.method(POST).path(CREATE_PATH);
+            then.status(status)
+                .header("content-type", "application/json")
+                .header("location", "/login")
+                .body(body);
+        });
+        let login = server.mock(|when, then| {
+            when.method(GET).path("/login");
+            then.status(201).json_body(json!({"id": 42}));
+        });
+        for mode in ["text", "json"] {
+            let output = run_write(&server, CREATE_ARGS, mode);
+            assert_write_error(&output, mode, reported);
+        }
+        create.assert_hits(2);
+        login.assert_hits(0);
+    }
+}
+
+#[test]
 fn pr_create_reports_server_rejection_without_retrying() {
     let server = MockServer::start();
     let create = server.mock(|when, then| {
@@ -4872,6 +4975,9 @@ fn pr_create_help_and_completions_include_fork_draft_and_reviewer_flags() {
             .replace("-l ", "--");
         for flag in ["--draft", "--reviewer", "--source-repo"] {
             assert!(text.contains(flag), "{args:?} missing {flag}");
+        }
+        if args[0] == "pr" {
+            assert!(text.contains("Without --reviewer, bb sends no reviewers"));
         }
     }
 }
