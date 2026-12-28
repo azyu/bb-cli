@@ -21,13 +21,14 @@ This document is the contract baseline for `bb` command behavior.
 - `bb help` is a root-help alias and prints the same output as `bb`/`bb --help`
 - Existing-PR commands under `bb pr` accept the pull request ID as positional `<id>` or `--id`; passing both in one invocation is an error
 - Selected read commands support `--json-fields <comma-separated-fields>` as a client-side JSON projection helper; it only works with `--output json`
-- For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too. The CLI removes spaces around selectors in `--fields`. It sends an endpoint query unchanged, so ` next` with a space counts as missing there.
+- For GET requests with `--all`, `--limit` or `api --paginate`, omit `--fields` or list positive selectors including `next` (for example, `--fields values.id,next`). A missing `next` selector or an exclusion fails before the request. This applies to `fields` in the endpoint query too. The CLI removes spaces around selectors in `--fields`. It sends an endpoint query unchanged, so ` next` with a space counts as missing there. Some `next` links omit `fields`. The CLI restores it on links to the same path, so that later pages contain the same fields.
 - Absolute endpoints, pagination links and redirects must use the configured API scheme, host and effective port. The CLI only follows redirects that result in a read. `bb pipeline log` is the only exception to the origin rule. It can read an archived log from external storage without sending credentials.
 - Output policy:
   - Human output for operator use (`table` or concise text)
   - JSON output for automation where supported
 - Error policy:
-  - HTTP failures preserve the status and reason. The CLI shows only short, safe messages from bounded responses. For 429, it reports a numeric `Retry-After` delay in seconds or advises waiting if the delay is missing, invalid or contains the token. Check the result of a write before retrying.
+  - HTTP failures preserve the status and reason. The CLI shows only short, safe messages from bounded responses. It adds a safe `error.code` in parentheses, for example `status 400: Bad Request (BRANCH_ALREADY_EXISTS)`. If it hides a server message, the error says so. For 429, it reports a numeric `Retry-After` delay in seconds or advises waiting if the delay is missing, invalid or contains the token. Check the result of a write before retrying.
+  - A request without a response reports status 0. After the 30-second limit, the error names the timeout. If a write gets no response or HTTP 504, the error says that the write may have completed. Check the result before retrying.
   - Exit 0 means success or acceptance. For `pr merge`, check `state` before acting on completion. Exit 1 means runtime failure. Read stderr in text mode or `error.code` and `error.message` on stdout in JSON mode and `bb api`.
   - Parser errors exit 2 before any request. Errors go to stderr as text even when JSON is selected. Help exits 0.
 
@@ -142,7 +143,7 @@ bb api repositories/acme/widgets/downloads --method POST --file app.zip --file c
 - `/downloads` takes a local path alone. The CLI repeats the `files` part with each file’s basename. Bitbucket replaces an existing download of the same name. Repository Downloads are separate from pipeline step artifacts.
 - Use readable regular files on disk. The CLI opens all files before sending any data. It sends each file up to the size it had when opened, so later appends are not included. A bare `-` cannot supply file contents. Remote paths and local basenames must exclude double quotes, backslashes and control characters. Empty, `.` and `..` path components and duplicate destinations are invalid.
 - Missing files, invalid values, unsupported endpoints or methods, and combinations with `--input` or `--paginate` fail before HTTP. Runtime errors exit 1 with the usual JSON envelope.
-- Only an HTTP 201 from the POST confirms success. Empty responses print nothing on stdout. Nonempty responses follow the content type rules above. The CLI never follows a redirect or retries an upload. It stops waiting after 1 hour. If the request ends without a response, the error says that the upload is not confirmed. Check the repository before resubmitting an unconfirmed write.
+- Only an HTTP 201 from the POST confirms success. Empty responses print nothing on stdout. Nonempty responses follow the content type rules above. The CLI never follows a redirect or retries an upload. It stops waiting after 1 hour. If the request ends without a response, the error says that the upload is not confirmed. The server may have rejected it because of its size. The CLI cannot show the HTTP status if the connection closes during the upload. Check the repository before resubmitting an unconfirmed write.
 - After a successful `/src` upload, the CLI writes one line to stderr. The line shows the commit hash from the `Location` header. If the header is missing or is not a commit URL on the API origin, the line says that Bitbucket reported no commit. An upload of unchanged content creates an empty commit. `/downloads` writes nothing to stderr.
 
 ## `bb repo`
@@ -351,7 +352,7 @@ All snippet commands accept `--workspace <workspace>` and fall back to the works
 ### `bb snippet delete <id>`
 
 - `DELETE /snippets/{workspace}/{encoded_id}` deletes the entire snippet without a confirmation prompt. Check the workspace and ID first.
-- Only HTTP 204 confirms deletion. `--output text` (default) prints the deleted ID and workspace. `--output json` prints `{"workspace":"acme","id":"B4","action":"deleted","ok":true}` for snippet `B4` in `acme`.
+- Only HTTP 204 confirms deletion. The CLI never follows a redirect for this request. `--output text` (default) prints the deleted ID and workspace. `--output json` prints `{"workspace":"acme","id":"B4","action":"deleted","ok":true}` for snippet `B4` in `acme`.
 - HTTP 403 preserves the status and safe error summary and adds the required `delete:snippet:bitbucket` scope. Other errors follow the global error policy.
 
 ## `bb version`
@@ -426,7 +427,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - `--output` (`text` default, `json`)
 - Output:
   - HTTP 200 exits 0 only for the requested PR with `state: "MERGED"`. Text shows the merged PR summary and URL when available. JSON returns the merged pull request object.
-  - HTTP 202 exits 0 for acceptance only. Text shows `Merge pending for PR #<id>` and `Status: <url>` when available. JSON returns `{"id":42,"state":"PENDING","status_url":"/tasks/123"}` with the requested PR number and the `Location` header, or `null` for a missing link. The response body may be empty.
+  - HTTP 202 exits 0 for acceptance only. Text shows `Merge pending for PR #<id>` and `Status: <url>` when available. JSON returns `{"id":42,"state":"PENDING","status_url":"/tasks/123"}` with the requested PR number and the `Location` header, or `null` for a missing or unsafe link. The response body may be empty.
   - The CLI neither polls nor resubmits the merge. Check the status before acting on completion.
 - Failure behavior:
   - An unconfirmed 200 or a status other than 200 or 202 (including 409) exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
@@ -532,7 +533,7 @@ Merge queues need a Standard or Premium plan and enabled Pipelines. The `bitbuck
   - `text`: approval removal confirmation
   - `json`: synthetic success envelope (`id`, `action`, `ok`)
 - Failure behavior:
-  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
+  - Any other final HTTP status, including a redirect, exits 1. The CLI never follows a redirect for this request. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -565,7 +566,7 @@ Merge queues need a Standard or Premium plan and enabled Pipelines. The `bitbuck
   - `text`: change-request removal confirmation
   - `json`: synthetic success envelope (`id`, `action`, `ok`)
 - Failure behavior:
-  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
+  - Any other final HTTP status, including a redirect, exits 1. The CLI never follows a redirect for this request. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -668,7 +669,7 @@ Delete one comment without prompting. Pass positive integers for both IDs. The p
   - `text`: `Reopened comment #<comment_id> on PR #<id>`
   - `json`: synthetic envelope `{"id": <pr_id>, "comment_id": <comment_id>, "action": "Reopened comment", "ok": true}` because the API returns 204 with no body
 - Failure behavior:
-  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
+  - Any other final HTTP status, including a redirect, exits 1. The CLI never follows a redirect for this request. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Same input validation as `bb pr comment-resolve`
   - API 403 (reply comment), 404 (unknown or not resolved comment) -> non-zero exit with the API error
 
@@ -879,7 +880,7 @@ Use `bb pipeline steps <selector>` to find the step UUID. Each command below req
 | `test-report` | Summary fields returned by Bitbucket | Original summary |
 | `test-cases [--all]` | Table with `UUID`, `RESULT` and `NAME OR DETAIL` | Array of test cases |
 | `test-case-reasons --test-case <UUID>` | Output for the case selected from `test-cases` | Original test case reasons |
-| `start` | Acceptance message with HTTP 202 and the optional `Location` | `pipeline_uuid`, `step_uuid`, `http_status` (202) and `location` (string or `null`) |
+| `start` | Acceptance message with HTTP 202 and a safe `Location` when available | `pipeline_uuid`, `step_uuid`, `http_status` (202) and `location` (string or `null`) |
 
 - `test-cases` defaults to `--output table` and the first page. Use `--all` to follow opaque `next` links. A malformed page fails without partial output. An empty page returns `[]` in JSON mode.
 - `test-cases` lists failed cases only. Bitbucket keeps at most 100 failed cases per step, and `--all` cannot return more. The list can be incomplete shortly after a step finishes. An empty list does not prove that no test failed. Compare the list with the counts from `test-report`.
@@ -923,7 +924,7 @@ For an on-demand run, use `--branch NAME --yaml FILE` or `--branch NAME --yaml -
 Output and errors
 
 - HTTP 201 with a pipeline UUID confirms creation. `--output text` (default) prints the UUID and state plus ref, build number and URL when available. `--output json` returns the pipeline object without `variables`.
-- With `--variables` or `--yaml`, both output modes expose only `uuid`, `build_number` and `state.name` when available. HTTP failures omit server messages and request URLs. Check the run status before retrying an unconfirmed submission.
+- With `--variables` or `--yaml`, both output modes expose only `uuid`, `build_number` and `state.name` when available. HTTP failures omit server messages, error codes and request URLs. The error says when the CLI hid a message. With `--variables`, HTTP 400 and 404 also suggest a check of the custom pipeline name, ref and commit. Check the run status before retrying an unconfirmed submission.
 
 ### `bb pipeline stop`
 - Alias: `bb pipeline cancel`
@@ -940,6 +941,7 @@ Output and errors
   - Missing required flags -> non-zero exit
   - Passing positional `<selector>` together with `--uuid` or `--build` -> non-zero exit
   - Invalid positional `<selector>`, `--uuid`, or `--build` value -> non-zero exit before any API request
+  - Any stop response other than HTTP 204, including a redirect -> non-zero exit. The CLI never follows a redirect for this request.
   - Unsupported output -> non-zero exit
 
 ### `bb pipeline runner`
@@ -977,7 +979,7 @@ Select the repository with `-R WORKSPACE/REPO` or both `--workspace` and `--repo
 - All reads accept `--fields`. Include `next` without exclusions with `--all`. Each page or detail requires HTTP 200. JSON preserves the API objects and returns an array for lists. Invalid pages and conflicting identities fail without partial output.
 - Creation sends the nonblank name and the uppercase type in `environment_type.name`. Only HTTP 201 with the requested environment confirms creation. JSON includes the environment and adds `location` for a safe `Location` header. HTTP 400 or 409 can mean the name is taken. HTTP 400 can also mean the repository has reached its environment limit.
 - For `update`, provide the entire request as a nonempty JSON object. If present, `change` must be a nonempty object and `change.name` must be a nonblank string. Bitbucket determines which fields it accepts. The CLI preserves array order and adds no fields. The [API reference](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-deployments/) defines no change body or ordering fields. A [community example](https://community.atlassian.com/forums/discussion/1305657/post-method-docs-to-update-environment-seems-incomplete) uses `{"change":{"name":"Preview"}}`.
-- HTTP 202 exits 0 for acceptance only. JSON returns `workspace`, `repo`, `environment_uuid`, `state: "ACCEPTED"` and `http_status: 202`. Check the result with `environment get`. The CLI does not poll.
+- HTTP 202 exits 0 for acceptance only. JSON returns `workspace`, `repo`, `environment_uuid`, `state: "ACCEPTED"` and `http_status: 202`. Check the result with `environment get`. The CLI does not poll. If Bitbucket rejects a change, the error shows a safe `error.code` but hides the server message.
 - Before deletion, one GET must return HTTP 200 with the selected environment. Otherwise the command exits 1 without a DELETE. Bitbucket can answer HTTP 204 for a UUID that matches no environment. After the GET, only HTTP 204 confirms deletion. JSON returns `workspace`, `repo`, `environment_uuid`, `action: "deleted"` and `ok: true`. Both update and deletion omit braces from `environment_uuid`.
 - Missing arguments, duplicate selectors, incompatible flags and unsupported environment types exit 2. Invalid UUIDs, blank names, unusable input, unsupported output modes and mismatched confirmations fail before HTTP. Runtime errors exit 1. Writes never follow redirects or retry.
 - Reads need `read:pipeline:bitbucket` for API tokens and Forge or `pipeline` for access tokens, OAuth and Connect. Writes need `admin:pipeline:bitbucket` or `repository:admin` respectively. Deletion needs the read scope as well. Check those scopes on HTTP 403 or 410. [CHANGE-3517](https://developer.atlassian.com/cloud/bitbucket/changelog/#CHANGE-3517) schedules intermittent HTTP 410 responses for insufficient write permissions on January 17–28, 2027 UTC and continuous rejection from January 29.
@@ -1062,7 +1064,7 @@ Shared flags for every `bb commit report` subcommand:
   - `text`: `Deleted report <id> on commit <sha>`
   - `json`: synthetic object `{"commit", "id", "action": "deleted", "ok": true}`
 - Failure behavior:
-  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
+  - Any other final HTTP status, including a redirect, exits 1. The CLI never follows a redirect for this request. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing `--commit` or `--id`, or an invalid value -> non-zero exit
   - API error -> non-zero exit with HTTP status
 

@@ -39,6 +39,8 @@ bb version
 - For PR lists and PR activity, let `bb api --paginate` select `pagelen=50`. An explicit `pagelen` passes through unchanged. Values above 50 can cause HTTP 400 on these routes. Use `bb pr list --limit N` for a total across pages.
 - For GET requests with `--all`, `--limit` or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
 - On HTTP 429, wait for the indicated delay if present. Check whether a write took effect before retrying.
+- If an error says that a write may have completed, check the result before retrying. The CLI adds this after HTTP 504 or a lost response.
+- An error can include the Bitbucket error code in parentheses, for example `(BRANCH_ALREADY_EXISTS)`. It also says when the CLI hid the server message.
 - `bb pipeline get`, `steps`, `step` subcommands, `log` and `stop` (alias `cancel`) take one pipeline selector. Pass a build number or `{pipeline-uuid}` positionally, or use `--build <number>` or `--uuid <UUID>`. Braces are optional for UUID flags.
 - `bb pipeline list` defaults to the first API page, newest first (`sort=-created_on`). Override the order with `--sort`. Use `--limit N` for up to N matches or `--all` for every page.
 - `bb pipeline list --commit <SHA>` requires 40 hexadecimal characters. The CLI requests 100 pipelines on the first page and compares hashes locally, ignoring case. A stored short hash of at least 7 characters matches as a prefix. A commit with fewer than 10 pipelines makes the default search read every page. Use `--limit 1` for the latest pipeline only.
@@ -227,7 +229,7 @@ Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` 
 - `bb api` prints responses without redaction. A response can contain credentials, such as pipeline variables or registry passwords. Select safe fields with `--fields`, or do not copy the output into logs or messages.
 - For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omit the leading slash. The CLI rejects a path that starts with a Windows drive letter. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch, so check the spelling first. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
 - For repository Downloads, use `--method POST` on `repositories/<workspace>/<repo>/downloads`. Repeat `--file LOCAL`. Each basename replaces any existing download with that name. Pipeline artifacts are separate step outputs.
-- Both uploads require `write:repository:bitbucket`. Use an endpoint without a query string. Omit `--input` and `--paginate`. An empty HTTP 201 prints nothing on stdout. A `/src` upload reports the new commit hash on stderr. Unchanged content creates an empty commit, so do not repeat an upload that succeeded. Check the exit code and verify the repository before retrying a failed write.
+- Both uploads require `write:repository:bitbucket`. Use an endpoint without a query string. Omit `--input` and `--paginate`. An empty HTTP 201 prints nothing on stdout. A `/src` upload reports the new commit hash on stderr. Unchanged content creates an empty commit, so do not repeat an upload that succeeded. Check the exit code and verify the repository before retrying a failed write. If the connection closes during an upload, the server may have rejected the file size.
 
 ### completion
 

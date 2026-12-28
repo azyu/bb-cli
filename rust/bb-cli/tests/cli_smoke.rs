@@ -1672,6 +1672,9 @@ fn run_api(server: &MockServer, args: &[&str]) -> std::process::Output {
 #[path = "cli_smoke/api_upload.rs"]
 mod api_upload;
 
+#[path = "cli_smoke/client_errors.rs"]
+mod client_errors;
+
 #[test]
 fn pagination_rejects_non_get_before_network() {
     let server = MockServer::start();
@@ -2687,7 +2690,8 @@ fn pipeline_list_commit_requests_the_hash_only_when_fields_leave_it_out() {
         let second = server.mock(|when, then| {
             when.method(GET)
                 .path(PIPELINES_PATH)
-                .matches(|r| query_is(r, &[("cursor", "a+b")]));
+                .query_param("cursor", "a+b")
+                .query_param("fields", sent);
             then.json_body(json!({"values": [pipeline_for_commit(7, PIPELINE_HASH)]}));
         });
         let output = run_pipeline_list(
@@ -4698,11 +4702,11 @@ fn write_outcome_delete_requires_204() {
                         assert_eq!(body["ok"], true);
                     }
                 } else {
-                    assert_write_error(&output, mode, 200);
+                    assert_write_error(&output, mode, status);
                 }
             }
             delete.assert_hits(2);
-            login.assert_hits(if status == 303 { 2 } else { 0 });
+            login.assert_hits(0);
         }
     }
 }
@@ -6879,11 +6883,11 @@ fn pipeline_stop_rejects_path_traversal_uuid_before_any_request() {
 }
 
 #[test]
-fn pipeline_stop_rejects_redirected_200_response() {
+fn pipeline_stop_rejects_redirects() {
     let server = MockServer::start();
     let login = server.mock(|when, then| {
         when.method(GET).path("/login");
-        then.status(200).body("<html>login</html>");
+        then.status(204);
     });
     let stop = server.mock(|when, then| {
         when.method(POST)
@@ -6907,11 +6911,11 @@ fn pipeline_stop_rejects_redirected_200_response() {
         .output()
         .expect("command should run");
 
-    assert!(!output.status.success(), "redirected 200 must fail");
+    assert!(!output.status.success(), "a redirect must fail");
     let body: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json error");
     assert_eq!(body["error"]["code"], "api_error");
     stop.assert();
-    login.assert();
+    login.assert_hits(0);
 }
 
 const STATUS_BUILD_PATH: &str =

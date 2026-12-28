@@ -445,7 +445,7 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 | Exit | Meaning | What to check |
 |---|---|---|
 | 0 | Success or acceptance | For `pr merge`, HTTP 200 must confirm the requested PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or JSON with `state: "PENDING"`, the requested `id` and a nullable `status_url`. Check the link or run `bb pr get` before continuing. Do not resubmit. |
-| 1 | Runtime failure | Read stderr in text mode. JSON mode and `bb api` return `error.code` and `error.message` on stdout. HTTP errors include the status and may include a short, filtered message. On 429, wait for the indicated delay and check write status before retrying. |
+| 1 | Runtime failure | Read stderr in text mode. JSON mode and `bb api` return `error.code` and `error.message` on stdout. HTTP errors include the status and may include an error code and a short, filtered message. The error says when the CLI hides a server message. If a write may have completed, check the result before retrying. On 429, wait for the indicated delay and check write status before retrying. |
 | 2 | Argument error | Read the text on stderr, even if you requested JSON. For example, `auth switch` requires `--profile <name>`. |
 
 `bb pr checks` lists commit statuses. Use `bb pr mergeability` to inspect merge checks. Exit 0 means the query succeeded. A failed check blocks the merge only when `blocking` is `true`. An empty list or an unknown result cannot confirm that the PR can merge.
