@@ -8,9 +8,11 @@ This document is the contract baseline for `bb` command behavior.
 - Profile source: config file (`BB_CONFIG_PATH` override supported)
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
-- In addition to the `bitbucket.org` examples below, `bb` infers the workspace and repository from these SSH origins. The `.git` suffix is optional for all supported origins. An `ssh://` URL can include a port, as in `ssh.bitbucket.org:22`.
+- In addition to the `bitbucket.org` examples below, `bb` infers the workspace and repository from these SSH origins. The `.git` suffix is optional for all supported origins. An `ssh://` URL can include a port, as in `ssh.bitbucket.org:22` or `altssh.bitbucket.org:443`.
   - `git@ssh.bitbucket.org:<workspace>/<repo>.git`
   - `ssh://git@ssh.bitbucket.org/<workspace>/<repo>.git`
+  - `git@altssh.bitbucket.org:<workspace>/<repo>.git`
+  - `ssh://git@altssh.bitbucket.org:443/<workspace>/<repo>.git`
   - `ssh://git@bitbucket.org/<workspace>/<repo>.git`
 - Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
 - Single-repository `repo` operations and `branch`, `tag`, `pr`, `pipeline`, `deployment` and `commit` accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.

@@ -136,7 +136,9 @@ pub fn parse_bitbucket_remote(remote: &str) -> Option<(String, String)> {
 
 fn is_bitbucket_host(host: &str, scheme: &str) -> bool {
     host.eq_ignore_ascii_case("bitbucket.org")
-        || (scheme == "ssh" && host.eq_ignore_ascii_case("ssh.bitbucket.org"))
+        || (scheme == "ssh"
+            && (host.eq_ignore_ascii_case("ssh.bitbucket.org")
+                || host.eq_ignore_ascii_case("altssh.bitbucket.org")))
 }
 
 pub fn parse_bitbucket_path(raw_path: &str) -> Option<(String, String)> {
@@ -189,6 +191,7 @@ mod tests {
             "git@bitbucket.org:acme/widgets.git",
             "git@ssh.bitbucket.org:acme/widgets.git",
             "git@SSH.Bitbucket.ORG:acme/widgets",
+            "git@altssh.bitbucket.org:acme/widgets.git",
         ] {
             assert_eq!(
                 parse_bitbucket_remote(remote),
@@ -204,6 +207,8 @@ mod tests {
             "ssh://git@bitbucket.org/acme/widgets.git",
             "ssh://git@ssh.bitbucket.org/acme/widgets.git",
             "ssh://git@SSH.Bitbucket.ORG:22/acme/widgets.git",
+            "ssh://git@altssh.bitbucket.org:443/acme/widgets.git",
+            "ssh://git@AltSSH.Bitbucket.ORG/acme/widgets",
         ] {
             assert_eq!(
                 parse_bitbucket_remote(remote),
@@ -220,6 +225,11 @@ mod tests {
             "https://ssh.bitbucket.org/acme/widgets.git",
             "http://ssh.bitbucket.org/acme/widgets.git",
             "git://ssh.bitbucket.org/acme/widgets.git",
+            "https://altssh.bitbucket.org/acme/widgets.git",
+            "https://altssh.bitbucket.org:443/acme/widgets.git",
+            "git@altssh.bitbucket.org.example.com:acme/widgets.git",
+            "ssh://git@other.altssh.bitbucket.org:443/acme/widgets.git",
+            "ssh://git@xaltssh.bitbucket.org:443/acme/widgets.git",
             "git@ssh.bitbucket.org.example.com:acme/widgets.git",
             "ssh://git@other.ssh.bitbucket.org/acme/widgets.git",
             "git@ssh.bitbucket.org:acme",

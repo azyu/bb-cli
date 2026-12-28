@@ -353,6 +353,9 @@ fn run_with_origin(server: &MockServer, origin: &str, args: &[&str]) -> std::pro
         .unwrap()
 }
 
+#[path = "cli_smoke/git_origin.rs"]
+mod git_origin;
+
 #[test]
 fn ssh_origin_infers_repository_for_pr_list() {
     let server = MockServer::start();

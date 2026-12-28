@@ -82,7 +82,7 @@ HTTP 401 means Bitbucket rejected authentication. Bitbucket gives the same answe
 
 ### 3. Run common commands
 
-`bb` recognizes SSH remotes on `ssh.bitbucket.org` and `bitbucket.org`, and HTTPS remotes on `bitbucket.org`.
+`bb` recognizes SSH remotes on `bitbucket.org`, `ssh.bitbucket.org` and `altssh.bitbucket.org`, and HTTPS remotes on `bitbucket.org`.
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
 Use `-R <workspace>/<repo>` to select one repository for `repo`, `branch`, `tag`, `pr`, `pipeline`, `deployment` or `commit` commands. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
