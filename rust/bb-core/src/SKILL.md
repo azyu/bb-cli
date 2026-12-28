@@ -222,6 +222,7 @@ Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` 
 
 ### api
 
+- `bb api` prints responses without redaction. A response can contain credentials, such as pipeline variables or registry passwords. Select safe fields with `--fields`, or do not copy the output into logs or messages.
 - For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omit the leading slash. The CLI rejects a path that starts with a Windows drive letter. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch, so check the spelling first. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
 - For repository Downloads, use `--method POST` on `repositories/<workspace>/<repo>/downloads`. Repeat `--file LOCAL`. Each basename replaces any existing download with that name. Pipeline artifacts are separate step outputs.
 - Both uploads require `write:repository:bitbucket`. Use an endpoint without a query string. Omit `--input` and `--paginate`. An empty HTTP 201 prints nothing on stdout. A `/src` upload reports the new commit hash on stderr. Unchanged content creates an empty commit, so do not repeat an upload that succeeded. Check the exit code and verify the repository before retrying a failed write.

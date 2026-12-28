@@ -116,6 +116,7 @@ This document is the contract baseline for `bb` command behavior.
   - Raw response body verbatim for any other content type (including a missing header); no trailing newline added
   - Empty response body -> no output
   - `--paginate` always merges `values` and prints JSON
+  - The CLI prints responses without redaction. A response can contain credentials, such as pipeline variables or registry passwords. Check the output before you share or log it.
 - Failure behavior:
   - API error -> non-zero exit with HTTP status
   - JSON content type with an undecodable body -> non-zero exit with `internal_error`

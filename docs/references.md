@@ -389,5 +389,6 @@ Current agent-oriented alignment:
   - root help output when running `bb` with no args
 - Build-time injection inputs:
   - Cargo package version
+  - `BB_BUILD_VERSION` (the release workflow sets it from the tag, and it replaces the Cargo package version)
   - `BB_BUILD_COMMIT`
   - `BB_BUILD_DATE`

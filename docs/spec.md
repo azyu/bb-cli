@@ -218,7 +218,8 @@
 ## Build and Release
 - Cargo is the primary build surface.
 - CI and release workflows build Rust artifacts named `bb`.
-- Each CI and release runner sets `BB_BUILD_DATE` to the current UTC time immediately before `cargo build`. The workflow checks that `bb version` reports that RFC 3339 timestamp in `built:`.
+- CI checks the format, runs the tests and builds on Linux. It runs the tests and builds on macOS. It only builds on Windows, because the tests have not been checked there.
+- The Linux CI job and each release build job set `BB_BUILD_DATE` to the current UTC time immediately before `cargo build`. The workflow checks that `bb version` reports that RFC 3339 timestamp in `built:`.
 - Release workflow runs on version tag pushes matching `v*.*.*` and also supports manual `workflow_dispatch` with an explicit release tag.
 - Release workflow publishes:
   - `linux_amd64` as `.tar.gz`
@@ -226,8 +227,10 @@
   - `macos_arm64` as `.tar.gz`
   - `windows_x64` as `.zip`
   - `windows_arm64` as `.zip`
+- The release workflow builds the Linux binaries in the `rust:1-bookworm` container. It fails if a binary requires a glibc version later than 2.34. Both READMEs state this minimum version.
 - Release workflow uploads `checksums.txt` for the published archives.
 - Release workflow auto-publishes the GitHub Release after asset upload.
 - Release builds derive the binary semantic version from the release tag via build-time version injection.
+- After the release is published, the `sync-cargo-version` job writes the released version to `rust/Cargo.toml` and `rust/Cargo.lock`. It commits the change directly to `main`. It makes no commit if the version already matches.
 - If `HOMEBREW_TAP_TOKEN` is configured, release workflow updates the `azyu/homebrew-tap` formula to the released version and checksums.
 - Go build/test/release paths have been removed.

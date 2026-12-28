@@ -36,6 +36,8 @@ Download the archive for your platform from [GitHub Releases](https://github.com
 | Windows x64 | `bb_0.x.y_windows_x64.zip` |
 | Windows arm64 | `bb_0.x.y_windows_arm64.zip` |
 
+The Linux binaries of v0.7.0 require glibc 2.39 or later. Releases after v0.7.0 require glibc 2.34 or later. Ubuntu 22.04 and Debian 12 meet the requirement of the later releases. Run `ldd --version` to see your version.
+
 ### From source
 
 Requires Rust 1.93 or later.

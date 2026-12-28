@@ -36,6 +36,8 @@ brew install azyu/tap/bb
 | Windows x64 | `bb_0.x.y_windows_x64.zip` |
 | Windows arm64 | `bb_0.x.y_windows_arm64.zip` |
 
+v0.7.0의 Linux 바이너리에는 glibc 2.39 이상이 필요합니다. v0.7.0 이후 릴리스에는 glibc 2.34 이상이 필요합니다. Ubuntu 22.04와 Debian 12는 v0.7.0 이후 릴리스의 조건을 충족합니다. 설치된 버전은 `ldd --version`으로 확인하세요.
+
 ### 소스에서 빌드
 
 Rust 1.93 이상이 필요합니다.
