@@ -187,6 +187,30 @@ fn create_accepts_an_empty_201_without_fetching_location() {
 }
 
 #[test]
+fn update_accepts_the_documented_201_with_or_without_a_body() {
+    let saved = json!({"id":7,"content":{"raw":"text"}});
+    for (body, expected) in [
+        (saved.to_string(), saved),
+        (
+            String::new(),
+            json!({"commit":SHA,"comment_id":7,"action":"updated","ok":true,"location":SAVE_COMMENT}),
+        ),
+    ] {
+        let server = MockServer::start();
+        let update = server.mock(|when, then| {
+            when.method(PUT).path(SAVE_COMMENT);
+            then.status(201).header("location", SAVE_COMMENT).body(body);
+        });
+        assert_eq!(as_json(&server, UPDATE), expected);
+        assert_eq!(
+            success(&server, UPDATE, "text"),
+            format!("Updated comment #7 on commit {SHA}\nLocation: {SAVE_COMMENT}\n")
+        );
+        update.assert_hits(2);
+    }
+}
+
+#[test]
 fn plain_text_stdin_and_file_preserve_whitespace_and_return_saved_objects() {
     let server = MockServer::start();
     let (temp, config) = report_config(&server);
@@ -307,7 +331,7 @@ fn writes_require_the_original_status_and_never_retry_or_follow_redirects() {
             (&["approve"], POST, APPROVE, 200),
             (&["unapprove"], DELETE, APPROVE, 204),
         ] {
-            if status == expected {
+            if status == expected || (args == UPDATE && status == 201) {
                 continue;
             }
             let server = MockServer::start();
@@ -368,6 +392,9 @@ fn success_status_with_an_unconfirmed_write_body_is_an_error() {
             r#"{"id":7,"commit":{"hash":"deadbeef"}}"#,
         ),
         (UPDATE, PUT, SAVE_COMMENT, 200, "{"),
+        (UPDATE, PUT, SAVE_COMMENT, 200, ""),
+        (UPDATE, PUT, SAVE_COMMENT, 201, "{"),
+        (UPDATE, PUT, SAVE_COMMENT, 201, r#"{"id":8}"#),
         (&["approve"], POST, APPROVE, 200, ""),
         (&["approve"], POST, APPROVE, 200, "{}"),
         (&["approve"], POST, APPROVE, 200, r#"{"approved":false}"#),

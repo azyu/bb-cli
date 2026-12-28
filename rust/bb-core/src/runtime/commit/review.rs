@@ -186,24 +186,8 @@ pub(super) fn handle_review(
             let body = comment_body(content.as_deref(), input.as_deref(), stdin)?;
             let client = client()?;
             let base = write_path(&client, &commits, commit)?;
-            // Cloud documents HTTP 201, but it returns 200 with the comment (checked 2026-12-27).
-            let comment = match client.request_object(
-                Method::PUT,
-                &format!("{base}/comments/{id}"),
-                &[],
-                Some(body),
-                StatusCode::OK,
-            ) {
-                Ok(comment) => comment,
-                Err(CliError::Internal(_)) => {
-                    return Err(CliError::Api {
-                        status: 200,
-                        body: "could not read the comment. Check the commit before retrying".into(),
-                    });
-                }
-                Err(error) => return Err(error),
-            };
-            let result = (Some(comment), None);
+            let result =
+                client.write_commit_comment(Method::PUT, &format!("{base}/comments/{id}"), body)?;
             return write_saved_comment(stdout, output, commit, Some(id), result);
         }
         CommitReviewAction::Delete { comment_id } => {
@@ -284,14 +268,14 @@ fn write_saved_comment(
     output: WriteOutput,
     commit: &str,
     id: Option<u64>,
-    (comment, location): (Option<Value>, Option<String>),
+    (status, comment, location): (StatusCode, Option<Value>, Option<String>),
 ) -> Result<(), CliError> {
     let action = if id.is_some() { "Updated" } else { "Created" };
     if let Some(value) = &comment
         && !is_comment(value, commit, id, false)
     {
         return Err(CliError::Api {
-            status: if id.is_some() { 200 } else { 201 },
+            status: status.as_u16(),
             body:
                 "expected a saved comment on the selected commit. Check the commit before retrying"
                     .into(),
@@ -301,12 +285,13 @@ fn write_saved_comment(
         if let Some(value) = comment {
             return render::print_json(stdout, &value);
         }
-        return render::print_json(
-            stdout,
-            &json!({
-                "commit":commit, "action":"created", "ok":true, "location":location
-            }),
-        );
+        let mut result = json!({
+            "commit":commit, "action":action.to_lowercase(), "ok":true, "location":location
+        });
+        if let Some(id) = id {
+            result["comment_id"] = json!(id);
+        }
+        return render::print_json(stdout, &result);
     }
     let id = id.or_else(|| comment.as_ref()?["id"].as_u64());
     let label = id.map(|id| format!(" #{id}")).unwrap_or_default();
