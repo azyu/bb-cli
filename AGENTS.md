@@ -33,7 +33,7 @@ gh issue list -R azyu/bb-cli --state open --limit 100 --json number,title,isPinn
 ```
 
 Mandatory startup rule for every agent task:
-1. Read the issue you are working on with `gh issue view <number> -R azyu/bb-cli --comments`. If no issue number was given, take the next issue in the order of the pinned issue. Otherwise pick one from `gh issue list -R azyu/bb-cli --state open --label backlog`, or open a new issue for the work first.
+1. Read the issue you are working on with `gh issue view <number> -R azyu/bb-cli --comments`. If no issue number was given, take the next issue in the order of the pinned issue. If none of those is free, pick one from `gh issue list -R azyu/bb-cli --state open --label backlog`, or open a new issue for the work first.
 2. Read `docs/spec.md` for the current technical spec and agent-facing behavior constraints.
 3. Only then start implementation.
 
