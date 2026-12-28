@@ -12,7 +12,6 @@ Current repository state:
 - `docs/references.md`: baseline research for Bitbucket CLI scope, API references, and MVP direction.
 - `docs/spec.md`: canonical technical specification for the active implementation target, including agent-oriented CLI rules.
 - `docs/command-contracts.md`: command-by-command behavior contract for the Cloud CLI surface.
-- `.context/STEERING.md`: high-level plan tracker (phases, success criteria, current focus).
 
 Project goal (source of truth: `docs/references.md`):
 - Build a Bitbucket CLI similar to `gh` and `tea`.
@@ -28,13 +27,15 @@ The toolchain and layout are already chosen:
 
 GitHub Issues on `azyu/bb-cli` is the single source of truth for actionable work, status, ownership, blockers, and follow-ups. Use the `gh` CLI. Open issues labeled `backlog` are the actionable queue; issues labeled `archive` are historical records and are not actionable.
 
-Repository planning remains in `.context/STEERING.md`, which tracks objectives, phase order, success criteria, and current focus without duplicating executable task lists.
+Planning also lives in GitHub Issues. The pinned issue states the current focus and the order of work. Do not keep status or release logs in repository files. Record the verification of a release on its release issue. Find the pinned issue with:
+```bash
+gh issue list -R azyu/bb-cli --state open --limit 100 --json number,title,isPinned --jq '.[] | select(.isPinned) | "#\(.number) \(.title)"'
+```
 
 Mandatory startup rule for every agent task:
-1. Read `.context/STEERING.md`.
-2. Read the issue you are working on with `gh issue view <number> -R azyu/bb-cli --comments`. If no issue number was given, pick one from `gh issue list -R azyu/bb-cli --state open --label backlog`, or open a new issue for the work first.
-3. Read `docs/spec.md` for the current technical spec and agent-facing behavior constraints.
-4. Only then start implementation.
+1. Read the issue you are working on with `gh issue view <number> -R azyu/bb-cli --comments`. If no issue number was given, take the next issue in the order of the pinned issue. Otherwise pick one from `gh issue list -R azyu/bb-cli --state open --label backlog`, or open a new issue for the work first.
+2. Read `docs/spec.md` for the current technical spec and agent-facing behavior constraints.
+3. Only then start implementation.
 
 If there is any ambiguity about command behavior, output contracts, or agent-facing constraints, resolve it against `docs/spec.md` before changing code.
 
@@ -46,7 +47,7 @@ Document roles:
 
 Update rules during work:
 - Before starting implementation, take ownership with `gh issue edit <number> -R azyu/bb-cli --add-assignee @me` and a `Claimed by <agent-name>: <one-line plan>` comment, then re-read the comments to confirm no competing claim landed after yours. The comment is what identifies the owner — assistants can share one authenticated `gh` account, so the assignee alone does not.
-- If plan or sequence changes, update `.context/STEERING.md` before coding continues.
+- If the plan changes, comment on the issue before coding continues. If the order of work changes, update the pinned issue.
 - On completion, comment the verification results on the issue, then close it with `gh issue close <number> -R azyu/bb-cli --reason completed` once the work has landed — immediately for a direct commit, only after merge when the work went through a PR. An open PR can still fail review or CI, and open `backlog` issues are the queue, so closing at PR creation would drop unfinished work out of it.
 - Open follow-up issues for remaining work. GitHub has no parent/child issues here, so cross-link the follow-ups and the closed issue by number in both directions.
 
@@ -59,9 +60,8 @@ Useful current commands:
   ```bash
   rg --files -uu
   ```
-- Read planning and task state before any implementation:
+- Read the task state and the spec before any implementation:
   ```bash
-  sed -n '1,240p' .context/STEERING.md
   gh issue view <number> -R azyu/bb-cli --comments
   sed -n '1,260p' docs/spec.md
   ```
@@ -89,7 +89,7 @@ Useful current commands:
 ## Code Standards
 
 ### Do
-- Read `.context/STEERING.md`, the applicable GitHub issue, and `docs/spec.md` before any implementation task.
+- Read the applicable GitHub issue and `docs/spec.md` before any implementation task.
 - Keep changes directly tied to the current task; avoid opportunistic refactors.
 - Prefer the smallest implementation that satisfies requirements.
 - When technical behavior changes, update `docs/spec.md` in the same change.
@@ -121,9 +121,8 @@ Current minimum checklist:
    ```bash
    rg --files -uu
    ```
-2. Re-open planning state and verify the issue is current:
+2. Verify the issue is current:
    ```bash
-   sed -n '1,240p' .context/STEERING.md
    gh issue view <number> -R azyu/bb-cli --comments
    ```
 3. Re-open changed docs and check for coherence:
@@ -155,7 +154,7 @@ Rules:
 - If a command could not be run, state that explicitly.
 - Document assumptions and unresolved questions in the PR description.
 - When work is completed normally, create a commit for the finished scope.
-- Before committing, ensure `.context/STEERING.md` and the GitHub issue reflect final status. "Final status" here means the verification results are posted on the issue; closing it comes after the commit or PR exists, since the closing comment references them.
+- Before committing, ensure the GitHub issue reflects final status. "Final status" here means the verification results are posted on the issue; closing it comes after the commit or PR exists, since the closing comment references them.
 - Include the issue reference (`#<number>`) in the commit message or PR description when applicable.
 
 ## Secrets & Environment
