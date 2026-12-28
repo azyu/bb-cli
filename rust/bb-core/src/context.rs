@@ -136,7 +136,9 @@ pub fn parse_bitbucket_remote(remote: &str) -> Option<(String, String)> {
 
 fn is_bitbucket_host(host: &str, scheme: &str) -> bool {
     host.eq_ignore_ascii_case("bitbucket.org")
-        || (scheme == "ssh" && host.eq_ignore_ascii_case("ssh.bitbucket.org"))
+        || (scheme == "ssh"
+            && (host.eq_ignore_ascii_case("ssh.bitbucket.org")
+                || host.eq_ignore_ascii_case("altssh.bitbucket.org")))
 }
 
 pub fn parse_bitbucket_path(raw_path: &str) -> Option<(String, String)> {
@@ -145,7 +147,8 @@ pub fn parse_bitbucket_path(raw_path: &str) -> Option<(String, String)> {
     let path = path.strip_suffix('/').unwrap_or(path);
     let mut parts = path.split('/');
     let workspace = parts.next()?.trim();
-    let repo = parts.next()?.trim().trim_end_matches(".git");
+    let repo = parts.next()?.trim();
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
     if parts.next().is_some() || workspace.is_empty() || repo.is_empty() {
         return None;
     }
@@ -189,6 +192,7 @@ mod tests {
             "git@bitbucket.org:acme/widgets.git",
             "git@ssh.bitbucket.org:acme/widgets.git",
             "git@SSH.Bitbucket.ORG:acme/widgets",
+            "git@altssh.bitbucket.org:acme/widgets.git",
         ] {
             assert_eq!(
                 parse_bitbucket_remote(remote),
@@ -204,10 +208,27 @@ mod tests {
             "ssh://git@bitbucket.org/acme/widgets.git",
             "ssh://git@ssh.bitbucket.org/acme/widgets.git",
             "ssh://git@SSH.Bitbucket.ORG:22/acme/widgets.git",
+            "ssh://git@altssh.bitbucket.org:443/acme/widgets.git",
+            "ssh://git@AltSSH.Bitbucket.ORG/acme/widgets",
         ] {
             assert_eq!(
                 parse_bitbucket_remote(remote),
                 Some(("acme".into(), "widgets".into())),
+                "{remote}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_remote_strips_only_one_git_suffix() {
+        for remote in [
+            "git@bitbucket.org:acme/app.git.git",
+            "ssh://git@bitbucket.org/acme/app.git.git",
+            "https://bitbucket.org/acme/app.git.git/",
+        ] {
+            assert_eq!(
+                parse_bitbucket_remote(remote),
+                Some(("acme".into(), "app.git".into())),
                 "{remote}"
             );
         }
@@ -220,6 +241,11 @@ mod tests {
             "https://ssh.bitbucket.org/acme/widgets.git",
             "http://ssh.bitbucket.org/acme/widgets.git",
             "git://ssh.bitbucket.org/acme/widgets.git",
+            "https://altssh.bitbucket.org/acme/widgets.git",
+            "https://altssh.bitbucket.org:443/acme/widgets.git",
+            "git@altssh.bitbucket.org.example.com:acme/widgets.git",
+            "ssh://git@other.altssh.bitbucket.org:443/acme/widgets.git",
+            "ssh://git@xaltssh.bitbucket.org:443/acme/widgets.git",
             "git@ssh.bitbucket.org.example.com:acme/widgets.git",
             "ssh://git@other.ssh.bitbucket.org/acme/widgets.git",
             "git@ssh.bitbucket.org:acme",

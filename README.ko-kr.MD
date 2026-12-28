@@ -79,10 +79,12 @@ HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. 저장소, 프�
 > bb pr list --profile personal  # 이 명령에만 적용 (활성 프로필은 유지)
 > bb --profile personal pr list  # 같은 동작 (--profile은 서브커맨드 앞뒤 어디든 가능)
 > ```
+>
+> `bb auth list`는 인증 정보를 노출할 수 있는 이름, 사용자 이름, 기본 URL을 `[redacted]`로 표시합니다.
 
 ### 3. 자주 쓰는 명령 실행
 
-SSH 주소는 `ssh.bitbucket.org`와 `bitbucket.org`를 지원합니다. HTTPS 주소는 `bitbucket.org`를 지원합니다.
+SSH 주소는 `bitbucket.org`, `ssh.bitbucket.org`, `altssh.bitbucket.org`를 지원합니다. HTTPS 주소는 `bitbucket.org`를 지원합니다.
 
 로컬 Bitbucket 저장소 안에서 실행하면 `bb`가 `remote.origin.url`을 읽어 `--workspace`와 `--repo`를 자동으로 추론합니다.
 `repo`, `branch`, `tag`, `pr`, `pipeline`, `deployment`, `commit` 명령에서 저장소 1개를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.

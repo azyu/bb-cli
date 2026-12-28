@@ -2,7 +2,6 @@ use std::io::{BufRead, Write};
 
 use crate::client::{Client, parse_base_url};
 use crate::config;
-use crate::config::Profile;
 use crate::credentials::{self, Keychain};
 use crate::error::CliError;
 use crate::render;
@@ -49,16 +48,29 @@ fn handle_auth_list<O: Write>(request: &AuthListRequest, stdout: &mut O) -> Resu
         return Err(CliError::NotLoggedIn);
     }
 
-    let rows: Vec<(&String, &Profile, bool, &'static str)> = config
+    let rows: Vec<_> = config
         .profiles
         .iter()
         .map(|(name, profile)| {
-            let mode = if profile.username.trim().is_empty() {
+            let token = profile.token.trim();
+            let username = profile.username.trim();
+            let base_url = if profile.base_url.trim().is_empty() {
+                config::DEFAULT_BASE_URL
+            } else {
+                &profile.base_url
+            };
+            let mode = if username.is_empty() {
                 "bearer"
             } else {
                 "basic"
             };
-            (name, profile, *name == config.current, mode)
+            (
+                status_field(name, token),
+                status_field(username, token),
+                status_base_url(base_url, token),
+                *name == config.current,
+                mode,
+            )
         })
         .collect();
 
@@ -66,13 +78,13 @@ fn handle_auth_list<O: Write>(request: &AuthListRequest, stdout: &mut O) -> Resu
         ListOutput::Json => {
             let values: Vec<Value> = rows
                 .iter()
-                .map(|(name, profile, active, mode)| {
+                .map(|(name, username, base_url, active, mode)| {
                     json!({
                         "name": name,
                         "active": active,
                         "auth": mode,
-                        "username": profile.username.trim(),
-                        "base_url": profile.base_url,
+                        "username": username,
+                        "base_url": base_url,
                     })
                 })
                 .collect();
@@ -81,20 +93,19 @@ fn handle_auth_list<O: Write>(request: &AuthListRequest, stdout: &mut O) -> Resu
         ListOutput::Table => {
             let labels: Vec<String> = rows
                 .iter()
-                .map(|(_, profile, _, mode)| {
+                .map(|(_, username, _, _, mode)| {
                     if *mode == "bearer" {
                         "bearer token".to_string()
                     } else {
-                        format!("basic ({})", profile.username.trim())
+                        format!("basic ({username})")
                     }
                 })
                 .collect();
             let name_width = rows.iter().map(|(name, ..)| name.len()).max().unwrap_or(0);
             let auth_width = labels.iter().map(String::len).max().unwrap_or(0);
 
-            for ((name, profile, active, _), auth) in rows.iter().zip(&labels) {
+            for ((name, _, base_url, active, _), auth) in rows.iter().zip(&labels) {
                 let marker = if *active { "*" } else { " " };
-                let base_url = &profile.base_url;
                 writeln!(
                     stdout,
                     "{marker} {name:name_width$}  {auth:auth_width$}  {base_url}"
@@ -174,6 +185,14 @@ fn status_field<'a>(value: &'a str, token: &str) -> &'a str {
     }
 }
 
+fn status_base_url<'a>(value: &'a str, token: &str) -> &'a str {
+    if parse_base_url(value).is_ok_and(|url| url.query().is_none() && url.fragment().is_none()) {
+        status_field(value, token)
+    } else {
+        "[redacted]"
+    }
+}
+
 fn write_status(
     config: &config::Config,
     selected: Option<&str>,
@@ -194,13 +213,7 @@ fn write_status(
         return Ok(());
     }
 
-    let base_url = if parse_base_url(&profile.base_url)
-        .is_ok_and(|url| url.query().is_none() && url.fragment().is_none())
-    {
-        status_field(&profile.base_url, token)
-    } else {
-        "[redacted]"
-    };
+    let base_url = status_base_url(&profile.base_url, token);
     writeln!(stdout, "Profile: {name}")?;
     writeln!(stdout, "Base URL: {base_url}")?;
     writeln!(

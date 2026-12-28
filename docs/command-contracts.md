@@ -8,9 +8,11 @@ This document is the contract baseline for `bb` command behavior.
 - Profile source: config file (`BB_CONFIG_PATH` override supported)
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
-- In addition to the `bitbucket.org` examples below, `bb` infers the workspace and repository from these SSH origins. The `.git` suffix is optional for all supported origins. An `ssh://` URL can include a port, as in `ssh.bitbucket.org:22`.
+- In addition to the `bitbucket.org` examples below, `bb` infers the workspace and repository from these SSH origins. The `.git` suffix is optional for all supported origins. `bb` removes only one `.git` suffix, so `app.git.git` selects `app.git`. An `ssh://` URL can include a port, as in `ssh.bitbucket.org:22` or `altssh.bitbucket.org:443`.
   - `git@ssh.bitbucket.org:<workspace>/<repo>.git`
   - `ssh://git@ssh.bitbucket.org/<workspace>/<repo>.git`
+  - `git@altssh.bitbucket.org:<workspace>/<repo>.git`
+  - `ssh://git@altssh.bitbucket.org:443/<workspace>/<repo>.git`
   - `ssh://git@bitbucket.org/<workspace>/<repo>.git`
 - Repo context inference: for repo-scoped commands, `--workspace`/`--repo` can be inferred from local Bitbucket `remote.origin.url` (`https://bitbucket.org/<workspace>/<repo>.git` or `git@bitbucket.org:<workspace>/<repo>.git`) when omitted
 - Single-repository `repo` operations and `branch`, `tag`, `pr`, `pipeline`, `deployment` and `commit` accept `-R`/`--repository <workspace>/<repo>` before or after the command. It overrides Git inference and conflicts with `--workspace` and `--repo`. Use `repo list --workspace <workspace>` or specify the repository in the `api` endpoint.
@@ -71,7 +73,10 @@ This document is the contract baseline for `bb` command behavior.
   - Table: one row per profile as `<marker> <name>  <auth mode>  <base URL>`, where the marker is `*` for the active profile and a space otherwise
   - JSON: an array of `{name, active, auth, username, base_url}` objects, where `auth` is `bearer` or `basic`
   - Rows are ordered by profile name in both modes
-  - Token values are never printed in either mode
+  - Both modes show `[redacted]` for a name, username or base URL that contains a control character or the file token of that profile
+  - Both modes show `[redacted]` for an invalid base URL or one with embedded credentials, a query or a fragment
+  - The command does not read the Keychain. It cannot detect a Keychain token in a name, username or base URL
+  - Rows with a redacted name can look the same. Read the config file to find the original name
 - Failure behavior:
   - No saved profiles -> non-zero exit with login guidance
   - Unsupported `--output` value -> non-zero exit

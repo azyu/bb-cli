@@ -54,12 +54,13 @@
 - Verification sends one authenticated `GET /user` under the selected API base URL. Never follow redirects or retry. Require HTTP 200 with a JSON object whose `type` is `user`, `app_user`, `team` or `account` and which has no `error` field. Neither email nor UUID is required.
 - Report only the result of this identity check. Keep response data, credentials and request URLs out of verification diagnostics. Distinguish HTTP 401, HTTP 403 and network failures. Denial of user access does not establish token expiry.
 - Omit configuration values from decoding errors. Report the line and column instead. Redact status fields that contain the selected token and URLs with embedded credentials, queries or fragments.
+- `auth list` applies the same redaction to the name, username and base URL of each profile in both output modes. It compares each value with the token in the config file. It never reads the Keychain, so it cannot detect a Keychain token in these values.
 
 ## Repo Inference
 - Repo-scoped commands may infer missing `--workspace` and `--repo` from local Git `remote.origin.url`.
 - `repo list` and `snippet` use `--workspace` alone and can infer it from the same remote.
-- Match the exact Git host case-insensitively. Keep HTTPS and SSH support for `bitbucket.org`. Accept `ssh.bitbucket.org` only for scp-style SSH remotes and `ssh://` URLs with an optional port.
-- Require exactly 2 nonempty path components, workspace and repository. Reject extra components even if URL normalization would remove them. Strip the optional `.git` suffix from the repository.
+- Match the exact Git host case-insensitively. Keep HTTPS and SSH support for `bitbucket.org`. Accept `ssh.bitbucket.org` and `altssh.bitbucket.org` only for scp-style SSH remotes and `ssh://` URLs with an optional port.
+- Require exactly 2 nonempty path components, workspace and repository. Reject extra components even if URL normalization would remove them. Strip at most one `.git` suffix from the repository.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
 - Show the repository selector for `repo` operations on a single repository and for `branch`, `tag`, `pr`, `pipeline`, `deployment` and `commit`. Keep both flag positions valid. Hide and reject it for `repo list`.
