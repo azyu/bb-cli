@@ -426,7 +426,7 @@ bb completion zsh
 > [!NOTE]
 > - `bb pr list` shows open PRs by default. Repeat `--state` to include multiple states, as in `bb pr list --state MERGED --state SUPERSEDED`. Add `--all` for every page.
 > - For a PR from a fork, use `-R` for the destination repository and `--source-repo` for the fork. `--source-repo` requires an explicit destination. Add `--draft` for a draft. Repeat `--reviewer <UUID>` for each reviewer. Without `--reviewer`, the CLI sends no reviewers. Do not rely on Bitbucket to add the default reviewers. List them with `bb api repositories/<workspace>/<repo>/effective-default-reviewers --paginate`. Leave out the PR author, because Bitbucket rejects that reviewer.
-> - Warning: if an open PR already has the same source and destination branches, `bb pr create` overwrites its title, description, draft state and `close_source_branch`. First check `bb pr list -R <workspace>/<repo> --all` for the destination repository.
+> - If an open PR already has the same source repository, source branch and destination branch, `bb pr create` exits 1 and shows the PR ID and URL. Use `bb pr update <id>` to change its title, description or branches.
 > - Run `bb pr merge --help` for the available `--strategy` values. Omit the flag to use Bitbucket's default.
 > - Under `bb pr`, pass an existing PR ID positionally or with `--id` (`bb pr comments 123` and `bb pr comments --id 123` are equivalent). Use `--pr` for `bb pipeline run`.
 > - Under `bb pr`, use `--id` for the pull request, `--task-id` for a task and `--comment-id` for a comment.

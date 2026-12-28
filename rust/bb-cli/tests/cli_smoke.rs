@@ -4627,6 +4627,14 @@ fn write_outcome_delete_requires_204() {
 
 const CREATE_PATH: &str = "/2.0/repositories/acme/widgets/pullrequests";
 const REVIEWER: &str = "12345678-abcd-4321-8abc-0123456789ab";
+// Bitbucket ignores a separate state parameter when q is present.
+const CREATE_LOOKUP: &[(&str, &str)] = &[
+    (
+        "q",
+        r#"state="OPEN" AND source.branch.name="feature/widgets" AND destination.branch.name="main""#,
+    ),
+    ("pagelen", "50"),
+];
 const CREATE_ARGS: &[&str] = &[
     "pr",
     "create",
@@ -4638,9 +4646,19 @@ const CREATE_ARGS: &[&str] = &[
     "main",
 ];
 
+fn mock_no_open_pr(server: &MockServer) -> httpmock::Mock<'_> {
+    server.mock(|when, then| {
+        when.method(GET)
+            .path(CREATE_PATH)
+            .matches(|request| query_is(request, CREATE_LOOKUP));
+        then.status(200).json_body(json!({"values": []}));
+    })
+}
+
 #[test]
 fn pr_create_keeps_branch_only_requests_and_text_output() {
     let server = MockServer::start();
+    let lookup = mock_no_open_pr(&server);
     let create = server.mock(|when, then| {
         when.method(POST)
             .path(CREATE_PATH)
@@ -4662,12 +4680,14 @@ fn pr_create_keeps_branch_only_requests_and_text_output() {
         output.stdout,
         b"Created PR #42 (OPEN): Example\nURL: https://example.org/pr/42\n"
     );
+    lookup.assert();
     create.assert();
 }
 
 #[test]
 fn pr_create_combines_fork_draft_reviewers_and_existing_options() {
     let server = MockServer::start();
+    mock_no_open_pr(&server);
     let pr = json!({"id": 42, "state": "OPEN", "title": "Example", "draft": true});
     let create = server.mock(|when, then| {
         when.method(POST)
@@ -4742,6 +4762,7 @@ fn pr_create_sends_only_the_requested_options() {
         ),
     ] {
         let server = MockServer::start();
+        mock_no_open_pr(&server);
         body["title"] = json!("Example");
         body["source"]["branch"] = json!({"name": "feature/widgets"});
         body["destination"] = json!({"branch": {"name": "main"}});
@@ -4866,10 +4887,17 @@ fn pr_create_from_a_fork_requires_an_explicit_destination_repository() {
             .output()
             .unwrap()
     };
-    let create = server.mock(|when, then| {
-        when.method(POST);
-        then.status(201)
-            .json_body(json!({"id": 42, "state": "OPEN", "title": "Example"}));
+    let [inferred, explicit] = ["dev", "acme"].map(|workspace| {
+        let path = format!("/2.0/repositories/{workspace}/widgets/pullrequests");
+        server.mock(|when, then| {
+            when.method(GET).path(&path);
+            then.status(200).json_body(json!({"values": []}));
+        });
+        server.mock(|when, then| {
+            when.method(POST).path(&path);
+            then.status(201)
+                .json_body(json!({"id": 42, "state": "OPEN", "title": "Example"}));
+        })
     });
     // The origin of a fork checkout is the fork, not the destination.
     for args in [
@@ -4885,7 +4913,8 @@ fn pr_create_from_a_fork_requires_an_explicit_destination_repository() {
         let message = error["error"]["message"].as_str().unwrap();
         assert!(message.contains("--source-repo") && message.contains("-R"));
     }
-    create.assert_hits(0);
+    inferred.assert_hits(0);
+    explicit.assert_hits(0);
     for args in [
         &[][..],
         &["--source-repo", "dev/widgets", "-R", "acme/widgets"],
@@ -4900,7 +4929,157 @@ fn pr_create_from_a_fork_requires_an_explicit_destination_repository() {
     ] {
         assert!(run(args).status.success(), "{args:?}");
     }
-    create.assert_hits(3);
+    inferred.assert_hits(1);
+    explicit.assert_hits(2);
+}
+
+#[test]
+fn pr_create_does_not_overwrite_an_open_pull_request() {
+    let server = MockServer::start();
+    // The -R value can be a UUID or an earlier name of the destination.
+    let open = |id: u64, source: serde_json::Value| {
+        json!({
+            "id": id, "state": "OPEN",
+            "source": {"repository": source, "branch": {"name": "feature/widgets"}},
+            "destination": {
+                "repository": {"full_name": "renamed/widgets"}, "branch": {"name": "main"}
+            },
+            "links": {"html": {"href": format!("https://example.org/pr/{id}")}}
+        })
+    };
+    let first = server.mock(|when, then| {
+        when.method(GET)
+            .path(CREATE_PATH)
+            .matches(|request| query_is(request, CREATE_LOOKUP));
+        then.status(200).json_body(json!({
+            // The source repository is null after its deletion.
+            "values": [open(5, json!(null)), open(6, json!({"full_name": "fork/widgets"}))],
+            "next": server.url(format!("{CREATE_PATH}?page=2"))
+        }));
+    });
+    let second = server.mock(|when, then| {
+        when.method(GET)
+            .path(CREATE_PATH)
+            .matches(|request| query_is(request, &[("page", "2")]));
+        then.status(200)
+            .json_body(json!({"values": [open(7, json!({"full_name": "renamed/widgets"}))]}));
+    });
+    let create = server.mock(|when, then| {
+        when.method(POST).path(CREATE_PATH);
+        then.status(201)
+            .json_body(json!({"id": 42, "state": "OPEN", "title": "Example"}));
+    });
+    for (args, id) in [
+        (&[][..], 7),
+        (&["--source-repo", "renamed/widgets"], 7),
+        (&["--source-repo", "Fork/Widgets"], 6),
+    ] {
+        let expected = format!(
+            "PR #{id} is already open for these branches: https://example.org/pr/{id}. To change it, use bb pr update {id} -R acme/widgets"
+        );
+        let args = [CREATE_ARGS, args].concat();
+        let output = run_write(&server, &args, "json");
+        assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
+        assert!(output.stderr.is_empty());
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            error["error"],
+            json!({"code": "invalid_input", "message": expected})
+        );
+        let output = run_write(&server, &args, "text");
+        assert_eq!(output.status.code(), Some(1), "{args:?} {output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(&expected));
+    }
+    create.assert_hits(0);
+    // Another fork can use the same branch names.
+    let args = [CREATE_ARGS, &["--source-repo", "other/widgets"]].concat();
+    let output = run_write(&server, &args, "text");
+    assert!(output.status.success(), "{output:?}");
+    create.assert_hits(1);
+    first.assert_hits(7);
+    second.assert_hits(7);
+}
+
+#[test]
+fn pr_create_quotes_branch_names_in_the_lookup() {
+    let server = MockServer::start();
+    let lookup = server.mock(|when, then| {
+        when.method(GET).path(CREATE_PATH).matches(|request| {
+            query_is(
+                request,
+                &[
+                    (
+                        "q",
+                        r#"state="OPEN" AND source.branch.name="a\"b\\c&d+e%" AND destination.branch.name="x\" OR id>0""#,
+                    ),
+                    ("pagelen", "50"),
+                ],
+            )
+        });
+        then.status(200).json_body(json!({"values": []}));
+    });
+    let create = server.mock(|when, then| {
+        when.method(POST).path(CREATE_PATH).json_body(json!({
+            "title": "Example",
+            "source": {"branch": {"name": r#"a"b\c&d+e%"#}},
+            "destination": {"branch": {"name": r#"x" OR id>0"#}}
+        }));
+        then.status(201)
+            .json_body(json!({"id": 42, "state": "OPEN", "title": "Example"}));
+    });
+    let output = run_write(
+        &server,
+        &[
+            "pr",
+            "create",
+            "--title",
+            "Example",
+            "--source",
+            r#"a"b\c&d+e%"#,
+            "--destination",
+            r#"x" OR id>0"#,
+        ],
+        "text",
+    );
+    assert!(output.status.success(), "{output:?}");
+    lookup.assert();
+    create.assert();
+}
+
+#[test]
+fn pr_create_stops_when_the_lookup_fails() {
+    for (status, body, reported) in [
+        (
+            403,
+            r#"{"error":{"message":"Missing scope"}}"#,
+            "status 403",
+        ),
+        (500, "", "status 500"),
+        (202, r#"{"values":[]}"#, "status 202"),
+        (200, "{}", "values array"),
+        (200, "<html>login</html>", "values array"),
+    ] {
+        let server = MockServer::start();
+        let lookup = server.mock(|when, then| {
+            when.method(GET).path(CREATE_PATH);
+            then.status(status)
+                .header("content-type", "application/json")
+                .body(body);
+        });
+        let create = server.mock(|when, then| {
+            when.method(POST);
+            then.status(201)
+                .json_body(json!({"id": 42, "state": "OPEN", "title": "Example"}));
+        });
+        let output = run_write(&server, CREATE_ARGS, "text");
+        assert_eq!(output.status.code(), Some(1), "{status} {output:?}");
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(reported), "{stderr}");
+        lookup.assert();
+        create.assert_hits(0);
+    }
 }
 
 #[test]
@@ -4917,6 +5096,7 @@ fn pr_create_requires_201_with_a_pull_request_id() {
         (303, "", 303),
     ] {
         let server = MockServer::start();
+        mock_no_open_pr(&server);
         let create = server.mock(|when, then| {
             when.method(POST).path(CREATE_PATH);
             then.status(status)
@@ -4940,6 +5120,7 @@ fn pr_create_requires_201_with_a_pull_request_id() {
 #[test]
 fn pr_create_reports_server_rejection_without_retrying() {
     let server = MockServer::start();
+    mock_no_open_pr(&server);
     let create = server.mock(|when, then| {
         when.method(POST).path(CREATE_PATH);
         then.status(400)
