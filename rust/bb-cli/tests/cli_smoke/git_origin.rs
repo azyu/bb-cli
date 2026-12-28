@@ -53,3 +53,20 @@ fn altssh_rejects_https_and_lookalike_hosts_before_any_request() {
     }
     any.assert_hits(0);
 }
+
+#[test]
+fn keeps_a_git_suffix_that_belongs_to_the_repository_name() {
+    let server = MockServer::start();
+    let prs = server.mock(|when, then| {
+        when.method(GET)
+            .path("/2.0/repositories/acme/app.git/pullrequests");
+        then.json_body(json!({"values":[]}));
+    });
+    let output = run_with_origin(
+        &server,
+        "git@bitbucket.org:acme/app.git.git",
+        &["pr", "list"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    prs.assert();
+}

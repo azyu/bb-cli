@@ -147,7 +147,8 @@ pub fn parse_bitbucket_path(raw_path: &str) -> Option<(String, String)> {
     let path = path.strip_suffix('/').unwrap_or(path);
     let mut parts = path.split('/');
     let workspace = parts.next()?.trim();
-    let repo = parts.next()?.trim().trim_end_matches(".git");
+    let repo = parts.next()?.trim();
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
     if parts.next().is_some() || workspace.is_empty() || repo.is_empty() {
         return None;
     }
@@ -213,6 +214,21 @@ mod tests {
             assert_eq!(
                 parse_bitbucket_remote(remote),
                 Some(("acme".into(), "widgets".into())),
+                "{remote}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_remote_strips_only_one_git_suffix() {
+        for remote in [
+            "git@bitbucket.org:acme/app.git.git",
+            "ssh://git@bitbucket.org/acme/app.git.git",
+            "https://bitbucket.org/acme/app.git.git/",
+        ] {
+            assert_eq!(
+                parse_bitbucket_remote(remote),
+                Some(("acme".into(), "app.git".into())),
                 "{remote}"
             );
         }

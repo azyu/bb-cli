@@ -59,7 +59,7 @@
 - Repo-scoped commands may infer missing `--workspace` and `--repo` from local Git `remote.origin.url`.
 - `repo list` and `snippet` use `--workspace` alone and can infer it from the same remote.
 - Match the exact Git host case-insensitively. Keep HTTPS and SSH support for `bitbucket.org`. Accept `ssh.bitbucket.org` and `altssh.bitbucket.org` only for scp-style SSH remotes and `ssh://` URLs with an optional port.
-- Require exactly 2 nonempty path components, workspace and repository. Reject extra components even if URL normalization would remove them. Strip the optional `.git` suffix from the repository.
+- Require exactly 2 nonempty path components, workspace and repository. Reject extra components even if URL normalization would remove them. Strip at most one `.git` suffix from the repository.
 - Explicit CLI flags always win over inferred values.
 - `-R`/`--repository <workspace>/<repo>` supplies both values for repo-scoped commands, takes precedence over local Git inference, and conflicts with explicit `--workspace` or `--repo`.
 - Show the repository selector for `repo` operations on a single repository and for `branch`, `tag`, `pr`, `pipeline`, `deployment` and `commit`. Keep both flag positions valid. Hide and reject it for `repo list`.

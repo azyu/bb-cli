@@ -8,7 +8,7 @@ This document is the contract baseline for `bb` command behavior.
 - Profile source: config file (`BB_CONFIG_PATH` override supported)
 - Auth: per-profile token with optional Basic auth username (`--username` / `BITBUCKET_USERNAME`) and Bearer fallback
 - Versioning: SemVer + short git hash build metadata (e.g. `0.0.1+abc1234`)
-- In addition to the `bitbucket.org` examples below, `bb` infers the workspace and repository from these SSH origins. The `.git` suffix is optional for all supported origins. An `ssh://` URL can include a port, as in `ssh.bitbucket.org:22` or `altssh.bitbucket.org:443`.
+- In addition to the `bitbucket.org` examples below, `bb` infers the workspace and repository from these SSH origins. The `.git` suffix is optional for all supported origins. `bb` removes only one `.git` suffix, so `app.git.git` selects `app.git`. An `ssh://` URL can include a port, as in `ssh.bitbucket.org:22` or `altssh.bitbucket.org:443`.
   - `git@ssh.bitbucket.org:<workspace>/<repo>.git`
   - `ssh://git@ssh.bitbucket.org/<workspace>/<repo>.git`
   - `git@altssh.bitbucket.org:<workspace>/<repo>.git`
