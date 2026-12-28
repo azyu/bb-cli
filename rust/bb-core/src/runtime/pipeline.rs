@@ -165,7 +165,7 @@ fn handle_pipeline_list<O: Write>(
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
     let client = client_from_profile(request.profile.as_deref())?;
     let path = format!("/repositories/{workspace}/{repo}/pipelines");
-    let values = if let Some(commit) = &request.commit {
+    let mut values = if let Some(commit) = &request.commit {
         // Cloud's exact hash filter splits builds of the same commit by letter case.
         // Cloud also stored a 12-character hash for some older builds.
         let limit = (!request.all).then_some(request.limit.unwrap_or(10));
@@ -181,6 +181,7 @@ fn handle_pipeline_list<O: Write>(
     } else {
         client.get_page(&path, &query)?.0
     };
+    values.iter_mut().for_each(remove_variables);
 
     match output {
         ListOutput::Json => print_json_list(stdout, &values, json_fields.as_deref()),
@@ -211,12 +212,13 @@ fn handle_pipeline_get<O: Write>(
     let client = client_from_profile(request.profile.as_deref())?;
     let (_, pipeline_uuid) = resolve_pipeline_selector(&client, &workspace, &repo, &selector)?;
     let query = collect_query([("fields", request.fields.as_deref())]);
-    let value = client.request_value(
+    let mut value = client.request_value(
         Method::GET,
         &format!("/repositories/{workspace}/{repo}/pipelines/{pipeline_uuid}"),
         &query,
         None,
     )?;
+    remove_variables(&mut value);
 
     match output {
         WriteOutput::Json => print_json_object(stdout, &value, json_fields.as_deref()),
@@ -263,12 +265,28 @@ fn handle_pipeline_steps<O: Write>(
     }
 }
 
+fn remove_variables(pipeline: &mut Value) {
+    if let Some(fields) = pipeline.as_object_mut() {
+        fields.remove("variables");
+    }
+}
+
 /// Bitbucket repeats registry credentials in an undocumented `image.auth` object,
-/// which also holds the AWS keys for ECR images.
-fn remove_image_credentials(step: &mut Value) {
-    if let Some(image) = step.get_mut("image").and_then(Value::as_object_mut) {
-        image.remove("password");
-        image.remove("auth");
+/// which also holds the AWS keys for ECR images. The YAML format puts these keys in `image.aws`
+/// and allows the same image options for service containers. Bitbucket documents no response
+/// shape for services, so this checks `image` objects at any depth.
+fn remove_image_credentials(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            if let Some(image) = fields.get_mut("image").and_then(Value::as_object_mut) {
+                for secret in ["password", "auth", "aws"] {
+                    image.remove(secret);
+                }
+            }
+            fields.values_mut().for_each(remove_image_credentials);
+        }
+        Value::Array(items) => items.iter_mut().for_each(remove_image_credentials),
+        _ => {}
     }
 }
 
@@ -282,6 +300,11 @@ fn handle_pipeline_step<O: Write>(
         request.positional_selector.as_deref(),
     )?;
     let (step, step_uuid) = normalize_uuid_arg("--step", request.step.as_deref())?;
+    if bare_uuid(&step).is_none() {
+        return Err(CliError::InvalidInput(
+            "--step must be a Bitbucket UUID".into(),
+        ));
+    }
     // Resolve numeric builds only after validating the action's output and nested IDs.
     let target = || -> Result<_, CliError> {
         let (workspace, repo) = context::resolve_repo_target(
@@ -591,8 +614,8 @@ fn run_json(request: &PipelineRunRequest, stdin: &mut impl Read) -> Result<Value
     let mut value = client.run_pipeline(&path, body)?;
     if let Some(variables) = variables {
         value = variable_run_summary(&value, &variables)?;
-    } else if let Some(fields) = value.as_object_mut() {
-        fields.remove("variables");
+    } else {
+        remove_variables(&mut value);
     }
     Ok(value)
 }

@@ -2945,6 +2945,36 @@ fn pipeline_get_json_reads_config_and_calls_server() {
 }
 
 #[test]
+fn pipeline_get_and_list_json_omit_variables() {
+    let server = MockServer::start();
+    let expected = json!({"uuid":"{pipe-1}", "build_number":17, "has_variables":true});
+    let mut pipeline = expected.clone();
+    pipeline["variables"] = json!([{"key":"TOKEN","value":"quiet-canary"}]);
+    let get = server.mock(|when, then| {
+        when.method(GET)
+            .path(format!("{PIPELINES_PATH}/%7Bpipe-1%7D"));
+        then.json_body(pipeline.clone());
+    });
+    let list = server.mock(|when, then| {
+        when.method(GET).path(PIPELINES_PATH);
+        then.json_body(json!({"values":[pipeline]}));
+    });
+    for (args, expected) in [
+        (&["pipeline", "get", "{pipe-1}"][..], expected.clone()),
+        (&["pipeline", "list"], json!([expected])),
+    ] {
+        let output = run_write(&server, args, "json");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            expected
+        );
+    }
+    get.assert();
+    list.assert();
+}
+
+#[test]
 fn pipeline_get_build_json_resolves_uuid_from_server() {
     let server = MockServer::start();
     let lookup = server.mock(|when, then| {
