@@ -156,8 +156,19 @@ fn handle_pr_list<O: Write, E: Write>(
         }
         query.push(("state".to_string(), state));
     }
+    let mut q = optional_trimmed(request.q.as_deref()).map(str::to_string);
+    if let Some(filter) = &mut q
+        && !query.is_empty()
+    {
+        // Bitbucket ignores `state` parameters when `q` is present.
+        let states: Vec<_> = query
+            .drain(..)
+            .map(|(_, state)| format!(r#"state="{state}""#))
+            .collect();
+        *filter = format!("({}) AND ({filter})", states.join(" OR "));
+    }
     query.extend(collect_query([
-        ("q", request.q.as_deref()),
+        ("q", q.as_deref()),
         ("sort", request.sort.as_deref()),
         ("fields", request.fields.as_deref()),
     ]));

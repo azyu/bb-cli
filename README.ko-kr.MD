@@ -424,7 +424,7 @@ bb completion zsh
 | `bb skill` | 코딩 에이전트용 skill(Markdown) 출력. 설치된 `bb` 버전과 내용이 일치 |
 
 > [!NOTE]
-> - `bb pr list`는 기본적으로 열린 PR만 표시합니다. 여러 상태를 함께 조회하려면 `bb pr list --state MERGED --state SUPERSEDED`처럼 `--state`를 반복하세요. 모든 페이지를 조회하려면 `--all`을 추가하세요.
+> - `bb pr list`는 기본적으로 열린 PR만 표시합니다. 여러 상태를 함께 조회하려면 `bb pr list --state MERGED --state SUPERSEDED`처럼 `--state`를 반복하세요. 모든 페이지를 조회하려면 `--all`을 추가하세요. `--q`만 쓰면 닫힌 PR도 검색합니다. 열린 PR만 조회하려면 `--state OPEN`을 함께 쓰세요.
 > - 포크에서 PR을 만들 때는 `-R`로 대상 저장소를 지정하세요. 포크는 `--source-repo`로 지정합니다. `--source-repo`를 쓰면 대상 저장소를 반드시 지정해야 합니다. 초안으로 만들려면 `--draft`를 추가하세요. 리뷰어마다 `--reviewer <UUID>`를 한 번씩 쓰세요. 이 옵션을 생략하면 CLI는 리뷰어를 보내지 않습니다. Bitbucket이 기본 리뷰어를 추가한다고 가정하지 마세요. 기본 리뷰어는 `bb api repositories/<workspace>/<repo>/effective-default-reviewers --paginate`로 확인하세요. PR 작성자는 빼세요. Bitbucket은 작성자를 리뷰어로 지정한 요청을 거부합니다.
 > - 소스 저장소, 소스 브랜치, 대상 브랜치가 모두 같은 열린 PR이 이미 있으면 `bb pr create`는 PR을 만들지 않습니다. 종료 코드 1을 반환하고 기존 PR의 ID와 URL을 표시합니다. 기존 PR의 제목, 설명, 브랜치는 `bb pr update <id>`로 수정하세요.
 > - `bb pr merge --help`에서 `--strategy`에 쓸 수 있는 값을 확인하세요. 이 옵션을 생략하면 Bitbucket의 기본 병합 전략을 사용합니다.

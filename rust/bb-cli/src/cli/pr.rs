@@ -105,11 +105,11 @@ pub(super) struct PrListArgs {
         value_parser = parse_positive_usize
     )]
     pub(super) limit: Option<usize>,
-    /// Filter by OPEN (default), MERGED, DECLINED or SUPERSEDED. Repeat --state to include multiple states
+    /// Filter by OPEN (default without --q), MERGED, DECLINED or SUPERSEDED. Repeat --state to include multiple states
     #[arg(long = "state", value_name = "STATE")]
     pub(super) states: Vec<String>,
     #[arg(long)]
-    /// Bitbucket Cloud API filter expression
+    /// Bitbucket Cloud API filter expression. Searches every state unless you add --state
     pub(super) q: Option<String>,
     #[arg(long)]
     /// Bitbucket Cloud API sort expression
