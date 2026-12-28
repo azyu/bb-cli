@@ -146,6 +146,7 @@
 ## Commit Reviews
 - Address a commit by an explicit hexadecimal SHA-1 or prefix. Validate repository segments and positive comment and reply IDs before HTTP. Commit reviews use the commit endpoints independently of PR reviews.
 - Require HTTP 200 for each comment page and detail. Follow `next` only with `--all`. Preserve deleted parents and partial responses. Reject conflicting comment IDs and commit hashes. Match abbreviated hashes as case-insensitive prefixes.
+- Before each commit review write with fewer than 40 hash characters, GET the commit once without following redirects. Require a 40-character hash that starts with the given value, ignoring case. Send the write to the full hash. On any other result, exit 1 without the write. A 40-character hash needs no lookup.
 - Preserve nonblank UTF-8 comment text verbatim in `content.raw`. Only creation accepts `parent.id`. POST requires HTTP 201 and accepts an empty body. PUT requires HTTP 200 with the comment. Report `Location` when available without fetching it.
 - Send no body for approval, approval removal or comment deletion. Require HTTP 200 with `approved: true` for approval and HTTP 204 for both deletes. Never follow a redirect or retry a commit review write.
 

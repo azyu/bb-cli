@@ -236,7 +236,7 @@ bb commit approve --commit 110daa97
 
 새 댓글을 쓰려면 `--parent`를 생략하세요. `--input -`는 stdin에서 UTF-8 텍스트를 읽습니다. 마지막 줄바꿈도 그대로 전송합니다. 댓글 작성과 수정에 성공하면 HTTP 201 응답의 본문이 비어 있을 수 있습니다. 이때 `--output json`은 `ok: true`와 `location`을 표시합니다. 링크가 없으면 `location`은 `null`입니다. 쓰기 요청을 다시 보내기 전에 커밋을 확인하세요.
 
-`bb commit comment delete`는 `--comment-id`로 지정한 댓글을 확인 없이 삭제합니다. `bb commit unapprove`는 본인의 커밋 승인을 취소합니다. PR 승인에는 영향을 주지 않습니다.
+`bb commit comment delete`는 `--comment-id`로 지정한 댓글을 확인 없이 삭제합니다. `bb commit unapprove`는 본인의 커밋 승인을 취소합니다. PR 승인에는 영향을 주지 않습니다. 댓글이나 승인을 쓸 때는 가급적 40자 해시를 쓰세요. 더 짧은 해시를 쓰면 CLI가 먼저 커밋을 조회합니다. 해시 대신 브랜치 이름과 일치하면 쓰지 않고 멈춥니다.
 
 #### Code Insights 리포트에 주석 추가
 
@@ -582,7 +582,7 @@ bb auth status --profile work
 | `bb commit status list/get/create/update` | `read:repository` |
 | [`bb commit comment list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit approve` | `read:repository:bitbucket`, `write:repository:bitbucket` |
-| `bb commit unapprove` | `write:repository:bitbucket` |
+| `bb commit unapprove` | `write:repository:bitbucket`. 짧은 해시에는 `read:repository:bitbucket`도 필요 |
 | `bb api` | 호출하는 엔드포인트에 따라 다름 |
 | `bb completion`, `bb version`, `bb skill` | 필요 없음 |
 

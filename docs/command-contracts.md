@@ -1149,6 +1149,8 @@ Shared flags for every `bb commit status` subcommand:
 
 Specify a hexadecimal SHA-1 or prefix with `--commit <SHA>`. A comment ID is a positive integer from the selected commit. These commands do not use a PR ID.
 
+Bitbucket also accepts branch names in the commit path. A short hash such as `feed` can therefore select a branch with that name. Before `create`, `update`, `delete`, `approve` or `unapprove` with fewer than 40 characters, the CLI reads the commit. It sends the write to the full hash only if that hash starts with the given value, ignoring case. Otherwise the command exits 1 without a write. A 40-character hash needs no extra request. Reads send the given value unchanged. Output names the commit as given.
+
 | Command after `bb commit comment` | Behavior |
 |---|---|
 | `list` | List general and inline comments, oldest first by default. Pass `--q`, `--sort` and `--fields` to Bitbucket. Use `--all` to follow every `next` link. Include `next` when combining `--fields` with `--all`. |
@@ -1165,10 +1167,11 @@ Specify a hexadecimal SHA-1 or prefix with `--commit <SHA>`. A comment ID is a p
 
 ### `bb commit approve` and `bb commit unapprove`
 
-Use the same repository selectors and `--commit <SHA>` as for comments. These commands affect only the authenticated user's approval of the selected commit. Bitbucket requires explicit repository access.
+Use the same repository selectors and `--commit <SHA>` as for comments. These commands affect only the authenticated user's approval of the selected commit. Bitbucket requires explicit repository access. A short hash follows the lookup rule for comment writes.
 
 - `approve` sends a bodyless POST. HTTP 200 must return a participant with `approved: true`. Its `state` is usually `null`. The default text confirms the commit hash. `--output json` returns the participant.
 - `unapprove` sends a bodyless DELETE. Only HTTP 204 confirms removal. Text names the commit. JSON returns `{"commit":"110daa97","action":"unapproved","ok":true}`.
+- Neither command can be repeated. A second `approve` returns HTTP 409. A second `unapprove` returns HTTP 404. Both exit 1.
 - For all commit reviews, missing or invalid identifiers, blank messages, unreadable input and unsupported output modes exit 1 before HTTP. Incompatible flags exit 2. API errors and unexpected responses exit 1. Writes never follow redirects or retry. Check the commit before resubmitting an unconfirmed write.
 
 ## `bb completion`

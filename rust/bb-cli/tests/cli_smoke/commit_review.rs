@@ -1,15 +1,37 @@
 use super::*;
 use serde_json::Value;
 
+const SHORT: &str = "110daa97";
+const SHA: &str = "110daa97c3f0e1b2a4d5968778695a4b3c2d1e0f";
+const COMMIT: &str = "/2.0/repositories/acme/widgets/commit/110daa97";
 const COMMENTS: &str = "/2.0/repositories/acme/widgets/commit/110daa97/comments";
 const COMMENT: &str = "/2.0/repositories/acme/widgets/commit/110daa97/comments/7";
-const APPROVE: &str = "/2.0/repositories/acme/widgets/commit/110daa97/approve";
+const SAVE_COMMENTS: &str =
+    "/2.0/repositories/acme/widgets/commit/110daa97c3f0e1b2a4d5968778695a4b3c2d1e0f/comments";
+const SAVE_COMMENT: &str =
+    "/2.0/repositories/acme/widgets/commit/110daa97c3f0e1b2a4d5968778695a4b3c2d1e0f/comments/7";
+const APPROVE: &str =
+    "/2.0/repositories/acme/widgets/commit/110daa97c3f0e1b2a4d5968778695a4b3c2d1e0f/approve";
 
+fn review_commit(
+    server: &MockServer,
+    args: &[&str],
+    commit: &str,
+    mode: &str,
+) -> std::process::Output {
+    run_write(
+        server,
+        &[&["commit"], args, &["--commit", commit]].concat(),
+        mode,
+    )
+}
+
+/// Reads use a prefix. Writes use the full hash, so they need no commit lookup.
 fn review(server: &MockServer, args: &[&str], mode: &str) -> std::process::Output {
-    let mut command = vec!["commit"];
-    command.extend_from_slice(args);
-    command.extend(["--commit", "110daa97"]);
-    run_write(server, &command, mode)
+    let read = args
+        .iter()
+        .any(|arg| matches!(*arg, "list" | "get" | "view"));
+    review_commit(server, args, if read { SHORT } else { SHA }, mode)
 }
 
 fn success(server: &MockServer, args: &[&str], mode: &str) -> String {
@@ -141,12 +163,12 @@ fn create_accepts_an_empty_201_without_fetching_location() {
     let content = "  첫 줄\r\n  second line  \n";
     let create = server.mock(|when, then| {
         when.method(POST)
-            .path(COMMENTS)
+            .path(SAVE_COMMENTS)
             .header("authorization", "Bearer token-123")
             .header("content-type", "application/json")
             .matches(|req| query_is(req, &[]))
             .json_body(json!({"content":{"raw":content},"parent":{"id":3}}));
-        then.status(201).header("location", COMMENT);
+        then.status(201).header("location", SAVE_COMMENT);
     });
     let other = server.mock(|_, then| {
         then.status(500);
@@ -154,11 +176,11 @@ fn create_accepts_an_empty_201_without_fetching_location() {
     let reply = ["comment", "create", "--body", content, "--parent", "3"];
     assert_eq!(
         as_json(&server, &reply),
-        json!({"commit":"110daa97","action":"created","ok":true,"location":COMMENT})
+        json!({"commit":SHA,"action":"created","ok":true,"location":SAVE_COMMENT})
     );
     assert_eq!(
         success(&server, &reply, "text"),
-        format!("Created comment on commit 110daa97\nLocation: {COMMENT}\n")
+        format!("Created comment on commit {SHA}\nLocation: {SAVE_COMMENT}\n")
     );
     create.assert_hits(2);
     other.assert_hits(0);
@@ -173,8 +195,8 @@ fn plain_text_stdin_and_file_preserve_whitespace_and_return_saved_objects() {
     fs::write(&file, content).unwrap();
     let item = json!({"type":"commit_comment","id":7,"content":{"raw":content},"extra":true});
     for (method, path, status, action, input) in [
-        (POST, COMMENTS, 201, "create", "-"),
-        (PUT, COMMENT, 200, "edit", file.to_str().unwrap()),
+        (POST, SAVE_COMMENTS, 201, "create", "-"),
+        (PUT, SAVE_COMMENT, 200, "edit", file.to_str().unwrap()),
     ] {
         let write = server.mock(|when, then| {
             when.method(method)
@@ -191,7 +213,7 @@ fn plain_text_stdin_and_file_preserve_whitespace_and_return_saved_objects() {
             "comment",
             action,
             "--commit",
-            "110daa97",
+            SHA,
             "--input",
             input,
             "--output",
@@ -226,30 +248,32 @@ fn approvals_and_comment_deletion_use_bodyless_commit_endpoints() {
         then.status(204);
     });
     let delete = server.mock(|when, then| {
-        when.method(DELETE).path(COMMENT).matches(no_query_or_body);
+        when.method(DELETE)
+            .path(SAVE_COMMENT)
+            .matches(no_query_or_body);
         then.status(204);
     });
     let remove = ["comment", "delete", "--comment-id", "7"];
     assert_eq!(as_json(&server, &["approve"]), participant);
     assert_eq!(
         success(&server, &["approve"], "text"),
-        "Approved commit 110daa97\n"
+        format!("Approved commit {SHA}\n")
     );
     assert_eq!(
         as_json(&server, &["unapprove"]),
-        json!({"commit":"110daa97","action":"unapproved","ok":true})
+        json!({"commit":SHA,"action":"unapproved","ok":true})
     );
     assert_eq!(
         success(&server, &["unapprove"], "text"),
-        "Removed approval from commit 110daa97\n"
+        format!("Removed approval from commit {SHA}\n")
     );
     assert_eq!(
         as_json(&server, &remove),
-        json!({"commit":"110daa97","comment_id":7,"action":"deleted","ok":true})
+        json!({"commit":SHA,"comment_id":7,"action":"deleted","ok":true})
     );
     assert_eq!(
         success(&server, &remove, "text"),
-        "Deleted comment #7 on commit 110daa97\n"
+        format!("Deleted comment #7 on commit {SHA}\n")
     );
     approve.assert_hits(2);
     unapprove.assert_hits(2);
@@ -272,12 +296,12 @@ fn writes_require_the_original_status_and_never_retry_or_follow_redirects() {
         200, 201, 202, 204, 301, 302, 303, 307, 308, 403, 404, 429, 500,
     ] {
         for (args, method, path, expected) in [
-            (CREATE, POST, COMMENTS, 201),
-            (UPDATE, PUT, COMMENT, 200),
+            (CREATE, POST, SAVE_COMMENTS, 201),
+            (UPDATE, PUT, SAVE_COMMENT, 200),
             (
                 &["comment", "delete", "--comment-id", "7"],
                 DELETE,
-                COMMENT,
+                SAVE_COMMENT,
                 204,
             ),
             (&["approve"], POST, APPROVE, 200),
@@ -313,30 +337,37 @@ fn writes_require_the_original_status_and_never_retry_or_follow_redirects() {
 #[test]
 fn success_status_with_an_unconfirmed_write_body_is_an_error() {
     for (args, method, path, status, body) in [
-        (CREATE, POST, COMMENTS, 201, r#"{"id":0}"#),
+        (CREATE, POST, SAVE_COMMENTS, 201, r#"{"id":0}"#),
         (
             CREATE,
             POST,
-            COMMENTS,
+            SAVE_COMMENTS,
+            201,
+            r#"{"content":{"raw":"text"}}"#,
+        ),
+        (
+            CREATE,
+            POST,
+            SAVE_COMMENTS,
             201,
             r#"{"type":"pullrequest_comment","id":7}"#,
         ),
         (
             CREATE,
             POST,
-            COMMENTS,
+            SAVE_COMMENTS,
             201,
             r#"{"error":{"message":"denied"}}"#,
         ),
-        (UPDATE, PUT, COMMENT, 200, r#"{"id":8}"#),
+        (UPDATE, PUT, SAVE_COMMENT, 200, r#"{"id":8}"#),
         (
             UPDATE,
             PUT,
-            COMMENT,
+            SAVE_COMMENT,
             200,
             r#"{"id":7,"commit":{"hash":"deadbeef"}}"#,
         ),
-        (UPDATE, PUT, COMMENT, 200, "{"),
+        (UPDATE, PUT, SAVE_COMMENT, 200, "{"),
         (&["approve"], POST, APPROVE, 200, ""),
         (&["approve"], POST, APPROVE, 200, "{}"),
         (&["approve"], POST, APPROVE, 200, r#"{"approved":false}"#),
@@ -549,7 +580,13 @@ fn invalid_selectors_and_content_fail_before_http() {
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
         assert!(output.stdout.is_empty() && !output.stderr.is_empty());
     }
-    for args in [&["approve"][..], CREATE, UPDATE] {
+    for args in [
+        &["approve"][..],
+        &["unapprove"],
+        &["comment", "delete", "--comment-id", "7"],
+        CREATE,
+        UPDATE,
+    ] {
         assert_eq!(review(&server, args, "table").status.code(), Some(1));
     }
     any.assert_hits(0);
@@ -563,13 +600,13 @@ fn empty_results_and_missing_location_do_not_trigger_another_request() {
         then.json_body(json!({"values":[]}));
     });
     let post = server.mock(|when, then| {
-        when.method(POST).path(COMMENTS);
+        when.method(POST).path(SAVE_COMMENTS);
         then.status(201);
     });
     assert_eq!(as_json(&server, &["comment", "list"]), json!([]));
     assert_eq!(
         as_json(&server, CREATE),
-        json!({"commit":"110daa97","action":"created","ok":true,"location":null})
+        json!({"commit":SHA,"action":"created","ok":true,"location":null})
     );
     empty.assert();
     post.assert();
@@ -583,18 +620,125 @@ fn an_empty_201_does_not_expose_credentials_in_location() {
     ] {
         let server = MockServer::start();
         let write = server.mock(|when, then| {
-            when.method(POST).path(COMMENTS);
+            when.method(POST).path(SAVE_COMMENTS);
             then.status(201).header("location", location);
         });
         assert_eq!(
             as_json(&server, CREATE),
-            json!({"commit":"110daa97","action":"created","ok":true,"location":null})
+            json!({"commit":SHA,"action":"created","ok":true,"location":null})
         );
         assert_eq!(
             success(&server, CREATE, "text"),
-            "Created comment on commit 110daa97\n"
+            format!("Created comment on commit {SHA}\n")
         );
         write.assert_hits(2);
+    }
+}
+
+#[test]
+fn list_accepts_items_without_an_id_only_with_fields() {
+    let server = MockServer::start();
+    let items = json!([{"content":{"raw":"detail"}}]);
+    let partial = server.mock(|when, then| {
+        when.method(GET)
+            .path(COMMENTS)
+            .matches(|req| query_is(req, &[("fields", "values.content.raw")]));
+        then.json_body(json!({"values":items}));
+    });
+    let full = server.mock(|when, then| {
+        when.method(GET).path(COMMENTS).matches(no_query_or_body);
+        then.json_body(json!({"values":items}));
+    });
+    let fields = ["comment", "list", "--fields", "values.content.raw"];
+    assert_eq!(as_json(&server, &fields), items);
+    let output = review(&server, &["comment", "list"], "json");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    partial.assert();
+    full.assert();
+}
+
+const DELETE_COMMENT: &[&str] = &["comment", "delete", "--comment-id", "7"];
+
+#[test]
+fn writes_resolve_a_short_hash_and_send_the_full_hash() {
+    for (args, method, path, status, body) in [
+        (
+            &["approve"][..],
+            "POST",
+            APPROVE,
+            200,
+            r#"{"approved":true}"#,
+        ),
+        (&["unapprove"], "DELETE", APPROVE, 204, ""),
+        (CREATE, "POST", SAVE_COMMENTS, 201, r#"{"id":7}"#),
+        (UPDATE, "PUT", SAVE_COMMENT, 200, r#"{"id":7}"#),
+        (DELETE_COMMENT, "DELETE", SAVE_COMMENT, 204, ""),
+    ] {
+        let server = MockServer::start();
+        let lookup = server.mock(|when, then| {
+            when.method(GET)
+                .path("/2.0/repositories/acme/widgets/commit/110DAA97")
+                .matches(no_query_or_body);
+            then.json_body(json!({"type":"commit","hash":SHA}));
+        });
+        let write = server.mock(|when, then| {
+            when.method(method).path(path);
+            then.status(status).body(body);
+        });
+        let output = review_commit(&server, args, "110DAA97", "text");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("commit 110DAA97"));
+        lookup.assert();
+        write.assert();
+        // A full hash needs no lookup.
+        let output = review(&server, args, "text");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        lookup.assert();
+        write.assert_hits(2);
+    }
+}
+
+#[test]
+fn an_unconfirmed_short_hash_stops_every_write() {
+    for (status, body) in [
+        (
+            200,
+            json!({"type":"commit","hash":"feed0000c3f0e1b2a4d5968778695a4b3c2d1e0f"}),
+        ),
+        (200, json!({"type":"commit","hash":"110daa97c3f0"})),
+        (200, json!({"type":"commit"})),
+        (302, json!({"type":"commit","hash":SHA})),
+        (404, json!({"error":{"message":"Commit not found"}})),
+    ] {
+        for args in [
+            &["approve"][..],
+            &["unapprove"],
+            CREATE,
+            UPDATE,
+            DELETE_COMMENT,
+        ] {
+            let server = MockServer::start();
+            let lookup = server.mock(|when, then| {
+                when.method(GET).path(COMMIT);
+                then.status(status)
+                    .header("location", "/elsewhere")
+                    .json_body(body.clone());
+            });
+            let other = server.mock(|_, then| {
+                then.json_body(json!({"id":7,"approved":true,"hash":SHA}));
+            });
+            let output = review_commit(&server, args, SHORT, "json");
+            if status == 200 {
+                assert_eq!(output.status.code(), Some(1), "{output:?}");
+                let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+                let message = value["error"]["message"].as_str().unwrap();
+                assert!(message.contains("40-character"), "{message}");
+            } else {
+                assert_write_error(&output, "json", status);
+            }
+            lookup.assert();
+            other.assert_hits(0);
+        }
     }
 }
 

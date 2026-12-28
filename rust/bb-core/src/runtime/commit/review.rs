@@ -9,9 +9,12 @@ use super::super::support::{
     review_id,
 };
 use super::{matches_sha, valid_sha};
+use crate::client::Client;
 use crate::{
     CliError, CommitReviewAction, CommitReviewRequest, ListOutput, WriteOutput, context, render,
 };
+
+const FULL_SHA_LEN: usize = 40;
 
 fn comment_body(
     content: Option<&str>,
@@ -55,6 +58,25 @@ fn is_comment(value: &Value, commit: &str, expected: Option<u64>, partial: bool)
         }
 }
 
+/// The commit path for a write. Bitbucket also resolves branch names in this path, so a short
+/// hash such as `feed` can select the tip of a branch. Only a full hash is safe to write to.
+fn write_path(client: &Client, commits: &str, commit: &str) -> Result<String, CliError> {
+    if commit.len() == FULL_SHA_LEN {
+        return Ok(format!("{commits}/{commit}"));
+    }
+    let value = client.get_for_update(&format!("{commits}/{commit}"))?;
+    match value["hash"].as_str() {
+        Some(hash)
+            if hash.len() == FULL_SHA_LEN && valid_sha(hash) && matches_sha(hash, commit) =>
+        {
+            Ok(format!("{commits}/{hash}"))
+        }
+        _ => Err(CliError::Internal(format!(
+            "Bitbucket did not resolve {commit} to a commit with that hash prefix. A branch can have the same name. Nothing was written. Pass the 40-character hash"
+        ))),
+    }
+}
+
 pub(super) fn handle_review(
     request: &CommitReviewRequest,
     stdin: &mut impl Read,
@@ -68,7 +90,8 @@ pub(super) fn handle_review(
     }
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
-    let base = format!("/repositories/{workspace}/{repo}/commit/{commit}");
+    let commits = format!("/repositories/{workspace}/{repo}/commit");
+    let base = format!("{commits}/{commit}");
     let client = || client_from_profile(request.profile.as_deref());
     match &request.action {
         CommitReviewAction::List {
@@ -147,8 +170,10 @@ pub(super) fn handle_review(
             if let Some(id) = parent {
                 body["parent"] = json!({"id":id});
             }
+            let client = client()?;
+            let base = write_path(&client, &commits, commit)?;
             let result =
-                client()?.write_commit_comment(Method::POST, &format!("{base}/comments"), body)?;
+                client.write_commit_comment(Method::POST, &format!("{base}/comments"), body)?;
             return write_saved_comment(stdout, output, commit, None, result);
         }
         CommitReviewAction::Update {
@@ -159,8 +184,10 @@ pub(super) fn handle_review(
             let output = parse_write_output(&request.output)?;
             let id = review_id("--comment-id", comment_id.as_deref())?;
             let body = comment_body(content.as_deref(), input.as_deref(), stdin)?;
+            let client = client()?;
+            let base = write_path(&client, &commits, commit)?;
             // Cloud documents HTTP 201, but it returns 200 with the comment (checked 2026-12-27).
-            let comment = match client()?.request_object(
+            let comment = match client.request_object(
                 Method::PUT,
                 &format!("{base}/comments/{id}"),
                 &[],
@@ -182,7 +209,9 @@ pub(super) fn handle_review(
         CommitReviewAction::Delete { comment_id } => {
             let output = parse_write_output(&request.output)?;
             let id = review_id("--comment-id", comment_id.as_deref())?;
-            client()?.delete_without_redirects(
+            let client = client()?;
+            let base = write_path(&client, &commits, commit)?;
+            client.delete_without_redirects(
                 &format!("{base}/comments/{id}"),
                 StatusCode::NO_CONTENT,
             )?;
@@ -198,7 +227,9 @@ pub(super) fn handle_review(
         }
         CommitReviewAction::Approve => {
             let output = parse_write_output(&request.output)?;
-            let participant = match client()?.request_object(
+            let client = client()?;
+            let base = write_path(&client, &commits, commit)?;
+            let participant = match client.request_object(
                 Method::POST,
                 &format!("{base}/approve"),
                 &[],
@@ -231,8 +262,9 @@ pub(super) fn handle_review(
         }
         CommitReviewAction::Unapprove => {
             let output = parse_write_output(&request.output)?;
-            client()?
-                .delete_without_redirects(&format!("{base}/approve"), StatusCode::NO_CONTENT)?;
+            let client = client()?;
+            let base = write_path(&client, &commits, commit)?;
+            client.delete_without_redirects(&format!("{base}/approve"), StatusCode::NO_CONTENT)?;
             if output == WriteOutput::Json {
                 return render::print_json(
                     stdout,

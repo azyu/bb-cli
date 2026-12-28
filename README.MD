@@ -236,7 +236,7 @@ bb commit approve --commit 110daa97
 
 For a new thread, omit `--parent`. Use `--input -` to read plain UTF-8 text from stdin, including trailing newlines. Both creation and updates can succeed with HTTP 201 and an empty body. In that case, `--output json` includes `ok: true` and a nullable `location`. Check the commit before retrying a write.
 
-`bb commit comment delete` deletes the selected `--comment-id` without prompting. `bb commit unapprove` withdraws your approval of the commit. PR approvals are separate.
+`bb commit comment delete` deletes the selected `--comment-id` without prompting. `bb commit unapprove` withdraws your approval of the commit. PR approvals are separate. For comment and approval writes, prefer the 40-character hash. The CLI looks up a shorter hash first and stops if a branch name matches instead.
 
 #### Add findings to a Code Insights report
 
@@ -582,7 +582,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb commit status list/get/create/update` | `read:repository` |
 | [`bb commit comment list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit approve` | `read:repository:bitbucket`, `write:repository:bitbucket` |
-| `bb commit unapprove` | `write:repository:bitbucket` |
+| `bb commit unapprove` | `write:repository:bitbucket` plus `read:repository:bitbucket` for a short hash |
 | `bb api` | Varies by endpoint |
 | `bb completion`, `bb version`, `bb skill` | None |
 
