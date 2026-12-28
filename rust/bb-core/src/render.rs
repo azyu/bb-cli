@@ -224,6 +224,8 @@ pub fn bash_completion_script() -> &'static str {
   fi
   local i choices group="" action="" sub=""
   for ((i=1; i<COMP_CWORD; i++)); do
+    # Bash 4+ splits --repo=value into three words.
+    if [[ "${COMP_WORDS[i+1]}" == "=" ]]; then ((i+=2)); continue; fi
     case "${COMP_WORDS[i]}" in
       -R|--repository|--profile|--workspace|--repo) ((i+=1)); continue;;
       --*=*|-R?*) continue;;

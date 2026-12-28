@@ -284,3 +284,62 @@ fn commit_report_completions_match_the_help_of_each_command() {
     }
     assert_completions(&cases);
 }
+
+#[test]
+fn ref_completions_match_the_help_of_each_command() {
+    let mut cases = vec![
+        case("bb branch li", "list"),
+        case("bb tag cr", "create"),
+        case("bb tag create --me", "--message"),
+        case("bb branch create --me", ""),
+        case("bb branch list --ta", ""),
+        case("bb branch delete --al", ""),
+    ];
+    for kind in ["branch", "tag"] {
+        for (action, output) in [
+            ("list", "table json"),
+            ("get", "text json"),
+            ("view", "text json"),
+            ("create", "text json"),
+            ("delete", "text json"),
+        ] {
+            let command = format!("bb {kind} {action}");
+            cases.push(options_case(&command));
+            cases.push(case(&format!("{command} --output "), output));
+        }
+    }
+    assert_completions(&cases);
+}
+
+#[test]
+fn global_options_before_the_action_accept_an_equals_sign() {
+    let mut cases = Vec::new();
+    for kind in ["branch", "tag"] {
+        for option in [
+            "--repo widgets",
+            "--repo=widgets",
+            "--repository=acme/widgets",
+        ] {
+            let (_, options) = options_case(&format!("bb {kind} list"));
+            cases.push((format!("bb {kind} {option} list --"), options));
+            cases.push(case(
+                &format!("bb {kind} {option} list --output "),
+                "table json",
+            ));
+            cases.push(case(&format!("bb {kind} {option} cr"), "create"));
+        }
+    }
+    cases.extend([
+        case("bb --profile=work tag create --me", "--message"),
+        case(
+            "bb branch --workspace=acme --repo=widgets list --al",
+            "--all",
+        ),
+        case("bb commit --repo=widgets report get --co", "--commit"),
+        case("bb commit report --repo=widgets put --in", "--input"),
+        case("bb repo --workspace=acme list --so", "--sort"),
+        case("bb webhook --repo=widgets create --ur", "--url"),
+        case("bb pipeline --repo=widgets run --cu", "--custom"),
+    ]);
+    assert_completions(&cases);
+}
