@@ -5833,6 +5833,9 @@ mod commit_review;
 #[path = "cli_smoke/commit_annotations.rs"]
 mod commit_annotations;
 
+#[path = "cli_smoke/completions.rs"]
+mod completions;
+
 const REPORT_PATH: &str =
     "/2.0/repositories/acme/widgets/commit/110daa97/reports/pr-risk-tier-trial";
 
