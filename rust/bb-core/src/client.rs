@@ -181,9 +181,10 @@ impl Client {
             None => response,
         };
         let page_url = response.url().clone();
-        let bytes = response
-            .bytes()
-            .map_err(|_| CliError::Internal("could not read page".to_string()))?;
+        let bytes = response.bytes().map_err(|error| {
+            body_timeout(&error)
+                .unwrap_or_else(|| CliError::Internal("could not read page".to_string()))
+        })?;
         let invalid_page =
             || CliError::Internal("expected a JSON object with a values array".to_string());
         // Serde also accepts positional arrays for structs.
@@ -818,9 +819,7 @@ impl Client {
         follow_redirects: bool,
     ) -> Result<Response, CliError> {
         let upload = matches!(body, Some(RequestBody::Multipart(_)));
-        // Bitbucket code search reads with POST.
-        let write =
-            !matches!(method, Method::GET | Method::HEAD) && !url.path().ends_with("/codesearch");
+        let write = is_write(&method, &url);
         // Even a short error message can echo values from a sensitive request.
         let details = match body {
             _ if self.sensitive => ErrorDetails::Hide,
@@ -923,9 +922,33 @@ fn repair_report_path(url: &mut Url) {
     url.set_path(&path);
 }
 
+fn is_write(method: &Method, url: &Url) -> bool {
+    // Bitbucket code search reads with POST.
+    let search = method == Method::POST
+        && url.path_segments().is_some_and(|parts| {
+            matches!(
+                parts.collect::<Vec<_>>().as_slice(),
+                [.., "workspaces", _, "codesearch"]
+            )
+        });
+    !method.is_safe() && !search
+}
+
+fn timeout_message(limit: Duration) -> String {
+    format!("request timed out (limit: {} seconds)", limit.as_secs())
+}
+
+/// The error for a response body that stops before the request limit.
+fn body_timeout(error: &reqwest::Error) -> Option<CliError> {
+    error.is_timeout().then(|| CliError::Api {
+        status: 0,
+        body: timeout_message(REQUEST_TIMEOUT),
+    })
+}
+
 fn transport_message(error: reqwest::Error, limit: Duration) -> String {
     if error.is_timeout() {
-        format!("request timed out (limit: {} seconds)", limit.as_secs())
+        timeout_message(limit)
     } else {
         error.without_url().to_string()
     }
@@ -972,7 +995,13 @@ fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T, CliError> {
 fn copy_raw(mut source: impl Read, out: &mut impl Write) -> Result<(), CliError> {
     // A failed download must leave stdout untouched, including when it carries a JSON error.
     let mut spool = tempfile::tempfile()?;
-    std::io::copy(&mut source, &mut spool)?;
+    std::io::copy(&mut source, &mut spool).map_err(|error| {
+        error
+            .get_ref()
+            .and_then(|source| source.downcast_ref())
+            .and_then(body_timeout)
+            .unwrap_or_else(|| error.into())
+    })?;
     spool.seek(SeekFrom::Start(0))?;
     std::io::copy(&mut spool, out)?;
     Ok(())
@@ -1394,6 +1423,65 @@ mod tests {
         }
         let error = client.pipeline_log("/log", None).err().unwrap().message();
         assert!(error.contains("timed out"), "{error}");
+    }
+
+    #[test]
+    fn a_stalled_body_names_the_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            (0..2)
+                .map(|_| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let _ = stream.read(&mut [0; 1024]).unwrap();
+                    stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{")
+                        .unwrap();
+                    stream
+                })
+                .collect::<Vec<_>>()
+        });
+        let client = Client {
+            http: HttpClient::builder()
+                .timeout(Duration::from_millis(500))
+                .build()
+                .unwrap(),
+            ..Client::from_profile(&Profile {
+                base_url: url,
+                token: "token".into(),
+                ..Profile::default()
+            })
+            .unwrap()
+        };
+        let mut stdout = Vec::new();
+        for error in [
+            client.get_page("/items", &[]).unwrap_err(),
+            client.get_raw("/diff", &[], &mut stdout).unwrap_err(),
+        ] {
+            let message = error.message();
+            assert!(
+                message.contains("request timed out (limit: 30 seconds)"),
+                "{message}"
+            );
+        }
+        assert!(stdout.is_empty());
+        drop(server.join().unwrap());
+    }
+
+    #[test]
+    fn only_the_workspace_code_search_is_a_read_with_post() {
+        for (method, path, write) in [
+            (Method::POST, "/2.0/workspaces/acme/codesearch", false),
+            (Method::POST, "/2.0/repositories/acme/codesearch", true),
+            (Method::DELETE, "/2.0/repositories/acme/codesearch", true),
+            (Method::OPTIONS, "/2.0/user", false),
+        ] {
+            let url = Url::parse("https://example.invalid")
+                .unwrap()
+                .join(path)
+                .unwrap();
+            assert_eq!(is_write(&method, &url), write, "{method} {path}");
+        }
     }
 
     #[test]
