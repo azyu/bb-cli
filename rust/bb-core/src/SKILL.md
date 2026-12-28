@@ -174,9 +174,9 @@ Use `bb pr mergeability <PR_ID> --output json` for merge checks. `bb pr checks` 
 
 For `pr merge`, HTTP 200 returns the completed PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or returns `state: "PENDING"` and the requested `id`. Check `status_url` if available or look up the PR before continuing. Do not resubmit the merge.
 
-Pass the last path segment of `status_url` to `bb pr merge-status <PR_ID> --task-id <TASK_ID> --output json`. The merge task ID can contain letters. This command checks once. `task_status: "PENDING"` can include `queued_pullrequest` or mean an unknown or expired task. Only `SUCCESS` with the requested merged PR in `merge_result` confirms completion. A failed task exits 1.
+Pass the last path segment of `status_url` to `bb pr merge-status <PR_ID> --task-id <TASK_ID> --output json`. The merge task ID can contain letters. This command checks once. `task_status: "PENDING"` can include `queued_pullrequest` or mean an unknown or expired task. Only `SUCCESS` with the requested merged PR in `merge_result` confirms completion. A failed task exits 1. A failed lookup, such as HTTP 401, 429, 500 or 503, also exits 1. It does not mean that the merge failed. Check the PR before merging again.
 
-Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-uuid <UUID>` to `merge-queue get` and all `merge-queue entry` commands. Use `entry list` for ranks and statuses or `entry get <PR_ID>` for one PR. Both lists take `--all`. Only `entry remove <PR_ID>` requests removal. HTTP 202 means removal is pending. Inspect the queue before retrying.
+Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-uuid <UUID>` to `merge-queue get` and all `merge-queue entry` commands. Use `entry list` for ranks and statuses or `entry get <PR_ID>` for one PR. Both lists take `--all`. Exit 1 with `incomplete list` means that Bitbucket did not return every item. Merge queues need a Standard or Premium plan, Pipelines and a matching `merge-queues` definition in `bitbucket-pipelines.yml`. Only `entry remove <PR_ID>` requests removal. HTTP 202 means removal is pending. Inspect the queue before retrying.
 
 ### pipeline
 

@@ -421,6 +421,103 @@ fn entries_follow_next_and_show_pr_rank_and_status() {
 }
 
 #[test]
+fn all_rejects_a_list_that_ends_before_the_reported_size() {
+    let entries = format!("{QUEUES}/%7B{UUID}%7D/queue");
+    for (path, args) in [
+        (QUEUES, &["pr", "merge-queue", "list"][..]),
+        (
+            &entries,
+            &["pr", "merge-queue", "entry", "list", "--queue-uuid", UUID],
+        ),
+    ] {
+        let server = MockServer::start();
+        let first = server.mock(|when, then| {
+            when.method(GET).path(path);
+            then.json_body(json!({"values":[{"name":"one"}],"size":3,"next":"/more"}));
+        });
+        let next = server.mock(|when, then| {
+            when.method(GET).path("/more");
+            then.json_body(json!({"values":[{"name":"two"}],"size":3}));
+        });
+        let all = [args, &["--all"]].concat();
+        let output = run_write(&server, &all, "json");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(failure["error"]["code"], "internal_error");
+        let message = failure["error"]["message"].as_str().unwrap();
+        assert!(message.contains("2 of 3"), "{message}");
+        let output = run_write(&server, &all, "table");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty());
+        first.assert_hits(2);
+        next.assert_hits(2);
+        assert_eq!(read_json(&server, args), json!([{"name":"one"}]));
+    }
+}
+
+#[test]
+fn all_accepts_the_final_size_and_ignores_it_for_a_filtered_list() {
+    let server = MockServer::start();
+    let filtered = server.mock(|when, then| {
+        when.method(GET)
+            .path(QUEUES)
+            .query_param("target_branch", "main");
+        then.json_body(json!({"values":[{"name":"one"}],"size":3}));
+    });
+    let first = server.mock(|when, then| {
+        when.method(GET).path(QUEUES);
+        then.json_body(json!({"values":[{"name":"one"}],"size":3,"next":"/more"}));
+    });
+    // An entry left the queue between the pages.
+    let next = server.mock(|when, then| {
+        when.method(GET).path("/more");
+        then.json_body(json!({"values":[{"name":"two"}],"size":2}));
+    });
+    let list = ["pr", "merge-queue", "list", "--all"];
+    assert_eq!(
+        read_json(&server, &[&list[..], &["--target-branch", "main"]].concat()),
+        json!([{"name":"one"}])
+    );
+    assert_eq!(
+        read_json(&server, &list),
+        json!([{"name":"one"},{"name":"two"}])
+    );
+    filtered.assert();
+    first.assert();
+    next.assert();
+}
+
+#[test]
+fn queue_uuids_match_in_any_case() {
+    let server = MockServer::start();
+    let upper = UUID.to_uppercase();
+    let queue = server.mock(|when, then| {
+        when.method(GET).path(format!("{QUEUES}/%7B{UUID}%7D"));
+        then.json_body(json!({"uuid":format!("{{{upper}}}")}));
+    });
+    let entry = server.mock(|when, then| {
+        when.method(GET)
+            .path(format!("{QUEUES}/%7B{UUID}%7D/queue/42"));
+        then.json_body(json!({"merge_queue":{"uuid":upper},"pullrequest":{"id":42}}));
+    });
+    read_json(&server, &["pr", "merge-queue", "get", "--queue-uuid", UUID]);
+    read_json(
+        &server,
+        &[
+            "pr",
+            "merge-queue",
+            "entry",
+            "get",
+            "42",
+            "--queue-uuid",
+            UUID,
+        ],
+    );
+    queue.assert();
+    entry.assert();
+}
+
+#[test]
 fn empty_queue_lists_stop_at_the_first_page_by_default() {
     for (path, args) in [
         (QUEUES.to_string(), &["pr", "merge-queue", "list"][..]),

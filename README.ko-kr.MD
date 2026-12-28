@@ -446,9 +446,9 @@ bb completion zsh
 
 `bb pr checks`는 커밋 상태를 조회합니다. 병합 검사 결과는 `bb pr mergeability`로 확인하세요. 종료 코드 0은 조회 성공을 뜻합니다. 검사에 실패해도 `blocking`이 `true`일 때만 해당 검사가 병합을 차단합니다. 목록이 비어 있거나 결과를 알 수 없으면 병합 가능 여부를 판단할 수 없습니다.
 
-병합이 대기 중이면 `status_url` 경로의 마지막 부분을 `bb pr merge-status <id> --task-id <task_id>`에 전달하세요. 명령을 실행할 때마다 상태를 1번 조회합니다. Bitbucket은 알 수 없거나 만료된 작업에도 `PENDING`을 반환할 수 있습니다. 병합이 끝나면 `task_status`가 `SUCCESS`로 바뀝니다. `merge_result`에서 병합된 PR을 확인하세요.
+병합이 대기 중이면 `status_url` 경로의 마지막 부분을 `bb pr merge-status <id> --task-id <task_id>`에 전달하세요. 명령을 실행할 때마다 상태를 1번 조회합니다. Bitbucket은 알 수 없거나 만료된 작업에도 `PENDING`을 반환할 수 있습니다. 병합이 끝나면 `task_status`가 `SUCCESS`로 바뀝니다. `merge_result`에서 병합된 PR을 확인하세요. 병합이 실패하거나 조회가 실패하면 종료 코드는 1입니다. 다시 병합하기 전에 PR을 확인하세요.
 
-`bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
+병합 대기열을 쓰려면 Standard 또는 Premium 플랜과 Pipelines가 필요합니다. `bitbucket-pipelines.yml`에는 대기열 이름과 일치하는 `merge-queues` 정의가 필요합니다. `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
 `repo delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 

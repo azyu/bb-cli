@@ -446,9 +446,9 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 
 `bb pr checks` lists commit statuses. Use `bb pr mergeability` to inspect merge checks. Exit 0 means the query succeeded. A failed check blocks the merge only when `blocking` is `true`. An empty list or an unknown result cannot confirm that the PR can merge.
 
-After a pending merge, pass the last path segment of `status_url` to `bb pr merge-status <id> --task-id <task_id>`. Each call checks once. Bitbucket can return `PENDING` even for an unknown or expired task. Look for `task_status: "SUCCESS"` and the merged PR in `merge_result`.
+After a pending merge, pass the last path segment of `status_url` to `bb pr merge-status <id> --task-id <task_id>`. Each call checks once. Bitbucket can return `PENDING` even for an unknown or expired task. Look for `task_status: "SUCCESS"` and the merged PR in `merge_result`. Exit 1 can mean a failed merge or a failed lookup. Check the PR before merging again.
 
-Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
+Merge queues need a Standard or Premium plan, Pipelines and a matching `merge-queues` definition in `bitbucket-pipelines.yml`. Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
 `repo delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
