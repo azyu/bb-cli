@@ -896,7 +896,7 @@ Send one `POST /repositories/{workspace}/{repo_slug}/pipelines`. Use `-R WORKSPA
 | Commit without a ref | `--commit SHA --custom PATTERN` | `custom` |
 | Pull request | `--pr ID --source BRANCH --commit SHA --destination BRANCH --destination-commit SHA` | `pull-requests` with pattern `**`. Use `--selector-pattern PATTERN` to override it. |
 
-- Use hexadecimal hashes. A PR needs a positive numeric ID. With `--pr`, `--commit` is the source hash. Supply both hashes directly. The CLI does no PR lookup.
+- Use full or abbreviated hexadecimal hashes. The CLI converts them to lowercase before the request. A PR needs a positive numeric ID. With `--pr`, `--commit` is the source hash. Supply both hashes directly. The CLI does no PR lookup.
 - `--pr` conflicts with `--branch`, `--tag` and `--custom`. The PR branch flags, `--destination-commit` and `--selector-pattern` require `--pr`. Quote patterns to preserve spaces and wildcards. Blank names and patterns are invalid.
 - `--variables FILE` requires `--custom`. Use `--variables -` for stdin. Supply a JSON array such as `[{"key":"REGION","value":"west"},{"key":"PIN","value":"example","secured":true}]`. Each entry needs string `key` and `value` fields. Optional `secured` must be a boolean and defaults to false. Values retain whitespace and may be empty.
 - Keys are case-sensitive and unique. Use ASCII letters, digits and underscores. The first character cannot be a digit. The value limit is 120,000 characters. Reject unknown or duplicate fields, invalid types, unreadable input and incompatible flags before any request.

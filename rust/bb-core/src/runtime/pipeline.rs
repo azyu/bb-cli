@@ -597,14 +597,15 @@ fn run_json(request: &PipelineRunRequest, stdin: &mut impl Read) -> Result<Value
     Ok(value)
 }
 
-fn commit_hash<'a>(flag: &str, value: &'a str) -> Result<&'a str, CliError> {
+// Bitbucket stores a full hash in the letter case it receives.
+fn commit_hash(flag: &str, value: &str) -> Result<String, CliError> {
     let hash = value.trim();
     if hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(CliError::InvalidInput(format!(
             "{flag} must be a hexadecimal commit hash"
         )));
     }
-    Ok(hash)
+    Ok(hash.to_ascii_lowercase())
 }
 
 fn run_target(request: &PipelineRunRequest) -> Result<Value, CliError> {
@@ -617,7 +618,7 @@ fn run_target(request: &PipelineRunRequest) -> Result<Value, CliError> {
         let source = required_string("--source is required", request.source.as_deref())?;
         let destination =
             required_string("--destination is required", request.destination.as_deref())?;
-        let source_hash = required_string("--commit is required", commit)?;
+        let source_hash = required_string("--commit is required", commit.as_deref())?;
         let destination_hash = commit_hash(
             "--destination-commit",
             request.destination_commit.as_deref().unwrap_or_default(),
