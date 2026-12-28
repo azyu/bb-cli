@@ -461,7 +461,8 @@ impl Client {
         path: &str,
         query: &[(String, String)],
     ) -> Result<(), CliError> {
-        let response = self.send_request(method, path, query, None)?;
+        let response =
+            self.send_url_with_redirects(method, self.request_url(path, query)?, None, false)?;
         expect_status(response, StatusCode::NO_CONTENT)?;
         Ok(())
     }
@@ -643,7 +644,7 @@ impl Client {
         let response =
             self.send_url_with_redirects(Method::POST, self.request_url(path, &[])?, None, false)?;
         let response = expect_status(response, StatusCode::ACCEPTED)?;
-        Ok(response_location(&response))
+        Ok(self.safe_location(&response))
     }
 
     pub(crate) fn merge_pull_request(
@@ -663,7 +664,7 @@ impl Client {
                     })
             }
             reqwest::StatusCode::ACCEPTED => {
-                Ok(MergeResponse::Pending(response_location(&response)))
+                Ok(MergeResponse::Pending(self.safe_location(&response)))
             }
             status => Err(CliError::Api {
                 status: status.as_u16(),
@@ -1460,7 +1461,7 @@ mod tests {
     }
 
     #[test]
-    fn request_no_content_requires_204_and_rejects_redirect_to_200() {
+    fn request_no_content_requires_204_and_rejects_redirects() {
         let server = MockServer::start();
         let ok_204 = server.mock(|when, then| {
             when.method(httpmock::Method::POST).path("/stop");
@@ -1468,7 +1469,7 @@ mod tests {
         });
         let login_page = server.mock(|when, then| {
             when.method(GET).path("/login");
-            then.status(200).body("<html>login</html>");
+            then.status(204);
         });
         let redirect = server.mock(|when, then| {
             when.method(httpmock::Method::POST).path("/stop-redirect");
@@ -1482,10 +1483,10 @@ mod tests {
             .expect("204 should succeed");
         let err = client
             .request_no_content(Method::POST, "/stop-redirect", &[])
-            .expect_err("redirected 200 login page must fail");
+            .expect_err("a redirect must fail");
         assert_eq!(err.code(), "api_error");
         ok_204.assert();
         redirect.assert();
-        login_page.assert();
+        login_page.assert_hits(0);
     }
 }

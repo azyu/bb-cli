@@ -344,7 +344,7 @@ All snippet commands accept `--workspace <workspace>` and fall back to the works
 ### `bb snippet delete <id>`
 
 - `DELETE /snippets/{workspace}/{encoded_id}` deletes the entire snippet without a confirmation prompt. Check the workspace and ID first.
-- Only HTTP 204 confirms deletion. `--output text` (default) prints the deleted ID and workspace. `--output json` prints `{"workspace":"acme","id":"B4","action":"deleted","ok":true}` for snippet `B4` in `acme`.
+- Only HTTP 204 confirms deletion. The CLI never follows a redirect for this request. `--output text` (default) prints the deleted ID and workspace. `--output json` prints `{"workspace":"acme","id":"B4","action":"deleted","ok":true}` for snippet `B4` in `acme`.
 - HTTP 403 preserves the status and safe error summary and adds the required `delete:snippet:bitbucket` scope. Other errors follow the global error policy.
 
 ## `bb version`
@@ -419,7 +419,7 @@ Naming rule: prefer Bitbucket API-aligned names (`get`, `update`, `request-chang
   - `--output` (`text` default, `json`)
 - Output:
   - HTTP 200 exits 0 only for the requested PR with `state: "MERGED"`. Text shows the merged PR summary and URL when available. JSON returns the merged pull request object.
-  - HTTP 202 exits 0 for acceptance only. Text shows `Merge pending for PR #<id>` and `Status: <url>` when available. JSON returns `{"id":42,"state":"PENDING","status_url":"/tasks/123"}` with the requested PR number and the `Location` header, or `null` for a missing link. The response body may be empty.
+  - HTTP 202 exits 0 for acceptance only. Text shows `Merge pending for PR #<id>` and `Status: <url>` when available. JSON returns `{"id":42,"state":"PENDING","status_url":"/tasks/123"}` with the requested PR number and the `Location` header, or `null` for a missing or unsafe link. The response body may be empty.
   - The CLI neither polls nor resubmits the merge. Check the status before acting on completion.
 - Failure behavior:
   - An unconfirmed 200 or a status other than 200 or 202 (including 409) exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
@@ -522,7 +522,7 @@ The CLI can infer the repository from the local Bitbucket origin. To override it
   - `text`: approval removal confirmation
   - `json`: synthetic success envelope (`id`, `action`, `ok`)
 - Failure behavior:
-  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
+  - Any other final HTTP status, including a redirect, exits 1. The CLI never follows a redirect for this request. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -555,7 +555,7 @@ The CLI can infer the repository from the local Bitbucket origin. To override it
   - `text`: change-request removal confirmation
   - `json`: synthetic success envelope (`id`, `action`, `ok`)
 - Failure behavior:
-  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
+  - Any other final HTTP status, including a redirect, exits 1. The CLI never follows a redirect for this request. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing required flags -> non-zero exit
   - Non-numeric pull request ID value -> non-zero exit
   - Passing both `<id>` and `--id` -> non-zero exit
@@ -658,7 +658,7 @@ Delete one comment without prompting. Pass positive integers for both IDs. The p
   - `text`: `Reopened comment #<comment_id> on PR #<id>`
   - `json`: synthetic envelope `{"id": <pr_id>, "comment_id": <comment_id>, "action": "Reopened comment", "ok": true}` because the API returns 204 with no body
 - Failure behavior:
-  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
+  - Any other final HTTP status, including a redirect, exits 1. The CLI never follows a redirect for this request. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Same input validation as `bb pr comment-resolve`
   - API 403 (reply comment), 404 (unknown or not resolved comment) -> non-zero exit with the API error
 
@@ -868,7 +868,7 @@ Use `bb pipeline steps <selector>` to find the step UUID. Each command below req
 | `test-report` | Summary fields returned by Bitbucket | Original summary |
 | `test-cases [--all]` | Table with `UUID`, `RESULT` and `NAME OR DETAIL` | Array of test cases |
 | `test-case-reasons --test-case <UUID>` | Output for the case selected from `test-cases` | Original test case reasons |
-| `start` | Acceptance message with HTTP 202 and the optional `Location` | `pipeline_uuid`, `step_uuid`, `http_status` (202) and `location` (string or `null`) |
+| `start` | Acceptance message with HTTP 202 and a safe `Location` when available | `pipeline_uuid`, `step_uuid`, `http_status` (202) and `location` (string or `null`) |
 
 - `test-cases` defaults to `--output table` and the first page. Use `--all` to follow opaque `next` links. A malformed page fails without partial output. An empty page returns `[]` in JSON mode.
 - Other commands default to `--output text`. Empty JSON objects and arrays are valid report summaries or reasons. A missing report (HTTP 404) exits 1.
@@ -928,6 +928,7 @@ Output and errors
   - Missing required flags -> non-zero exit
   - Passing positional `<selector>` together with `--uuid` or `--build` -> non-zero exit
   - Invalid positional `<selector>`, `--uuid`, or `--build` value -> non-zero exit before any API request
+  - Any stop response other than HTTP 204, including a redirect -> non-zero exit. The CLI never follows a redirect for this request.
   - Unsupported output -> non-zero exit
 
 ### `bb pipeline runner`
@@ -1050,7 +1051,7 @@ Shared flags for every `bb commit report` subcommand:
   - `text`: `Deleted report <id> on commit <sha>`
   - `json`: synthetic object `{"commit", "id", "action": "deleted", "ok": true}`
 - Failure behavior:
-  - Any other final HTTP status, including 200 after a redirect, exits 1. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
+  - Any other final HTTP status, including a redirect, exits 1. The CLI never follows a redirect for this request. Text errors go to stderr. JSON errors use the `api_error` envelope on stdout.
   - Missing `--commit` or `--id`, or an invalid value -> non-zero exit
   - API error -> non-zero exit with HTTP status
 
