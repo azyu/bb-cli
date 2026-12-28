@@ -40,6 +40,7 @@ bb version
 - For GET requests with `--all`, `--limit` or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
 - On HTTP 429, wait for the indicated delay if present. Check whether a write took effect before retrying.
 - If an error says that a write may have completed, check the result before retrying. The CLI adds this after HTTP 504 or a lost response.
+- An error can include the Bitbucket error code in parentheses, for example `(BRANCH_ALREADY_EXISTS)`. It also says when the CLI hid the server message.
 - `bb pipeline get`, `steps`, `step` subcommands, `log` and `stop` (alias `cancel`) take one pipeline selector. Pass a build number or `{pipeline-uuid}` positionally, or use `--build <number>` or `--uuid <UUID>`. Braces are optional for UUID flags.
 - `bb pipeline list` defaults to the first API page, newest first (`sort=-created_on`). Override the order with `--sort`. Use `--limit N` for up to N matches or `--all` for every page.
 - `bb pipeline list --commit <SHA>` requires 40 hexadecimal characters. The CLI requests 100 pipelines on the first page and compares hashes locally, ignoring case. A stored short hash of at least 7 characters matches as a prefix. A commit with fewer than 10 pipelines makes the default search read every page. Use `--limit 1` for the latest pipeline only.

@@ -1,5 +1,6 @@
 use super::{
-    Client, REQUEST_TIMEOUT, expect_status, redirect_target, response_error, transport_message,
+    Client, ErrorDetails, REQUEST_TIMEOUT, expect_status, redirect_target, response_error,
+    transport_message,
 };
 use crate::error::CliError;
 use reqwest::blocking::Response;
@@ -202,7 +203,7 @@ impl Client {
                 });
             }
             let Some(next) = redirect_target(&response) else {
-                return Err(response_error(response, &self.token, true));
+                return Err(response_error(response, &self.token, ErrorDetails::Show));
             };
             if next.origin() != self.base_url.origin() && !self.is_storage_url(&next) {
                 return Err(CliError::Api {

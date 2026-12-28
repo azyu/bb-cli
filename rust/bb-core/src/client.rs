@@ -15,6 +15,8 @@ pub(crate) use log_range::LogRange;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+const HIDDEN_MESSAGE: &str =
+    ". The CLI hid the server message because it can contain sensitive data";
 const UNCONFIRMED_WRITE: &str = ". The write may have completed. Check the result before retrying";
 
 #[derive(Debug, Deserialize)]
@@ -41,8 +43,17 @@ enum RequestBody {
     Json(Value),
     UpdateIfExists(Value),
     SensitiveJson(Value),
+    EnvironmentChange(Value),
     Yaml(Vec<u8>),
     Multipart(Form),
+}
+
+/// The parts of a server error that a message can include.
+#[derive(Clone, Copy, PartialEq)]
+enum ErrorDetails {
+    Show,
+    CodeOnly,
+    Hide,
 }
 
 pub struct Client {
@@ -119,7 +130,7 @@ impl Client {
             .map_err(network_error)?;
         let status = response.status();
         if status != StatusCode::OK {
-            let mut error = response_error(response, &self.token, false);
+            let mut error = response_error(response, &self.token, ErrorDetails::Hide);
             if let CliError::Api { body, .. } = &mut error {
                 body.push_str(match status {
                     StatusCode::UNAUTHORIZED => ". GET /user: authentication rejected. Check the saved credentials. This endpoint does not accept repository, project or workspace access tokens, even if they work on their own resource.",
@@ -495,7 +506,7 @@ impl Client {
         let response = self.send_url_with_redirects(
             Method::POST,
             self.request_url(path, &[])?,
-            Some(RequestBody::SensitiveJson(body)),
+            Some(RequestBody::EnvironmentChange(body)),
             false,
         )?;
         expect_status(response, StatusCode::ACCEPTED)?;
@@ -602,12 +613,25 @@ impl Client {
     }
 
     pub(crate) fn run_pipeline(&self, path: &str, body: Value) -> Result<Value, CliError> {
-        let payload = if body.get("variables").is_some() {
+        let variables = body.get("variables").is_some();
+        let payload = if variables {
             RequestBody::SensitiveJson(body)
         } else {
             RequestBody::Json(body)
         };
-        let response = self.send_request(Method::POST, path, &[], Some(payload))?;
+        let response = self
+            .send_request(Method::POST, path, &[], Some(payload))
+            .map_err(|mut error| {
+                if variables
+                    && let CliError::Api {
+                        status: 400 | 404,
+                        body,
+                    } = &mut error
+                {
+                    body.push_str(". Check the custom pipeline name, ref and commit");
+                }
+                error
+            })?;
         Self::created_pipeline(response)
     }
 
@@ -688,14 +712,8 @@ impl Client {
                 body: "expected a merge task status".into(),
             })?;
         if task["type"] == "error" || task.get("error").is_some() {
-            let mut body = "merge task failed".to_string();
-            if let Some(message) = task["error"]["message"]
-                .as_str()
-                .and_then(|message| safe_message(message.trim(), &self.token))
-            {
-                body.push_str(": ");
-                body.push_str(&message);
-            }
+            let details = error_details(&task, &self.token, ErrorDetails::Show);
+            let body = format!("merge task failed{details}");
             return Err(CliError::Api { status: 200, body });
         }
         Ok(task)
@@ -795,17 +813,20 @@ impl Client {
         let write =
             !matches!(method, Method::GET | Method::HEAD) && !url.path().ends_with("/codesearch");
         // Even a short error message can echo values from a sensitive request.
-        let allow_summary = !self.sensitive
-            && !matches!(
-                body,
-                Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_))
-            );
+        let details = match body {
+            _ if self.sensitive => ErrorDetails::Hide,
+            Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_)) => ErrorDetails::Hide,
+            Some(RequestBody::EnvironmentChange(_)) => ErrorDetails::CodeOnly,
+            _ => ErrorDetails::Show,
+        };
         for _ in 0..=10 {
             let request = self.authenticated_request(method.clone(), url)?;
             let request = match body.take() {
-                Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
-                    request.json(&payload)
-                }
+                Some(
+                    RequestBody::Json(payload)
+                    | RequestBody::SensitiveJson(payload)
+                    | RequestBody::EnvironmentChange(payload),
+                ) => request.json(&payload),
                 Some(RequestBody::UpdateIfExists(payload)) => {
                     request.header(header::IF_MATCH, "*").json(&payload)
                 }
@@ -851,7 +872,7 @@ impl Client {
                 url = next;
                 continue;
             }
-            let mut error = response_error(response, &self.token, allow_summary);
+            let mut error = response_error(response, &self.token, details);
             if write && let CliError::Api { status: 504, body } = &mut error {
                 body.push_str(UNCONFIRMED_WRITE);
             }
@@ -952,7 +973,7 @@ fn copy_raw(mut source: impl Read, out: &mut impl Write) -> Result<(), CliError>
     Ok(())
 }
 
-fn response_error(response: Response, token: &str, allow_summary: bool) -> CliError {
+fn response_error(response: Response, token: &str, details: ErrorDetails) -> CliError {
     let status = response.status();
     let mut body = status
         .canonical_reason()
@@ -971,7 +992,7 @@ fn response_error(response: Response, token: &str, allow_summary: bool) -> CliEr
             body.push_str(". Try again later");
         }
         body.push_str(". Check write status before retrying");
-    } else if allow_summary {
+    } else {
         let mime = response
             .headers()
             .get(header::CONTENT_TYPE)
@@ -981,11 +1002,8 @@ fn response_error(response: Response, token: &str, allow_summary: bool) -> CliEr
             .unwrap_or_default()
             .trim();
         let json = is_json_content_type(mime);
-        if (json || mime.is_empty() || mime.eq_ignore_ascii_case("text/plain"))
-            && let Some(summary) = error_summary(response, token, json)
-        {
-            body.push_str(": ");
-            body.push_str(&summary);
+        if json || mime.is_empty() || mime.eq_ignore_ascii_case("text/plain") {
+            body.push_str(&error_summary(response, token, json, details));
         }
     }
     CliError::Api {
@@ -994,28 +1012,66 @@ fn response_error(response: Response, token: &str, allow_summary: bool) -> CliEr
     }
 }
 
-fn error_summary(response: impl Read, token: &str, expect_json: bool) -> Option<String> {
+fn error_summary(
+    response: impl Read,
+    token: &str,
+    expect_json: bool,
+    details: ErrorDetails,
+) -> String {
     const MAX_BYTES: u64 = 4096;
     let mut bytes = Vec::new();
-    response.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if response
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return String::new();
+    }
     if bytes.len() as u64 > MAX_BYTES {
-        return None;
+        return HIDDEN_MESSAGE.into();
     }
 
-    let body = std::str::from_utf8(&bytes).ok()?.trim();
-    let parsed: Value;
-    let message = if expect_json || body.starts_with('{') {
-        parsed = serde_json::from_str(body).ok()?;
-        parsed
-            .pointer("/error/message")
-            .or_else(|| parsed.get("message"))?
-            .as_str()?
-            .trim()
+    let body = std::str::from_utf8(&bytes).unwrap_or_default().trim();
+    if expect_json || body.starts_with('{') {
+        serde_json::from_str(body)
+            .map(|value| error_details(&value, token, details))
+            .unwrap_or_default()
     } else {
-        body
-    };
+        message_details(body, token, details)
+    }
+}
 
-    safe_message(message, token)
+fn error_details(value: &Value, token: &str, details: ErrorDetails) -> String {
+    let code = value
+        .pointer("/error/code")
+        .and_then(Value::as_str)
+        .filter(|code| details != ErrorDetails::Hide && safe_code(code, token))
+        .map(|code| format!(" ({code})"))
+        .unwrap_or_default();
+    let message = value
+        .pointer("/error/message")
+        .or_else(|| value.get("message"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    code + &message_details(message.trim(), token, details)
+}
+
+fn message_details(message: &str, token: &str, details: ErrorDetails) -> String {
+    if message.is_empty() {
+        return String::new();
+    }
+    match safe_message(message, token) {
+        Some(message) if details == ErrorDetails::Show => format!(": {message}"),
+        _ => HIDDEN_MESSAGE.into(),
+    }
+}
+
+fn safe_code(code: &str, token: &str) -> bool {
+    (1..=64).contains(&code.len())
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        && !code.contains(&token.trim().to_ascii_uppercase())
 }
 
 fn safe_message(message: &str, token: &str) -> Option<String> {
@@ -1089,11 +1145,19 @@ mod tests {
     #[test]
     fn error_summary_caps_reads_even_for_streamed_bodies() {
         let mut source = std::io::Cursor::new("界".repeat(5000));
-        assert_eq!(error_summary(&mut source, "test-token", false), None);
+        assert_eq!(
+            error_summary(&mut source, "test-token", false, ErrorDetails::Show),
+            HIDDEN_MESSAGE
+        );
         assert_eq!(source.position(), 4097);
         assert_eq!(
-            error_summary(&b"Permission denied"[..], "test-token", false).as_deref(),
-            Some("Permission denied")
+            error_summary(
+                &b"Permission denied"[..],
+                "test-token",
+                false,
+                ErrorDetails::Show
+            ),
+            ": Permission denied"
         );
     }
 
