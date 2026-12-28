@@ -96,7 +96,7 @@
 ## Bitbucket Client Rules
 - `bb pr list` sends one uppercase `state` parameter per `--state` in input order. Omit `state` by default. Bitbucket ignores `state` when `q` is present. With both flags, send no `state` parameter and combine them as `(state="MERGED" OR state="DECLINED") AND (<filter>)`. Send `--q` alone unchanged. `--all` controls pagination only.
 - Interactive `bb pr list --all` writes page progress to stderr only when stderr is a TTY; piped and captured executions remain quiet.
-- Each GET list page must be a JSON object with a `values` array. Follow opaque `next` links without reapplying the initial query.
+- Each GET list page must be a JSON object with a `values` array. Follow opaque `next` links without reapplying the initial query, except for `fields`. If a link to the same path omits `fields`, restore it from the previous request. Leave all other query parameters of the link unchanged.
 - Remove spaces around each selector in `--fields` before the request. Cloud ignores a selector with a space and would return a partial result without an error.
 - Multi-page requests with `fields` require an explicit `next` selector and no exclusions. Reject incompatible projections before sending the request.
 - For paginated GET requests, choose the first page size from the resolved path under the configured API base. Use 50 for `/repositories/{workspace}/{repo_slug}/pullrequests`, `/repositories/{workspace}/{repo_slug}/pullrequests/activity`, `/repositories/{workspace}/{repo_slug}/pullrequests/{id}/activity` with a numeric PR ID and `/workspaces/{workspace}/pullrequests/{selected_user}`. Ignore a single trailing slash when matching these routes. Preserve the request path. Use 100 elsewhere, including PR comments.
@@ -150,7 +150,7 @@
 - Send no body for approval, approval removal or comment deletion. Require HTTP 200 with `approved: true` for approval and HTTP 204 for both deletes. Never follow a redirect or retry a commit review write.
 
 ## Code Insights Annotations
-- Scope annotations to an existing report on an explicit commit SHA-1 or prefix. Validate the report and annotation IDs as separate URL segments. Follow `next` for `list --all`. Correct the `/commits/{sha}/reports` path in `next` links for reports and annotations to `/commit/{sha}/reports` and restore `fields`. Require HTTP 200 for each page or detail. Allow identity fields to be omitted in partial responses.
+- Scope annotations to an existing report on an explicit commit SHA-1 or prefix. Validate the report and annotation IDs as separate URL segments. Follow `next` for `list --all`. Correct the `/commits/{sha}/reports` path in `next` links for reports and annotations to `/commit/{sha}/reports`. Restore `fields` on these links even if the previous path has an abbreviated hash. Require HTTP 200 for each page or detail. Allow identity fields to be omitted in partial responses.
 - Read one JSON object for PUT or an array of 1–100 objects for POST. Validate every finding before sending a request. Require unique `external_id` values within a batch. Leave the report-wide limit to Bitbucket.
 - Require a direct HTTP 200 with a saved annotation for PUT or one returned object per submitted finding for POST. Preserve response order and additional fields in JSON. Only a direct HTTP 204 confirms deletion. Never follow a write redirect or retry a write.
 

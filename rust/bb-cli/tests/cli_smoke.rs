@@ -1666,6 +1666,9 @@ fn run_api(server: &MockServer, args: &[&str]) -> std::process::Output {
 #[path = "cli_smoke/api_upload.rs"]
 mod api_upload;
 
+#[path = "cli_smoke/client_errors.rs"]
+mod client_errors;
+
 #[test]
 fn pagination_rejects_non_get_before_network() {
     let server = MockServer::start();
@@ -2681,7 +2684,8 @@ fn pipeline_list_commit_requests_the_hash_only_when_fields_leave_it_out() {
         let second = server.mock(|when, then| {
             when.method(GET)
                 .path(PIPELINES_PATH)
-                .matches(|r| query_is(r, &[("cursor", "a+b")]));
+                .query_param("cursor", "a+b")
+                .query_param("fields", sent);
             then.json_body(json!({"values": [pipeline_for_commit(7, PIPELINE_HASH)]}));
         });
         let output = run_pipeline_list(

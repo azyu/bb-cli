@@ -56,7 +56,7 @@ fn list_keeps_deleted_parents_and_follows_the_opaque_next_link_only_with_all() {
     let second = server.mock(|when, then| {
         when.method(GET)
             .path(COMMENTS)
-            .matches(|req| query_is(req, &[("cursor", "a/b+1")]));
+            .matches(|req| query_is(req, &[("cursor", "a/b+1"), ("fields", "values,next")]));
         then.json_body(json!({"values":[reply]}));
     });
     let other = server.mock(|_, then| {

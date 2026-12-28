@@ -310,7 +310,7 @@ impl Client {
             url = page_url
                 .join(&next)
                 .map_err(|_| CliError::Internal("invalid pagination link".to_string()))?;
-            repair_report_link(&mut url, &page_url);
+            repair_next_link(&mut url, &page_url);
         }
 
         Ok(values)
@@ -847,10 +847,23 @@ impl Client {
     }
 }
 
-/// Bitbucket's `next` links for commit reports and annotations use `/commits/{sha}/reports`,
+/// The `next` links of some lists omit the `fields` parameter of the previous page.
+/// The links for commit reports and annotations also use `/commits/{sha}/reports`,
 /// which returns HTTP 404. Both collections exist only under `/commit/{sha}/reports`.
-/// These links also drop the `fields` parameter of the previous page.
-fn repair_report_link(url: &mut Url, previous: &Url) {
+fn repair_next_link(url: &mut Url, previous: &Url) {
+    let report = repair_report_path(url);
+    // A report link has the full hash even if the previous path has a short one.
+    let same_list =
+        report || url.path().trim_end_matches('/') == previous.path().trim_end_matches('/');
+    if same_list
+        && !url.query_pairs().any(|(key, _)| key == "fields")
+        && let Some((_, fields)) = previous.query_pairs().find(|(key, _)| key == "fields")
+    {
+        url.query_pairs_mut().append_pair("fields", &fields);
+    }
+}
+
+fn repair_report_path(url: &mut Url) -> bool {
     let mut parts: Vec<&str> = url.path().split('/').collect();
     let index = match parts.as_slice() {
         [head @ .., "commits", sha, "reports"]
@@ -859,16 +872,12 @@ fn repair_report_link(url: &mut Url, previous: &Url) {
         {
             head.len()
         }
-        _ => return,
+        _ => return false,
     };
     parts[index] = "commit";
     let path = parts.join("/");
     url.set_path(&path);
-    if !url.query_pairs().any(|(key, _)| key == "fields")
-        && let Some((_, fields)) = previous.query_pairs().find(|(key, _)| key == "fields")
-    {
-        url.query_pairs_mut().append_pair("fields", &fields);
-    }
+    true
 }
 
 fn expect_status(response: Response, expected: StatusCode) -> Result<Response, CliError> {
