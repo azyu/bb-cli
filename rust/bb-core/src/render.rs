@@ -440,7 +440,24 @@ pub fn bash_completion_script() -> &'static str {
           *)        choices="list get put bulk delete";;
         esac
         ;;
-      report:*)   choices="list get put delete annotation";;
+      report:*)
+        choices+=" --commit --output"
+        case "$sub:$prev" in
+          list:--output) choices="table json";;
+          *:--output)    choices="text json";;
+          put:--input)
+            local file
+            COMPREPLY=()
+            while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
+            return
+            ;;
+          list:*)   choices+=" --all --fields";;
+          get:*)    choices+=" --id --fields";;
+          put:*)    choices+=" --id --input";;
+          delete:*) choices+=" --id";;
+          *)        choices="list get put delete annotation";;
+        esac
+        ;;
       status:*)   choices="list get view create update edit";;
       *)          choices="list get view diff diffstat patch report status comment approve unapprove";;
     esac
@@ -717,7 +734,19 @@ _bb() {
           *)        subcmds=(list get put bulk delete);;
         esac
         ;;
-      report:*)   subcmds=(list get put delete annotation);;
+      report:*)
+        subcmds+=(--commit --output)
+        case "$sub:${words[CURRENT-1]}" in
+          list:--output) subcmds=(table json);;
+          *:--output)    subcmds=(text json);;
+          put:--input)   _files; return;;
+          list:*)   subcmds+=(--all --fields);;
+          get:*)    subcmds+=(--id --fields);;
+          put:*)    subcmds+=(--id --input);;
+          delete:*) subcmds+=(--id);;
+          *)        subcmds=(list get put delete annotation);;
+        esac
+        ;;
       status:*)   subcmds=(list get view create update edit);;
       *)          subcmds=(list get view diff diffstat patch report status comment approve unapprove);;
     esac
@@ -1059,6 +1088,14 @@ complete -c bb -n '__bb_repo_at pipeline run' -x -l output -a "text json"
 complete -c bb -f -n '__bb_repo_at pipeline run' -l help
 complete -c bb -f -n '__bb_repo_at commit group' -a "list get view diff diffstat patch report status comment approve unapprove"
 complete -c bb -f -n '__bb_repo_at commit report' -a "list get put delete annotation"
+complete -c bb -n '__bb_repo_at commit report:list report:get report:put report:delete' -x -s R -l repository -l profile -l workspace -l repo -l commit
+complete -c bb -f -n '__bb_repo_at commit report:list report:get report:put report:delete' -l help
+complete -c bb -f -n '__bb_repo_at commit report:list' -l all
+complete -c bb -n '__bb_repo_at commit report:list report:get' -x -l fields
+complete -c bb -n '__bb_repo_at commit report:get report:put report:delete' -x -l id
+complete -c bb -n '__bb_repo_at commit report:put' -r -F -l input
+complete -c bb -n '__bb_repo_at commit report:list' -x -l output -a "table json"
+complete -c bb -n '__bb_repo_at commit report:get report:put report:delete' -x -l output -a "text json"
 complete -c bb -f -n '__bb_repo_at commit annotation' -a "list get put bulk delete"
 complete -c bb -n '__bb_repo_at commit annotation:list annotation:get annotation:put annotation:bulk annotation:delete' -x -s R -l repository -l profile -l workspace -l repo -l commit -l id
 complete -c bb -f -n '__bb_repo_at commit annotation:list annotation:get annotation:put annotation:bulk annotation:delete' -l help
@@ -1254,14 +1291,22 @@ pub fn powershell_completion_script() -> &'static str {
       default { '--method --input --file --branch --message --paginate --q --sort --fields --profile --help' -split ' ' }
     }
   } elseif ($group -eq 'commit') {
-    if ($action -in 'report','status') {
+    if ($action -eq 'status' -or ($action -eq 'report' -and (!$sub -or $sub -eq $wordToComplete))) {
       $choices = $commitSubcmds[$action]
     } elseif ($previous.Extent.Text -eq '--topic') {
       $choices = 'true','false'
     } elseif ($previous.Extent.Text -eq '--output') {
       $choices = if ($action -in 'list','diffstat' -or $sub -eq 'list') { 'table','json' } else { 'text','json' }
-    } elseif ($action -in 'comment','report:annotation' -and $previous.Extent.Text -eq '--input') {
+    } elseif ($action -in 'comment','report','report:annotation' -and $previous.Extent.Text -eq '--input') {
       return
+    } elseif ($action -eq 'report') {
+      $choices = '--commit --output --workspace --repo -R --repository --profile --help' -split ' '
+      $choices += switch ($sub) {
+        'list'   { '--all','--fields' }
+        'get'    { '--id','--fields' }
+        'put'    { '--id','--input' }
+        'delete' { '--id' }
+      }
     } elseif ($action -eq 'report:annotation' -and (!$sub -or $sub -eq $wordToComplete)) {
       $choices = 'list','get','put','bulk','delete'
     } elseif ($action -eq 'report:annotation') {
