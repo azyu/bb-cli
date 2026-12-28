@@ -79,6 +79,8 @@ HTTP 401 means Bitbucket rejected authentication. Bitbucket gives the same answe
 > bb pr list --profile personal  # Override the profile for one command only
 > bb --profile personal pr list  # Same as above (--profile works before or after the subcommand)
 > ```
+>
+> `bb auth list` shows `[redacted]` for a name, username or base URL that can expose a credential.
 
 ### 3. Run common commands
 

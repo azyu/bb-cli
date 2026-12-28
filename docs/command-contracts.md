@@ -73,7 +73,10 @@ This document is the contract baseline for `bb` command behavior.
   - Table: one row per profile as `<marker> <name>  <auth mode>  <base URL>`, where the marker is `*` for the active profile and a space otherwise
   - JSON: an array of `{name, active, auth, username, base_url}` objects, where `auth` is `bearer` or `basic`
   - Rows are ordered by profile name in both modes
-  - Token values are never printed in either mode
+  - Both modes show `[redacted]` for a name, username or base URL that contains a control character or the file token of that profile
+  - Both modes show `[redacted]` for an invalid base URL or one with embedded credentials, a query or a fragment
+  - The command does not read the Keychain. It cannot detect a Keychain token in a name, username or base URL
+  - Rows with a redacted name can look the same. Read the config file to find the original name
 - Failure behavior:
   - No saved profiles -> non-zero exit with login guidance
   - Unsupported `--output` value -> non-zero exit

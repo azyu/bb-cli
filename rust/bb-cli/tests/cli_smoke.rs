@@ -174,6 +174,9 @@ fn auth_storage_unsupported_keychain_leaves_file_profile_alone() {
 #[path = "cli_smoke/auth_status.rs"]
 mod auth_status;
 
+#[path = "cli_smoke/auth_list.rs"]
+mod auth_list;
+
 #[test]
 fn auth_status_without_login_writes_error_to_stderr() {
     let temp = tempdir().unwrap();
