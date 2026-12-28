@@ -41,3 +41,40 @@ jobs:
           BB_BUILD_DATE="${BUILD_STARTED_AT}" \
             cargo build --manifest-path rust/Cargo.toml -p bb-cli --bin bb --release
           rust/target/release/bb version | grep -Fx "built: ${BUILD_STARTED_AT}"
+
+  platforms:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runs_on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Test, Build (macos-latest)
+            runs_on: macos-latest
+            test: true
+          # The test suite has not been checked on Windows.
+          - name: Build (windows-latest)
+            runs_on: windows-latest
+            test: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Test
+        if: matrix.test
+        run: cargo test --manifest-path rust/Cargo.toml
+
+      - name: Build
+        run: cargo build --manifest-path rust/Cargo.toml -p bb-cli --bin bb --release
+
+      - name: Run
+        run: rust/target/release/bb version

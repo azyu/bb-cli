@@ -106,7 +106,7 @@
 - Support relative API paths and absolute URLs. Check scheme, host and effective port against the configured origin before authenticating each request, including pagination and redirects. Only `bb pipeline log` may leave the configured origin, and only without credentials. Never replay writes.
 - Support `q`, `sort`, and `fields` query params where applicable.
 - Use `multipart/form-data` for snippet creation and file changes. New snippets default to private. Updates preserve visibility unless the caller selects `--public` or `--private`. Send metadata-only updates as JSON. Open every upload before sending the request.
-- For repository uploads, validate all destinations and open every local file before one multipart POST. Send original bytes with a `filename` on each file part. Limit each part to the file size at open, so that a growing file cannot damage the request. Allow 1 hour for each multipart request instead of the 30-second client default. Use literal repository paths as `name` on `/src` and repeat `name="files"` on `/downloads`. Only `/src` accepts optional `branch` and `message` text parts. Reject unsafe header parameters, duplicate destinations and endpoint queries that could change the write. Only a direct HTTP 201 confirms the upload. Never follow redirects or retry. Apply the normal `bb api` response rules even when the body is empty.
+- For repository uploads, validate all destinations and open every local file before one multipart POST. Send original bytes with a `filename` on each file part. Limit each part to the file size at open, so that a growing file cannot damage the request. Allow 1 hour for each multipart request instead of the 30-second client default. Use literal repository paths as `name` on `/src` and repeat `name="files"` on `/downloads`. Only `/src` accepts optional `branch` and `message` text parts. Reject unsafe header parameters, duplicate destinations and endpoint queries that could change the write. Only a direct HTTP 201 confirms the upload. Never follow redirects or retry. After a `/src` upload, report the commit hash from `Location` on stderr. Use the header only if it is a commit URL on the API origin. Otherwise say that Bitbucket reported no commit. Reject repository paths that start with a drive letter, because Git Bash rewrites paths with a leading slash. Apply the normal `bb api` response rules even when the body is empty.
 - Report HTTP failures with status and standard reason. Read at most 4,097 bytes. Keep only a short message from a complete body of up to 4 KiB. Omit sensitive, malformed, or oversized details. For 429, show a numeric `Retry-After` delay unless it contains the selected token. Advise checking write status before retrying.
 - Require HTTP 204 before confirming PR approval removal, change request removal, comment reopening, comment or task deletion, commit report or annotation deletion or snippet deletion. On HTTP 403, `snippet delete` adds the required `delete:snippet:bitbucket` scope to the filtered error.
 - PR comments use either a reply parent or a file location. A location needs a repository-relative path and at most one positive line number on the old or new side of the diff. Delete comments directly. The `/resolve` endpoint changes thread status.
@@ -220,7 +220,8 @@
 ## Build and Release
 - Cargo is the primary build surface.
 - CI and release workflows build Rust artifacts named `bb`.
-- Each CI and release runner sets `BB_BUILD_DATE` to the current UTC time immediately before `cargo build`. The workflow checks that `bb version` reports that RFC 3339 timestamp in `built:`.
+- CI checks the format, runs the tests and builds on Linux. It runs the tests and builds on macOS. It only builds on Windows, because the tests have not been checked there.
+- The Linux CI job and each release build job set `BB_BUILD_DATE` to the current UTC time immediately before `cargo build`. The workflow checks that `bb version` reports that RFC 3339 timestamp in `built:`.
 - Release workflow runs on version tag pushes matching `v*.*.*` and also supports manual `workflow_dispatch` with an explicit release tag.
 - Release workflow publishes:
   - `linux_amd64` as `.tar.gz`
@@ -228,8 +229,10 @@
   - `macos_arm64` as `.tar.gz`
   - `windows_x64` as `.zip`
   - `windows_arm64` as `.zip`
+- The release workflow builds the Linux binaries in the `rust:1-bookworm` container. It fails if a binary requires a glibc version later than 2.34. Both READMEs state this minimum version.
 - Release workflow uploads `checksums.txt` for the published archives.
 - Release workflow auto-publishes the GitHub Release after asset upload.
 - Release builds derive the binary semantic version from the release tag via build-time version injection.
+- After the release is published, the `sync-cargo-version` job writes the released version to `rust/Cargo.toml` and `rust/Cargo.lock`. It commits the change directly to `main`. It makes no commit if the version already matches.
 - If `HOMEBREW_TAP_TOKEN` is configured, release workflow updates the `azyu/homebrew-tap` formula to the released version and checksums.
 - Go build/test/release paths have been removed.

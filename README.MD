@@ -36,6 +36,8 @@ Download the archive for your platform from [GitHub Releases](https://github.com
 | Windows x64 | `bb_0.x.y_windows_x64.zip` |
 | Windows arm64 | `bb_0.x.y_windows_arm64.zip` |
 
+The Linux binaries of v0.7.0 require glibc 2.39 or later. Releases after v0.7.0 require glibc 2.34 or later. Ubuntu 22.04 and Debian 12 meet the requirement of the later releases. Run `ldd --version` to see your version.
+
 ### From source
 
 Requires Rust 1.93 or later.
@@ -360,10 +362,10 @@ bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 ```
 
-- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
+- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Write it without a leading slash. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
 - `/downloads` publishes each file under its local name in the repository’s Downloads section. A matching name replaces the existing download. Pipeline artifacts belong to a pipeline step and are managed separately.
 
-Use regular files on disk. Omit `--input` and `--paginate` for uploads. An empty HTTP 201 response prints nothing. Check the exit code. If a write fails, check the repository before retrying.
+Use regular files on disk. Omit `--input` and `--paginate` for uploads. An empty HTTP 201 response prints nothing on stdout. A `/src` upload reports the new commit on stderr. An upload of unchanged content creates an empty commit. Check the exit code. If a write fails, check the repository before retrying.
 
 #### Workspace snippets
 
