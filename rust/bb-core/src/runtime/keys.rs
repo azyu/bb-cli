@@ -273,6 +273,13 @@ pub(super) fn handle_key(
             "use a nonblank single-line --label".into(),
         ));
     }
+    if matches!(request.action, KeyAction::Update { .. })
+        && !matches!(request.target, KeyTarget::User(_))
+    {
+        return Err(CliError::InvalidInput(
+            "Bitbucket cannot change a deploy key. Delete the key and add it again".into(),
+        ));
+    }
     if let KeyAction::Delete { id, confirm } = &request.action
         && confirm != &format!("{target}/{id}")
     {
@@ -387,4 +394,39 @@ pub(super) fn handle_key(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deploy_keys_reject_an_update_before_the_profile_is_read() {
+        let workspace = Some("acme".to_owned());
+        for target in [
+            KeyTarget::Repo {
+                workspace: workspace.clone(),
+                repo: Some("widgets".into()),
+            },
+            KeyTarget::Project {
+                workspace,
+                key: "APP".into(),
+            },
+        ] {
+            let request = KeyRequest {
+                target,
+                action: KeyAction::Update {
+                    id: "25".into(),
+                    label: "CI".into(),
+                },
+                output: "text".into(),
+                profile: Some("no-such-profile".into()),
+            };
+            let error = handle_key(&request, &mut std::io::empty(), &mut Vec::new()).unwrap_err();
+            assert!(
+                matches!(&error, CliError::InvalidInput(text) if text.contains("deploy key")),
+                "{error:?}"
+            );
+        }
+    }
 }
