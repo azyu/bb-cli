@@ -148,6 +148,7 @@ fn get_validates_identity_and_hides_callback_credentials_in_both_formats() {
             .matches(no_query_or_body);
         let mut body = hook();
         body["subject_type"] = json!("repository");
+        body["subject"] = json!({"type":"repository","full_name":"hidden-subject"});
         body["url"] = json!("https://hidden-user:hidden-password@example.org/hidden-path");
         then.json_body(body);
     });
@@ -393,7 +394,7 @@ fn partial_update_redacts_previous_secrets_and_both_callbacks_only_in_output() {
 }
 
 #[test]
-fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
+fn full_writes_redact_the_submitted_callback_and_the_previous_signing_key() {
     let callback = "https://hooks.example.invalid/build%2Fchannel?sig=marker+pair";
     let mut mismatches = 0;
     for (target, collection) in [(REPO, REPO_HOOKS), (WORKSPACE, WORKSPACE_HOOKS)] {
@@ -406,6 +407,7 @@ fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
                 "build/channel",
             ),
             (&["update", ID], PUT, path(collection), 200, "marker%2Bpair"),
+            (&["update", ID], PUT, path(collection), 200, "prior%2bkey"),
         ] {
             let server = MockServer::start();
             let write = server.mock(|when, then| {
@@ -416,6 +418,14 @@ fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
                 body.as_object_mut().unwrap().remove("url");
                 body["uuid"] = json!(ID);
                 then.status(status).json_body(body);
+            });
+            let lookup = server.mock(|when, then| {
+                when.method(GET)
+                    .path(path(collection))
+                    .matches(no_query_or_body);
+                let mut current = hook();
+                current["secret"] = json!("prior+key");
+                then.json_body(current);
             });
             let extra = server.mock(|_, then| {
                 then.status(500);
@@ -433,6 +443,7 @@ fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
             mismatches +=
                 description_mismatches(&server, &[command, target, &flags].concat(), "[redacted]");
             write.assert_hits(2);
+            lookup.assert_hits(if status == 200 { 2 } else { 0 });
             extra.assert_hits(0);
         }
     }
@@ -494,6 +505,10 @@ fn accepted_writes_with_an_unreadable_body_advise_checking_the_hook() {
     for (args, status) in [(&create, 201), (&update, 200)] {
         for body in ["", "{\"uuid\":", "[]"] {
             let server = MockServer::start();
+            let lookup = server.mock(|when, then| {
+                when.method(GET).path(path(REPO_HOOKS));
+                then.json_body(hook());
+            });
             let write = server.mock(|_, then| {
                 then.status(status).body(body);
             });
@@ -501,6 +516,7 @@ fn accepted_writes_with_an_unreadable_body_advise_checking_the_hook() {
             assert_write_error(&output, "text", status);
             let message = String::from_utf8(output.stderr).unwrap();
             assert!(message.contains("Check the webhook"), "{message}");
+            lookup.assert_hits(usize::from(status == 200));
             write.assert();
         }
     }
@@ -629,43 +645,172 @@ fn update_replaces_events_and_honors_explicit_false_or_all_supplied_fields() {
         assert_eq!(value["active"], false);
         assert_eq!(value["secret_set"], true);
     }
-    get.assert();
+    get.assert_hits(2);
     put.assert_hits(2);
     extra.assert_hits(0);
 }
 
 #[test]
-fn partial_update_checks_the_result_including_existing_signing_key_state() {
-    for (field, value) in [
-        ("uuid", json!(OTHER)),
-        ("active", json!(false)),
-        ("url", json!("https://example.org/hidden-other")),
-        ("description", json!("Other")),
-        ("events", json!(["repo:push"])),
-        ("secret_set", json!(false)),
-        ("error", json!({"message":"hidden-error"})),
-    ] {
+fn update_sends_certificate_and_history_booleans_from_the_lookup_without_printing_them() {
+    let shown = json!({
+        "uuid": BRACED, "active": false, "description": "Builds",
+        "events": ["repo:push", "pullrequest:created"], "secret_set": true
+    });
+    for (target, collection) in [(REPO, REPO_HOOKS), (WORKSPACE, WORKSPACE_HOOKS)] {
+        for changes in [&["--active", "false"][..], SETTINGS] {
+            for (current, sent) in [
+                (
+                    json!({"skip_cert_verification":true,"history_enabled":false}),
+                    json!({"skip_cert_verification":true,"history_enabled":false}),
+                ),
+                (
+                    json!({"skip_cert_verification":false,"history_enabled":true}),
+                    json!({"skip_cert_verification":false,"history_enabled":true}),
+                ),
+                (
+                    json!({"skip_cert_verification":true,"history_enabled":null}),
+                    json!({"skip_cert_verification":true}),
+                ),
+                (
+                    json!({"skip_cert_verification":"true","history_enabled":1}),
+                    json!({}),
+                ),
+                (json!({}), json!({})),
+            ] {
+                let merge = |mut base: Value, fields: &Value| {
+                    let fields = fields.as_object().unwrap().clone();
+                    base.as_object_mut().unwrap().extend(fields);
+                    base
+                };
+                let defaults = json!({"skip_cert_verification":false,"history_enabled":false});
+                for saved in [
+                    merge(hook(), &sent),
+                    merge(merge(hook(), &defaults), &sent),
+                    merge(hook(), &json!({"skip_cert_verification":null})),
+                    hook(),
+                ] {
+                    let server = MockServer::start();
+                    let get = server.mock(|when, then| {
+                        when.method(GET)
+                            .path(path(collection))
+                            .matches(no_query_or_body);
+                        then.json_body(merge(hook(), &current));
+                    });
+                    let put = server.mock(|when, then| {
+                        when.method(PUT)
+                            .path(path(collection))
+                            .json_body(merge(settings(), &sent));
+                        then.json_body(saved);
+                    });
+                    let args = [&["update", ID], target, changes].concat();
+                    assert_eq!(as_json(&server, &args), shown);
+                    get.assert();
+                    put.assert();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn update_reports_a_certificate_or_history_setting_that_the_response_changes() {
+    for changes in [&["--active", "false"][..], SETTINGS] {
+        for field in ["skip_cert_verification", "history_enabled"] {
+            for before in [true, false] {
+                let server = MockServer::start();
+                let get = server.mock(|when, then| {
+                    when.method(GET).path(path(REPO_HOOKS));
+                    let mut current = hook();
+                    current[field] = json!(before);
+                    then.json_body(current);
+                });
+                let put = server.mock(|when, then| {
+                    when.method(PUT).path(path(REPO_HOOKS));
+                    let mut saved = hook();
+                    saved[field] = json!(!before);
+                    then.json_body(saved);
+                });
+                let output = run(&server, &[&["update", ID], REPO, changes].concat());
+                assert_write_error(&output, "text", 200);
+                let message = String::from_utf8(output.stderr).unwrap();
+                assert!(message.contains("unexpected webhook response"), "{message}");
+                get.assert();
+                put.assert();
+            }
+        }
+    }
+}
+
+#[test]
+fn reads_accept_any_certificate_or_history_value_without_printing_it() {
+    let server = MockServer::start();
+    let values = [
+        json!(true),
+        json!(false),
+        Value::Null,
+        json!("true"),
+        json!([1]),
+    ]
+    .map(|value| {
+        let mut item = hook();
+        item["skip_cert_verification"] = value.clone();
+        item["history_enabled"] = value;
+        item
+    });
+    let list = server.mock(|when, then| {
+        when.method(GET).path(REPO_HOOKS);
+        then.json_body(json!({"values":values}));
+    });
+    let rows = as_json(&server, &[&["list"], REPO].concat());
+    assert_eq!(rows.as_array().unwrap().len(), values.len());
+    list.assert();
+    for (item, row) in values.iter().zip(rows.as_array().unwrap()) {
         let server = MockServer::start();
         let get = server.mock(|when, then| {
             when.method(GET).path(path(REPO_HOOKS));
-            then.json_body(hook());
+            then.json_body(item.clone());
         });
-        let put = server.mock(|when, then| {
-            let mut body = settings();
-            body["active"] = json!(true);
-            when.method(PUT).path(path(REPO_HOOKS)).json_body(body);
-            let mut response = hook();
-            response["active"] = json!(true);
-            response[field] = value;
-            then.json_body(response);
-        });
-        let output = run(
-            &server,
-            &["update", ID, "-R", "acme/widgets", "--active", "true"],
-        );
-        assert_write_error(&output, "text", 200);
+        let shown = as_json(&server, &[&["get", ID], REPO].concat());
+        for value in [row, &shown] {
+            assert_eq!(value["uuid"], BRACED);
+            assert!(value.get("skip_cert_verification").is_none());
+            assert!(value.get("history_enabled").is_none());
+        }
         get.assert();
-        put.assert();
+    }
+}
+
+#[test]
+fn update_checks_the_result_including_existing_signing_key_state() {
+    for (active, changes) in [(true, &["--active", "true"][..]), (false, SETTINGS)] {
+        for (field, value) in [
+            ("uuid", json!(OTHER)),
+            ("active", json!(!active)),
+            ("url", json!("https://example.org/hidden-other")),
+            ("description", json!("Other")),
+            ("events", json!(["repo:push"])),
+            ("secret_set", json!(false)),
+            ("error", json!({"message":"hidden-error"})),
+        ] {
+            let server = MockServer::start();
+            let get = server.mock(|when, then| {
+                when.method(GET).path(path(REPO_HOOKS));
+                then.json_body(hook());
+            });
+            let put = server.mock(|when, then| {
+                let mut body = settings();
+                body["active"] = json!(active);
+                when.method(PUT).path(path(REPO_HOOKS)).json_body(body);
+                let mut response = hook();
+                response["active"] = json!(active);
+                response[field] = value;
+                then.json_body(response);
+            });
+            let output = run(&server, &[&["update", ID], REPO, changes].concat());
+            assert_write_error(&output, "text", 200);
+            get.assert();
+            put.assert();
+        }
     }
 }
 
@@ -895,20 +1040,17 @@ fn incomplete_conflicting_or_redirected_lookup_never_reaches_put() {
         let extra = server.mock(|_, then| {
             then.status(200).json_body(hook());
         });
-        let output = run(
-            &server,
-            &[
-                "update",
-                ID,
-                "-R",
-                "acme/widgets",
-                "--description",
-                "Changed",
-            ],
-        );
-        assert_eq!(output.status.code(), Some(1), "{status} {field}");
-        assert!(output.stdout.is_empty());
-        lookup.assert();
+        let mut updates = vec![&["--description", "Changed"][..]];
+        // A full update has its own callback URL, so it does not need the stored one.
+        if !(status == 200 && field == "url") {
+            updates.push(SETTINGS);
+        }
+        for changes in &updates {
+            let output = run(&server, &[&["update", ID], REPO, changes].concat());
+            assert_eq!(output.status.code(), Some(1), "{status} {field}");
+            assert!(output.stdout.is_empty());
+        }
+        lookup.assert_hits(updates.len());
         extra.assert_hits(0);
     }
 }
@@ -949,12 +1091,17 @@ fn exact_status_required_without_redirects_retries_or_echoing_error_details() {
                     .header("Location", "/hidden-redirect")
                     .json_body(json!({"error":{"message":"hidden-echo"}}));
             });
+            let lookup = server.mock(|when, then| {
+                when.method(GET).path(path(WORKSPACE_HOOKS));
+                then.json_body(hook());
+            });
             let extra = server.mock(|_, then| {
                 then.status(204);
             });
             let output = run(&server, &[args, WORKSPACE, &["--output", "json"]].concat());
             assert_write_error(&output, "json", status);
             request.assert();
+            lookup.assert_hits(usize::from(method == "PUT"));
             extra.assert_hits(0);
         }
     }

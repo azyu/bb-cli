@@ -91,24 +91,6 @@ pub(super) enum UserCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
-pub(super) enum RepoCommand {
-    #[command(flatten)]
-    Key(KeyCommand<Repository>),
-    /// Read the existing deploy key and update its label or comment
-    #[command(visible_alias = "edit")]
-    Update {
-        #[command(flatten)]
-        item: Item<Repository>,
-        /// New label
-        #[arg(long, required_unless_present = "comment")]
-        label: Option<String>,
-        /// New public key comment. Pass an empty string to clear it
-        #[arg(long)]
-        comment: Option<String>,
-    },
-}
-
 impl<T: Args> KeyCommand<T> {
     fn into_parts(self) -> (T, KeyAction, String) {
         match self {
@@ -142,11 +124,7 @@ pub(super) fn user_request(command: Option<UserCommand>, profile: Option<String>
         Some(UserCommand::Key(command)) => command.into_parts(),
         Some(UserCommand::Update { item, label }) => (
             item.target,
-            KeyAction::Update {
-                id: item.id,
-                label: Some(label),
-                comment: None,
-            },
+            KeyAction::Update { id: item.id, label },
             item.output,
         ),
     };
@@ -158,24 +136,14 @@ pub(super) fn user_request(command: Option<UserCommand>, profile: Option<String>
     })
 }
 
-pub(super) fn repo_request(command: Option<RepoCommand>, profile: Option<String>) -> Request {
-    let (target, action, output) = match command {
-        None => return Request::KeyHelp,
-        Some(RepoCommand::Key(command)) => command.into_parts(),
-        Some(RepoCommand::Update {
-            item,
-            label,
-            comment,
-        }) => (
-            item.target,
-            KeyAction::Update {
-                id: item.id,
-                label,
-                comment,
-            },
-            item.output,
-        ),
+pub(super) fn repo_request(
+    command: Option<KeyCommand<Repository>>,
+    profile: Option<String>,
+) -> Request {
+    let Some(command) = command else {
+        return Request::KeyHelp;
     };
+    let (target, action, output) = command.into_parts();
     Request::Key(KeyRequest {
         target: KeyTarget::Repo {
             workspace: target.workspace,

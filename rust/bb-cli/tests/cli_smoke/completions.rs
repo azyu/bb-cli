@@ -329,6 +329,28 @@ fn runner_completions_match_the_help_of_each_command() {
 }
 
 #[test]
+fn key_completions_match_the_help_of_each_command() {
+    let mut cases = vec![
+        case("bb ssh-key ", "list get view add update edit delete"),
+        case("bb ssh-key update --la", "--label"),
+        options_case("bb ssh-key update"),
+    ];
+    for command in ["bb repo deploy-key", "bb project deploy-key"] {
+        cases.push(case(&format!("{command} "), "list get view add delete"));
+        cases.push(case(&format!("{command} up"), ""));
+        cases.push(case(&format!("{command} ed"), ""));
+        cases.push(case(&format!("{command} update --co"), ""));
+        cases.push(case(&format!("{command} update --la"), ""));
+    }
+    for command in ["bb ssh-key", "bb repo deploy-key", "bb project deploy-key"] {
+        for action in ["list", "get", "add", "delete"] {
+            cases.push(options_case(&format!("{command} {action}")));
+        }
+    }
+    assert_completions(&cases);
+}
+
+#[test]
 fn global_options_before_the_action_accept_an_equals_sign() {
     let mut cases = Vec::new();
     for kind in ["branch", "tag"] {

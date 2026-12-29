@@ -80,10 +80,10 @@ bb version
 - `create` requires an explicit target. New Git repositories and forks default to private. Use `--public` only if anyone should be able to read the repository. Set `--project-key` to choose a project.
 - `update` (alias `edit`) checks the target before PUT. Supply only the changes you intend. Use `--name SLUG` to rename, `--description ""` to clear the description and `--private` to restrict access. A rename changes the URL. If PUT returns HTTP 201, Bitbucket created a repository unexpectedly. Inspect the result before taking further action.
 - `delete` is irreversible. Get explicit approval first. Supply the full target and repeat it with `--confirm WORKSPACE/REPO`. The CLI never infers a deletion target or prompts for confirmation. It reads the target first and deletes it by UUID, so the token needs `read:repository:bitbucket` and `delete:repository:bitbucket`.
-- `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent.
-- HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` appears as `location` in JSON. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
+- `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent. A new fork can answer HTTP 403 or 404 for about 1 second after HTTP 201. An HTTP 404 in this period does not show that the fork is missing. Wait and read it again before you create another fork.
+- HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` of a new fork appears as `location` in JSON. After a rename, use `full_name` for the new slug. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
 - `permission list|get|set|remove` requires an explicit `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Use `read:repository:bitbucket` for reads and `admin:repository:bitbucket` plus the permission scope below for changes.
-- `deploy-key list|get|add|update|delete` requires an explicit repository and `admin:repository:bitbucket`. To update, pass `--label`, `--comment` or both. The CLI reads the existing key and preserves omitted fields. Use `--comment ""` to clear the comment. Confirm deletion with `--confirm repo/WORKSPACE/REPO/ID`.
+- `deploy-key list|get|add|delete` requires an explicit repository and `admin:repository:bitbucket`. Confirm deletion with `--confirm repo/WORKSPACE/REPO/ID`.
 
 ### project
 
@@ -93,7 +93,7 @@ bb version
 - `delete KEY` requires `--workspace ID --confirm ID/KEY`. Only empty projects can be deleted. Deletion is irreversible and runs without prompting.
 - Reads require `read:project:bitbucket`. Writes require `admin:project:bitbucket`. The update lookup also requires read access.
 - `permission list|get|set|remove` requires explicit `--workspace WORKSPACE --key KEY`. Permission changes also require the corresponding permission scope below.
-- `deploy-key list|get|add|delete` requires `--workspace WORKSPACE --key KEY` and `admin:project:bitbucket`. Project deploy keys have no update command. Confirm deletion with `--confirm project/WORKSPACE/KEY/ID`.
+- `deploy-key list|get|add|delete` requires `--workspace WORKSPACE --key KEY` and `admin:project:bitbucket`. Confirm deletion with `--confirm project/WORKSPACE/KEY/ID`.
 
 #### Direct grants on repositories and projects
 
@@ -113,6 +113,7 @@ bb version
 
 - Use `list --all` for all pages. For deploy keys, use the ID from the matching repository or project. JSON output can include the public key.
 - Read one OpenSSH public key line from a file or stdin (`--input -`). Never read private keys or modify local SSH configuration.
+- Deploy keys have no update command, because Bitbucket cannot change a deploy key. To change the label or comment, save the public key, delete the deploy key and add it again. `add` accepts only Ed25519, ECDSA, RSA (at least 2048 bits) and DSA keys. For any other stored key, add and test a new key before the deletion.
 - Add `write:ssh-key:bitbucket` for additions or updates. Deletion requires `delete:ssh-key:bitbucket` and the resource admin scope for deploy keys. Verify the full target and get approval before deleting. No prompt follows. Inspect the key before retrying any unconfirmed change.
 
 ### branch
@@ -135,7 +136,7 @@ bb version
 - `list` returns the first page unless you pass `--all`. For `get UUID` (alias `view`), use a hyphenated webhook UUID with or without braces. Both output modes omit callback URLs, signing keys and links.
 - The CLI displays `[redacted]` for descriptions that expose callback details or credentials, including percent-encoded values. Omit `--description` to keep the original description on update.
 - `create` requires `--url`, `--description`, `--active true|false` and at least one `--event`. Use a public HTTP(S) URL without credentials or a fragment. The CLI creates a hook without a signing key. Keep secrets out of command arguments.
-- `update UUID` (alias `edit`) takes one or more of the same settings. Repeat `--event` for every event you want to keep. Omit `--event` to preserve the whole list, including event keys that the CLI does not accept as input. A partial update reads current settings first. The signing key stays unchanged.
+- `update UUID` (alias `edit`) takes one or more of the same settings. Repeat `--event` for every event you want to keep. Omit `--event` to preserve the whole list, including event keys that the CLI does not accept as input. Every update reads the current settings first. The signing key stays unchanged. The CLI sends the certificate verification setting back if the lookup returns it.
 - `delete UUID` requires `--confirm WORKSPACE/UUID` or `--confirm WORKSPACE/REPO/UUID`, including any braces in your arguments. Verify the exact target first. No prompt follows.
 
 ### search
@@ -147,7 +148,7 @@ bb version
 
 ### snippet
 
-- `list` returns the first server page. Use `--all` for every page or `--role owner|contributor|member` to filter.
+- `list` returns the first server page. Use `--all` for every page or `--role owner|contributor|member` to filter. On the Free plan, which does not support snippets, it exits 1 with the notice from Bitbucket.
 - `get <id>` (alias `view`) returns metadata and file names. `--fields` selects API fields. Both `list` and `get` support `--output json --json-fields id,title`.
 - `file <id> <path>` streams the original bytes, including JSON. Redirect stdout to save a file. Errors go to stderr.
 - Reads require `read:snippet:bitbucket`. Use `--workspace` or the workspace inferred from Git.
@@ -375,7 +376,7 @@ bb commit comment get -R acme/widgets --commit 110daa97 --comment-id 7 --output 
 bb project create --workspace acme --key APP --name Apps --output json
 bb project update APP --workspace acme --description "Mobile apps" --output json
 bb ssh-key add --user 557058:abc123 --input laptop.pub --label Laptop --output json
-bb repo deploy-key update 25 -R acme/widgets --label CI --output json
+bb repo deploy-key add -R acme/widgets --input build.pub --label CI --output json
 bb project deploy-key delete 25 --workspace acme --key APP --confirm project/acme/APP/25 --output json
 bb webhook create -R acme/widgets --url https://example.org/hooks --description Builds --active false --event repo:push --event pullrequest:created --output json
 bb webhook update d40eb921-2a54-46c9-a7b4-5678abcdef01 -R acme/widgets --active false --output json

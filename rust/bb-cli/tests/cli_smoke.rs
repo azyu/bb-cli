@@ -599,6 +599,74 @@ fn snippet_list_preserves_role_page_boundaries_and_projection() {
 }
 
 #[test]
+fn snippet_list_fails_when_a_value_is_not_a_snippet() {
+    // On the Free plan, Bitbucket answers HTTP 200 with a notice in values (checked 2026-12-29).
+    let notice = "A workspace on a Free plan does not support snippets. Upgrade to a Standard or Premium plan: https://support.atlassian.com/plans";
+    for (value, expected) in [
+        (json!(notice), notice),
+        (json!("Upgrade\u{1b}[31m\nnow"), "Upgrade [31m now"),
+        (json!("\n"), "expected a values array of snippets"),
+        (json!(null), "expected a values array of snippets"),
+    ] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/2.0/snippets/acme");
+            then.json_body(json!({"values":[{"id":"B4","title":"Notes"}],"next":"/more"}));
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/2.0/snippets/free");
+            then.json_body(json!({"page":1,"pagelen":30,"values":[value]}));
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/more");
+            then.json_body(json!({"values":[value]}));
+        });
+        let (_temp, config) = report_config(&server);
+        for target in [&["free"][..], &["free", "--all"], &["acme", "--all"]] {
+            for mode in [
+                &[][..],
+                &["--output", "json"],
+                &["--output", "json", "--json-fields", "id"],
+            ] {
+                let output = bb_command()
+                    .args(["snippet", "list", "--workspace"])
+                    .args(target)
+                    .args(mode)
+                    .env("BB_CONFIG_PATH", &config)
+                    .output()
+                    .unwrap();
+                assert_eq!(output.status.code(), Some(1), "{output:?}");
+                let message = if mode.is_empty() {
+                    assert!(output.stdout.is_empty(), "{output:?}");
+                    String::from_utf8(output.stderr).unwrap()
+                } else {
+                    assert!(output.stderr.is_empty(), "{output:?}");
+                    let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                    assert_eq!(body["error"]["code"], "internal_error");
+                    body["error"]["message"].as_str().unwrap().to_owned()
+                };
+                assert!(message.trim_end().ends_with(expected), "{message:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn snippet_list_accepts_an_empty_list() {
+    let server = MockServer::start();
+    let list = server.mock(|when, then| {
+        when.method(GET).path("/2.0/snippets/acme");
+        then.json_body(json!({"values":[]}));
+    });
+    let table = run_snippet(&server, &["list"]);
+    assert!(table.status.success(), "{table:?}");
+    let json = run_snippet(&server, &["list", "--output", "json"]);
+    assert!(json.status.success(), "{json:?}");
+    assert_eq!(String::from_utf8(json.stdout).unwrap().trim(), "[]");
+    list.assert_hits(2);
+}
+
+#[test]
 fn snippet_get_infers_workspace_and_keeps_api_fields_separate_from_json_fields() {
     let server = MockServer::start();
     let get = server.mock(|when, then| {

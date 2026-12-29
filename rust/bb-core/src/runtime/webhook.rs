@@ -124,9 +124,24 @@ struct Hook {
     url: Option<String>,
     #[serde(skip_serializing)]
     secret: Option<String>,
+    // `Value` accepts any type, so an unexpected one cannot hide the hook.
+    #[serde(default, skip_serializing)]
+    skip_cert_verification: Value,
+    #[serde(default, skip_serializing)]
+    history_enabled: Value,
 }
 
 impl Hook {
+    /// Settings without a flag. Bitbucket can reset one that PUT omits.
+    fn kept_settings(&self) -> impl Iterator<Item = (&'static str, &Value)> {
+        [
+            ("skip_cert_verification", &self.skip_cert_verification),
+            ("history_enabled", &self.history_enabled),
+        ]
+        .into_iter()
+        .filter(|(_, value)| value.is_boolean())
+    }
+
     fn parse(value: Value, subject: &str, id: Option<&str>) -> Result<Self, CliError> {
         let invalid =
             || CliError::Internal("expected the selected webhook and its settings".into());
@@ -304,6 +319,9 @@ pub(super) fn handle_webhook(
                     .zip(hook.secret_set)
                     .is_some_and(|(before, after)| before != after)
                 || hook.url.as_ref().is_some_and(|url| body["url"] != *url)
+                || hook
+                    .kept_settings()
+                    .any(|(key, saved)| body.get(key).is_some_and(|sent| sent != saved))
                 || !body["events"].as_array().is_some_and(|sent| {
                     sent.len() == hook.events.len()
                         && sent.iter().all(|v| hook.events.iter().any(|e| v == e))
@@ -378,15 +396,13 @@ fn settings(
             "supply --url, --description, --active or --event".into(),
         ));
     }
-    if let (Some(url), Some(description), Some(active)) = (url, description, active)
-        && !events.is_empty()
-    {
+    if matches!(action, WebhookAction::Create { .. }) {
         return Ok((
             json!({"url":url,"description":description,"active":active,"events":events}),
             None,
         ));
     }
-    // Cloud clears the signing key on null or "". Only copy the four editable settings.
+    // Cloud clears the signing key on null or "". Never copy it.
     let current = read()?;
     let url = url
         .or(current.url.as_ref())
@@ -399,6 +415,9 @@ fn settings(
     });
     if let Some(description) = description.or(current.description.as_ref()) {
         body["description"] = json!(description);
+    }
+    for (key, value) in current.kept_settings() {
+        body[key] = value.clone();
     }
     Ok((body, Some(current)))
 }

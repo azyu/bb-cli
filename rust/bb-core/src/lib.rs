@@ -247,8 +247,7 @@ pub enum KeyAction {
     },
     Update {
         id: String,
-        label: Option<String>,
-        comment: Option<String>,
+        label: String,
     },
     Delete {
         id: String,

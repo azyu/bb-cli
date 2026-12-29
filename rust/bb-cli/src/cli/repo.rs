@@ -56,11 +56,11 @@ pub(super) enum RepoCommands {
     },
     /// Manage deploy keys on an explicit repository
     #[command(
-        after_help = "Supply -R WORKSPACE/REPO or both --workspace and --repo. Use the key ID from list.\n\nExamples:\n  bb repo deploy-key add -R acme/widgets --input build.pub --label CI\n  bb repo deploy-key update 25 -R acme/widgets --label Runner\n  bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25"
+        after_help = "Supply -R WORKSPACE/REPO or both --workspace and --repo. Use the key ID from list. Bitbucket cannot change a deploy key. To change the label or comment, delete the key and add it again. bb cannot add some stored keys again, such as RSA keys under 2048 bits. Add and test a new key before you delete such a key.\n\nExamples:\n  bb repo deploy-key add -R acme/widgets --input build.pub --label CI\n  bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25"
     )]
     DeployKey {
         #[command(subcommand)]
-        command: Option<keys::RepoCommand>,
+        command: Option<keys::KeyCommand<keys::Repository>>,
     },
     /// Inspect or change direct user and group grants on an explicit repository
     #[command(

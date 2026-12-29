@@ -174,12 +174,11 @@ Supply one OpenSSH public key line with `--input FILE` or read it from stdin wit
 bb ssh-key list --user 557058:abc123 --all
 bb ssh-key add --user 557058:abc123 --input laptop.pub --label Laptop
 cat build.pub | bb repo deploy-key add -R acme/widgets --input - --label CI
-bb repo deploy-key update 25 -R acme/widgets --comment "Build runner"
 bb project deploy-key list --workspace acme --key APP --output json
 bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25
 ```
 
-You can change a user's key label with `--label`. Repository deploy keys also support `--comment`. Use `--comment ""` to clear it. Project deploy keys have no update command. Deletion runs without a prompt. Verify the owner and key ID before repeating them in `--confirm`.
+You can change a user's key label with `--label`. Bitbucket cannot change a deploy key. To change its label or comment, delete the key and add it again. `bb` cannot add some stored keys again, such as RSA keys under 2048 bits. Add and test a new key before you delete such a key. Deletion runs without a prompt. Verify the owner and key ID before repeating them in `--confirm`.
 
 #### Branches and tags
 
@@ -408,8 +407,8 @@ bb completion zsh
 | `bb repo fork` | `list`, `create` |
 | `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo permission`, `bb project permission` | `list`, `get`, `set`, `remove` |
-| `bb ssh-key`, `bb repo deploy-key` | `list`, `get` (`view`), `add`, `update` (`edit`), `delete` |
-| `bb project deploy-key` | `list`, `get` (`view`), `add`, `delete` |
+| `bb ssh-key` | `list`, `get` (`view`), `add`, `update` (`edit`), `delete` |
+| `bb repo deploy-key`, `bb project deploy-key` | `list`, `get` (`view`), `add`, `delete` |
 | `bb webhook` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
@@ -548,7 +547,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb ssh-key add/update` | `read:ssh-key:bitbucket`, `write:ssh-key:bitbucket` |
 | `bb ssh-key delete` | `delete:ssh-key:bitbucket` |
 | `bb repo deploy-key list/get` | `admin:repository:bitbucket` |
-| `bb repo deploy-key add/update` | `admin:repository:bitbucket`, `write:ssh-key:bitbucket` |
+| `bb repo deploy-key add` | `admin:repository:bitbucket`, `write:ssh-key:bitbucket` |
 | `bb repo deploy-key delete` | `admin:repository:bitbucket`, `delete:ssh-key:bitbucket` |
 | `bb project deploy-key list/get` | `admin:project:bitbucket` |
 | `bb project deploy-key add` | `admin:project:bitbucket`, `write:ssh-key:bitbucket` |
