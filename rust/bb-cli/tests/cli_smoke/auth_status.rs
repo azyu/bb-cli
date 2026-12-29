@@ -327,9 +327,7 @@ fn does_not_expose_credentials_in_urls_or_transport_errors() {
         server.base_url()
     );
     assert!(run(&config(&url), &["auth", "status"]).status.success());
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/private-marker", listener.local_addr().unwrap());
-    drop(listener);
+    let url = format!("{REFUSED}/private-marker");
     let error = failure(run(&config(&url), VERIFY));
     assert!(
         error.contains("GET /user") && error.contains("network"),

@@ -300,9 +300,6 @@ fn only_writes_without_an_answer_say_that_they_may_have_completed() {
 
 #[test]
 fn a_write_that_never_connected_does_not_say_that_it_may_have_completed() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/2.0", listener.local_addr().unwrap());
-    drop(listener);
     let temp = tempdir().unwrap();
     let file = temp.path().join("data");
     fs::write(&file, "data").unwrap();
@@ -318,7 +315,7 @@ fn a_write_that_never_connected_does_not_say_that_it_may_have_completed() {
             file.to_str().unwrap(),
         ],
     ] {
-        let output = run_at(&url, args);
+        let output = run_at(REFUSED, args);
         assert_write_error(&output, "json", 0);
         let message = text(&output);
         assert!(!message.contains("completed"), "{message}");
