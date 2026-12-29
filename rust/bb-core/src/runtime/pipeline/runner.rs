@@ -143,10 +143,12 @@ impl CredentialsFile {
             })
     }
 
-    fn save(mut self, runner: &Value) -> Result<(), CliError> {
+    fn save(mut self, runner: &Value, token: &str) -> Result<(), CliError> {
+        let private = private_values([runner], token);
         let label = runner["uuid"]
             .as_str()
             .and_then(bare_uuid)
+            .filter(|uuid| !private.iter().any(|&text| uuid.contains(text)))
             .map(|uuid| format!("runner {uuid}"))
             .unwrap_or_else(|| "a runner".into());
         let failed = |reason: &str| CliError::Api {
@@ -161,9 +163,17 @@ impl CredentialsFile {
             return Err(failed("returned no credentials"));
         }
         let body = json!({"uuid":runner["uuid"], "oauth_client":client});
-        writeln!(self.0, "{body:#}")
+        let body = format!("{body:#}\n");
+        self.0
+            .write_all(body.as_bytes())
             .and_then(|()| self.0.as_file().sync_all())
-            .and_then(|()| self.0.keep().map(drop).map_err(|error| error.error))
+            .and_then(|()| self.0.keep().map_err(|error| error.error))
+            .and_then(|(_, path)| std::fs::read(path))
+            // On Unix, the open file can differ from the path if another process replaced it.
+            .and_then(|saved| match saved == body.as_bytes() {
+                true => Ok(()),
+                false => Err(ErrorKind::NotFound.into()),
+            })
             .map_err(|error| {
                 failed(&format!(
                     "the CLI could not save its credentials ({})",
@@ -361,7 +371,10 @@ pub(super) fn handle(
                 .map(CredentialsFile::create)
                 .transpose()?;
             let value = send(name, labels)?;
-            let saved = file.map(|file| file.save(&value)).transpose()?.is_some();
+            let saved = file
+                .map(|file| file.save(&value, token))
+                .transpose()?
+                .is_some();
             let runner =
                 confirm(&value, name, labels, &HashSet::new()).map_err(|error| match error {
                     CliError::Api { status, body } if saved => CliError::Api {

@@ -1098,6 +1098,78 @@ fn create_keeps_the_secret_when_the_client_id_is_missing() {
 }
 
 #[test]
+fn create_never_shows_a_uuid_that_repeats_the_secret() {
+    for mode in ["text", "json"] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST).path(REPO);
+            let mut value = new_runner();
+            value["oauth_client"] = json!({"secret":ID});
+            then.json_body(value);
+        });
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("runner.json");
+        let output = create_with_file(&server, &path, mode);
+        assert_write_error(&output, mode, 200);
+        for stream in [&output.stdout, &output.stderr] {
+            assert!(!String::from_utf8_lossy(stream).contains(ID), "{output:?}");
+        }
+        assert!(fs::read_to_string(&path).unwrap().contains(ID));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn create_fails_when_the_reserved_file_is_replaced_during_the_request() {
+    use std::io::{BufRead, BufReader, Write};
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("runner.json");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/2.0", listener.local_addr().unwrap());
+    let reserved = path.clone();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(&stream);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap() > 2 {
+            line.clear();
+        }
+        fs::remove_file(&reserved).unwrap();
+        fs::write(&reserved, "other").unwrap();
+        let body = new_runner().to_string();
+        write!(
+            &stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        let _ = std::io::copy(&mut reader, &mut std::io::sink());
+    });
+    let file = path.to_str().unwrap();
+    let output = run_at(
+        &url,
+        &[
+            "create",
+            "-R",
+            "acme/widgets",
+            "--name",
+            "Builder",
+            "--credentials-file",
+            file,
+            "--output",
+            "json",
+        ],
+    );
+    server.join().unwrap();
+    assert_write_error(&output, "json", 200);
+    let message = String::from_utf8(output.stdout).unwrap();
+    assert!(message.contains("could not save"), "{message}");
+    assert!(message.contains(ID), "{message}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "other");
+}
+
+#[test]
 fn unrecognized_fields_and_stored_names_do_not_hide_the_list() {
     let server = MockServer::start();
     let mut with_platform = runner();
