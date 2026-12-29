@@ -1,11 +1,11 @@
 use std::collections::HashSet;
+use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tempfile::NamedTempFile;
 
 use super::super::repo::validate_slug;
 use super::super::support::{
@@ -111,44 +111,62 @@ fn private_values<'a>(
 
 /// Bitbucket shows the secret of a runner once. Reserve the file before the request, so that a
 /// bad path cannot cost the secret. The file is removed on drop unless `save` succeeds.
-struct CredentialsFile(NamedTempFile);
+struct CredentialsFile<'a> {
+    file: File,
+    path: &'a Path,
+    saved: bool,
+}
 
-impl CredentialsFile {
-    fn create(path: &Path) -> Result<Self, CliError> {
-        let name = path
-            .file_name()
-            // `file_name` ignores a trailing separator, so `new/` would create a file named `new`.
-            .filter(|name| {
-                let raw = path.as_os_str().as_encoded_bytes();
-                raw != b"-" && raw.ends_with(name.as_encoded_bytes())
-            })
-            .ok_or_else(|| {
-                CliError::InvalidInput("--credentials-file requires the path of a new file".into())
-            })?;
-        let directory = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        // Without random bytes, this creates exactly `name` with mode 0600, or fails if it exists.
-        tempfile::Builder::new()
-            .prefix(name)
-            .rand_bytes(0)
-            .tempfile_in(directory)
-            .map(Self)
-            .map_err(|error| match error.kind() {
-                ErrorKind::AlreadyExists => CliError::InvalidInput(
-                    "--credentials-file already exists. Choose a new path".into(),
-                ),
-                kind => CliError::Io(format!("create --credentials-file: {kind}")),
-            })
+impl<'a> CredentialsFile<'a> {
+    fn create(path: &'a Path) -> Result<Self, CliError> {
+        if path == Path::new("-") {
+            return Err(CliError::InvalidInput(
+                "--credentials-file requires the path of a new file".into(),
+            ));
+        }
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(path) {
+            Ok(file) => Ok(Self {
+                file,
+                path,
+                saved: false,
+            }),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(CliError::InvalidInput(
+                "--credentials-file already exists. Choose a new path".into(),
+            )),
+            Err(error) => Err(CliError::Io(format!(
+                "create --credentials-file: {}",
+                error.kind()
+            ))),
+        }
+    }
+
+    /// Another process can move or replace the reserved file during the request.
+    #[cfg(unix)]
+    fn in_place(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let id = |file: std::fs::Metadata| (file.dev(), file.ino());
+        match (self.file.metadata(), std::fs::symlink_metadata(self.path)) {
+            (Ok(open), Ok(named)) => id(open) == id(named),
+            _ => false,
+        }
+    }
+
+    // The standard library has no stable file identity on Windows.
+    #[cfg(not(unix))]
+    fn in_place(&self) -> bool {
+        true
     }
 
     fn save(mut self, runner: &Value, token: &str) -> Result<(), CliError> {
         let private = private_values([runner], token);
         let label = runner["uuid"]
             .as_str()
-            .and_then(bare_uuid)
             .filter(|uuid| !private.iter().any(|&text| uuid.contains(text)))
+            .and_then(bare_uuid)
             .map(|uuid| format!("runner {uuid}"))
             .unwrap_or_else(|| "a runner".into());
         let failed = |reason: &str| CliError::Api {
@@ -164,22 +182,24 @@ impl CredentialsFile {
         }
         let body = json!({"uuid":runner["uuid"], "oauth_client":client});
         let body = format!("{body:#}\n");
-        self.0
-            .write_all(body.as_bytes())
-            .and_then(|()| self.0.as_file().sync_all())
-            .and_then(|()| self.0.keep().map_err(|error| error.error))
-            .and_then(|(_, path)| std::fs::read(path))
-            // On Unix, the open file can differ from the path if another process replaced it.
-            .and_then(|saved| match saved == body.as_bytes() {
-                true => Ok(()),
-                false => Err(ErrorKind::NotFound.into()),
-            })
-            .map_err(|error| {
-                failed(&format!(
-                    "the CLI could not save its credentials ({})",
-                    error.kind()
-                ))
-            })?;
+        let unsaved = |reason: &str| {
+            failed(&format!(
+                "the CLI could not save its credentials ({reason})"
+            ))
+        };
+        let replaced = || unsaved("another process replaced the file");
+        if !self.in_place() {
+            return Err(replaced());
+        }
+        self.file
+            .set_len(0)
+            .and_then(|()| self.file.write_all(body.as_bytes()))
+            .and_then(|()| self.file.sync_all())
+            .map_err(|error| unsaved(&error.kind().to_string()))?;
+        if !self.in_place() {
+            return Err(replaced());
+        }
+        self.saved = true;
         // Later reads show the ID but never the secret.
         if missing("id") {
             return Err(CliError::Api {
@@ -190,6 +210,14 @@ impl CredentialsFile {
             });
         }
         Ok(())
+    }
+}
+
+impl Drop for CredentialsFile<'_> {
+    fn drop(&mut self) {
+        if !self.saved && self.in_place() {
+            let _ = std::fs::remove_file(self.path);
+        }
     }
 }
 
