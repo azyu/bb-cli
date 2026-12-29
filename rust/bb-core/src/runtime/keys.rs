@@ -205,32 +205,6 @@ fn stored_key(value: &Value) -> Option<(&str, Option<&str>)> {
     Some((material, known.then_some(comment)))
 }
 
-fn update_body(
-    current: &Value,
-    label: Option<&str>,
-    comment: Option<&str>,
-) -> Result<Value, CliError> {
-    // Cloud requires the original key on repository PUT and reads its comment from that line.
-    let (material, stored) = stored_key(current).ok_or_else(invalid_key)?;
-    let comment = comment
-        .or(stored.filter(|s| !s.contains(['\n', '\r'])))
-        .ok_or_else(|| {
-            CliError::Internal(
-                "could not preserve the stored comment. Pass --comment to replace it".into(),
-            )
-        })?;
-    let key = if comment.is_empty() {
-        material.to_owned()
-    } else {
-        format!("{material} {comment}")
-    };
-    let mut body = json!({"key":key});
-    if let Some(label) = label.or_else(|| current["label"].as_str()) {
-        body["label"] = json!(label);
-    }
-    Ok(body)
-}
-
 fn matches_write(saved: &Value, body: &Value) -> bool {
     let label = |value: &Value| {
         value["label"]
@@ -290,24 +264,13 @@ pub(super) fn handle_key(
         _ => parse_write_output(&request.output)? == WriteOutput::Json,
     };
     let label = match &request.action {
-        KeyAction::Add { label, .. } | KeyAction::Update { label, .. } => label.as_deref(),
+        KeyAction::Add { label, .. } => label.as_deref(),
+        KeyAction::Update { label, .. } => Some(label.as_str()),
         _ => None,
     };
     if label.is_some_and(|s| s.trim().is_empty() || !valid_comment(s)) {
         return Err(CliError::InvalidInput(
             "use a nonblank single-line --label".into(),
-        ));
-    }
-    if let KeyAction::Update { comment, .. } = &request.action
-        && (matches!(request.target, KeyTarget::Project { .. })
-            || (comment.is_some() && !matches!(request.target, KeyTarget::Repo { .. }))
-            || (label.is_none() && comment.is_none())
-            || comment
-                .as_deref()
-                .is_some_and(|s| !valid_comment(s) || s.trim() != s))
-    {
-        return Err(CliError::InvalidInput(
-            "update requires --label or a single-line --comment for a repository".into(),
         ));
     }
     if let KeyAction::Delete { id, confirm } = &request.action
@@ -325,10 +288,6 @@ pub(super) fn handle_key(
         ));
     }
     let client = Client::from_profile(&profile)?.without_redirects_or_error_details();
-    let read = || {
-        let value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
-        request.target.key(value, selected, token)
-    };
     let save = |method: Method, status: StatusCode, body: Value| {
         let unconfirmed = || CliError::Api {
             status: status.as_u16(),
@@ -381,7 +340,10 @@ pub(super) fn handle_key(
             )
             .map_err(CliError::from);
         }
-        KeyAction::Get { .. } => ("Public key", read()?),
+        KeyAction::Get { .. } => {
+            let value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
+            ("Public key", request.target.key(value, selected, token)?)
+        }
         KeyAction::Add { input, .. } => {
             let mut body = json!({"key":read_key(input, stdin)?});
             if let Some(label) = label {
@@ -394,17 +356,10 @@ pub(super) fn handle_key(
             };
             ("Added public key", save(Method::POST, expected, body)?)
         }
-        KeyAction::Update { comment, .. } => {
-            let body = if matches!(request.target, KeyTarget::Repo { .. }) {
-                update_body(&read()?, label, comment.as_deref())?
-            } else {
-                json!({"label":label})
-            };
-            (
-                "Updated public key",
-                save(Method::PUT, StatusCode::OK, body)?,
-            )
-        }
+        KeyAction::Update { .. } => (
+            "Updated public key",
+            save(Method::PUT, StatusCode::OK, json!({"label":label}))?,
+        ),
         KeyAction::Delete { confirm, .. } => {
             client.delete_without_redirects(&path, StatusCode::NO_CONTENT)?;
             if json_output {

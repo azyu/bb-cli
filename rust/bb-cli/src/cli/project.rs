@@ -17,7 +17,7 @@ pub(super) struct ProjectArgs {
 enum ProjectCommand {
     /// Manage deploy keys on an explicit project
     #[command(
-        after_help = "Supply --workspace and --key. Cloud has no project deploy key update operation.\n\nExamples:\n  bb project deploy-key list --workspace acme --key APP --all\n  bb project deploy-key add --workspace acme --key APP --input build.pub --label CI\n  bb project deploy-key delete 25 --workspace acme --key APP --confirm project/acme/APP/25"
+        after_help = "Supply --workspace and --key. Bitbucket cannot change a deploy key. To change the label or comment, delete the key and add it again.\n\nExamples:\n  bb project deploy-key list --workspace acme --key APP --all\n  bb project deploy-key add --workspace acme --key APP --input build.pub --label CI\n  bb project deploy-key delete 25 --workspace acme --key APP --confirm project/acme/APP/25"
     )]
     DeployKey {
         #[command(subcommand)]

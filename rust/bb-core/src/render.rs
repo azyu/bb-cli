@@ -92,7 +92,7 @@ pub(crate) fn project_usage() -> &'static str {
 }
 
 pub(crate) fn key_usage() -> &'static str {
-    "SSH public keys and deploy keys\n\nUsage:\n  bb ssh-key <command> --user ACCOUNT\n  bb repo deploy-key <command> -R WORKSPACE/REPO\n  bb project deploy-key <command> --workspace WORKSPACE --key KEY\n\nCommands:\n  list [--all]         List the first page or all pages\n  get (view) KEY_ID    Show one key by user key UUID or deploy key ID\n  add --input FILE     Read one OpenSSH public key (- for stdin). Optional --label TEXT\n  update (edit) KEY_ID Change --label on a user or repository key. Repositories also accept --comment\n  delete KEY_ID        Repeat user/ACCOUNT/UUID, repo/WORKSPACE/REPO/ID or project/WORKSPACE/KEY/ID with --confirm\n\nSelect the owner explicitly. Never supply private keys. Use --output json for public key data.\n"
+    "SSH public keys and deploy keys\n\nUsage:\n  bb ssh-key <command> --user ACCOUNT\n  bb repo deploy-key <command> -R WORKSPACE/REPO\n  bb project deploy-key <command> --workspace WORKSPACE --key KEY\n\nCommands:\n  list [--all]         List the first page or all pages\n  get (view) KEY_ID    Show one key by user key UUID or deploy key ID\n  add --input FILE     Read one OpenSSH public key (- for stdin). Optional --label TEXT\n  update (edit) KEY_ID Change --label on a user key\n  delete KEY_ID        Repeat user/ACCOUNT/UUID, repo/WORKSPACE/REPO/ID or project/WORKSPACE/KEY/ID with --confirm\n\nSelect the owner explicitly. Bitbucket cannot change a deploy key. To change the label or comment, delete the key and add it again. Never supply private keys. Use --output json for public key data.\n"
 }
 
 pub(crate) fn webhook_usage() -> &'static str {
@@ -290,9 +290,9 @@ pub fn bash_completion_script() -> &'static str {
       list:*) choices+=" --all";;
       get:*|view:*) ;;
       add:*) choices+=" --input --label";;
-      update:*|edit:*) choices+=" --label"; [[ "$group" == repo ]] && choices+=" --comment";;
+      update:*|edit:*) choices+=" --label";;
       delete:*) choices+=" --confirm";;
-      *) choices="list get view add delete"; [[ "$group" == project ]] || choices+=" update edit";;
+      *) choices="list get view add delete"; [[ "$group" == ssh-key ]] && choices+=" update edit";;
     esac
     COMPREPLY=($(compgen -W "$choices" -- "$cur"))
     return
@@ -605,9 +605,9 @@ _bb() {
       list:*) subcmds+=(--all);;
       get:*|view:*) ;;
       add:*) subcmds+=(--input --label);;
-      update:*|edit:*) subcmds+=(--label); [[ $group == repo ]] && subcmds+=(--comment);;
+      update:*|edit:*) subcmds+=(--label);;
       delete:*) subcmds+=(--confirm);;
-      *) subcmds=(list get view add delete); [[ $group == project ]] || subcmds+=(update edit);;
+      *) subcmds=(list get view add delete); [[ $group == ssh-key ]] && subcmds+=(update edit);;
     esac
     compadd -- $subcmds
     return
@@ -998,19 +998,17 @@ complete -c bb -f -n '__bb_repo_at repo create update edit fork:create' -l publi
 complete -c bb -n '__bb_repo_at repo update edit fork:create' -x -l name
 complete -c bb -n '__bb_repo_at repo delete' -x -l confirm
 complete -c bb -f -n '__bb_repo_at ssh-key group' -a "list get view add update edit delete"
-complete -c bb -f -n '__bb_repo_at repo deploy-key' -a "list get view add update edit delete"
-complete -c bb -f -n '__bb_repo_at project deploy-key' -a "list get view add delete"
+complete -c bb -f -n '__bb_repo_at repo,project deploy-key' -a "list get view add delete"
 complete -c bb -f -n '__bb_repo_at ssh-key' -l help
 complete -c bb -n '__bb_repo_at ssh-key' -x -l profile
 complete -c bb -n '__bb_repo_at ssh-key list get view add update edit delete' -x -l user
-complete -c bb -n '__bb_repo_at repo deploy-key:list deploy-key:get deploy-key:view deploy-key:add deploy-key:update deploy-key:edit deploy-key:delete' -x -s R -l workspace -l repo -l repository
+complete -c bb -n '__bb_repo_at repo deploy-key:list deploy-key:get deploy-key:view deploy-key:add deploy-key:delete' -x -s R -l workspace -l repo -l repository
 complete -c bb -n '__bb_repo_at project deploy-key:list deploy-key:get deploy-key:view deploy-key:add deploy-key:delete' -x -l key
 complete -c bb -f -n '__bb_repo_at repo,project,ssh-key ssh-key:list deploy-key:list' -l all
 complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:list deploy-key:list' -x -l output -a "table json"
-complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:get ssh-key:view ssh-key:add ssh-key:update ssh-key:edit ssh-key:delete deploy-key:get deploy-key:view deploy-key:add deploy-key:update deploy-key:edit deploy-key:delete' -x -l output -a "text json"
+complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:get ssh-key:view ssh-key:add ssh-key:update ssh-key:edit ssh-key:delete deploy-key:get deploy-key:view deploy-key:add deploy-key:delete' -x -l output -a "text json"
 complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:add deploy-key:add' -r -F -l input
-complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:add ssh-key:update ssh-key:edit deploy-key:add deploy-key:update deploy-key:edit' -x -l label
-complete -c bb -n '__bb_repo_at repo deploy-key:update deploy-key:edit' -x -l comment
+complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:add ssh-key:update ssh-key:edit deploy-key:add' -x -l label
 complete -c bb -n '__bb_repo_at repo,project,ssh-key ssh-key:delete deploy-key:delete' -x -l confirm
 complete -c bb -f -n '__bb_repo_at repo,project permission' -a "list get set remove"
 complete -c bb -n '__bb_repo_at repo permission:list permission:get permission:set permission:remove' -x -s R -l workspace -l repo -l repository
@@ -1184,7 +1182,7 @@ pub fn powershell_completion_script() -> &'static str {
     if ($group -eq 'ssh-key') { $sub = $action }
     if (!$sub -or $sub -eq $wordToComplete) {
       $choices = 'list','get','view','add','delete'
-      if ($group -ne 'project') { $choices += 'update','edit' }
+      if ($group -eq 'ssh-key') { $choices += 'update','edit' }
     } elseif ($previous.Extent.Text -eq '--output') {
       $choices = if ($sub -eq 'list') { 'table','json' } else { 'text','json' }
     } elseif ($previous.Extent.Text -eq '--input') {
@@ -1198,10 +1196,7 @@ pub fn powershell_completion_script() -> &'static str {
       }
       if ($sub -eq 'list') { $choices += '--all' }
       if ($sub -eq 'add') { $choices += '--input','--label' }
-      if ($sub -in 'update','edit') {
-        $choices += '--label'
-        if ($group -eq 'repo') { $choices += '--comment' }
-      }
+      if ($sub -in 'update','edit') { $choices += '--label' }
       if ($sub -eq 'delete') { $choices += '--confirm' }
     }
   } elseif ($group -in 'repo','project' -and $action -eq 'permission') {
