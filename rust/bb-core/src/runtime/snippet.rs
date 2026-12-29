@@ -64,6 +64,19 @@ pub(super) fn handle_snippet<O: Write>(
             } else {
                 client.get_page(&path, &query)?.0
             };
+            if let Some(value) = values.iter().find(|value| !value.is_object()) {
+                // On the Free plan, values contains a notice instead of snippets.
+                let notice = value
+                    .as_str()
+                    .map(|text| text.replace(char::is_control, " "))
+                    .filter(|text| !text.trim().is_empty());
+                return Err(CliError::Internal(match notice {
+                    Some(text) => {
+                        format!("Bitbucket returned a message instead of a snippet: {text}")
+                    }
+                    None => "expected a values array of snippets".into(),
+                }));
+            }
             match output {
                 ListOutput::Json => print_json_list(stdout, &values, fields.as_deref()),
                 ListOutput::Table => write!(stdout, "{}", render::render_snippet_table(&values))

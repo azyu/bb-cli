@@ -323,6 +323,8 @@ fn handle_target(request: &RepoTargetRequest, stdout: &mut impl Write) -> Result
     let (mut value, location) = client
         .write_resource("repository", method, &endpoint, body, status)
         .map_err(write_error)?;
+    // After a rename, Bitbucket sends an /api/1.0 address that returns HTTP 410.
+    let location = location.filter(|_| !update);
     if !is_repository(&value, Some(&destination), false)
         || previous
             .as_ref()

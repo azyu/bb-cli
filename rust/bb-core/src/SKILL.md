@@ -80,8 +80,8 @@ bb version
 - `create` requires an explicit target. New Git repositories and forks default to private. Use `--public` only if anyone should be able to read the repository. Set `--project-key` to choose a project.
 - `update` (alias `edit`) checks the target before PUT. Supply only the changes you intend. Use `--name SLUG` to rename, `--description ""` to clear the description and `--private` to restrict access. A rename changes the URL. If PUT returns HTTP 201, Bitbucket created a repository unexpectedly. Inspect the result before taking further action.
 - `delete` is irreversible. Get explicit approval first. Supply the full target and repeat it with `--confirm WORKSPACE/REPO`. The CLI never infers a deletion target or prompts for confirmation. It reads the target first and deletes it by UUID, so the token needs `read:repository:bitbucket` and `delete:repository:bitbucket`.
-- `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent.
-- HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` appears as `location` in JSON. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
+- `fork create --name SLUG` selects the parent with `-R`. Use a distinct slug in the same workspace. Since July 1, 2026, Cloud limits new forks to the parent workspace. Bitbucket detaches cross-workspace forks. Existing PRs remain viewable, but a detached fork cannot open a new PR against its former parent. A new fork can answer HTTP 403 or 404 for about 1 second after HTTP 201. An HTTP 404 in this period does not show that the fork is missing. Wait and read it again before you create another fork.
+- HTTP 200 confirms repository creation or update. HTTP 201 confirms fork creation. A safe `Location` of a new fork appears as `location` in JSON. After a rename, use `full_name` for the new slug. HTTP 202 leaves completion unconfirmed. Verify the result before retrying any write.
 - `permission list|get|set|remove` requires an explicit `-R WORKSPACE/REPO` or both `--workspace` and `--repo`. Use `read:repository:bitbucket` for reads and `admin:repository:bitbucket` plus the permission scope below for changes.
 - `deploy-key list|get|add|delete` requires an explicit repository and `admin:repository:bitbucket`. Confirm deletion with `--confirm repo/WORKSPACE/REPO/ID`.
 
@@ -148,7 +148,7 @@ bb version
 
 ### snippet
 
-- `list` returns the first server page. Use `--all` for every page or `--role owner|contributor|member` to filter.
+- `list` returns the first server page. Use `--all` for every page or `--role owner|contributor|member` to filter. On the Free plan, which does not support snippets, it exits 1 with the notice from Bitbucket.
 - `get <id>` (alias `view`) returns metadata and file names. `--fields` selects API fields. Both `list` and `get` support `--output json --json-fields id,title`.
 - `file <id> <path>` streams the original bytes, including JSON. Redirect stdout to save a file. Errors go to stderr.
 - Reads require `read:snippet:bitbucket`. Use `--workspace` or the workspace inferred from Git.

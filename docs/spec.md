@@ -74,6 +74,7 @@
 - `bb api --input` reads JSON. `bb api --file` selects multipart uploads to repository source or Downloads. The two inputs are mutually exclusive. `--paginate` requires GET without input and returns JSON.
 - `bb api` success output follows the response `Content-Type`: pretty-printed JSON when the MIME subtype is `json` or ends with `+json`, otherwise the raw response body verbatim. Empty bodies print nothing.
 - `bb api` runtime failures still emit JSON error envelopes.
+- `bb snippet list` fails if an item of `values` is not an object. Bitbucket answers HTTP 200 with a text notice there for the Free plan. Show the notice in the error.
 - `bb snippet file` preserves the response bytes for every content type. Encode each path segment separately and follow only same-origin redirects. Spool raw downloads before writing to stdout so a failed download leaves it empty.
 - `--fields` is Bitbucket API query passthrough.
 - `--json-fields` is local client-side JSON projection, requires `--output json`, and uses command-specific allowlists defined by the implementation and described in `docs/command-contracts.md`.
@@ -136,7 +137,7 @@
 - Validate the runner UUID independently of any pipeline or build. Send a brace-wrapped, hyphenated UUID in one path segment. Require HTTP 200 for every GET. Follow the supplied `next` links with `--all`.
 - POST and PUT send only `name` and `labels`. The published Cloud schema omits both request bodies. Read the selected runner before PUT to preserve omitted values and system labels. Never send state or OAuth data. Send at most one platform label. Require HTTP 200 with the expected name and label set. Creation may add system labels. If a valid PUT response for the selected runner shows other settings, read the runner once more and compare again. Never repeat the PUT. Check the selected UUID on reads and updates.
 - Restrict runner output to `uuid`, `name`, `labels` and `state.status`. Reject malformed results and credential echoes before output. Private values are the token and every string in `oauth_client`. Ignore unrecognized fields, because a common value in one runner would hide the whole list. Apply the name rules to input only. Before PUT, check the final name and labels against private values from GET. Check each returned runner against private values from every response of the command. Omit server details from errors.
-- Bitbucket returns the runner secret only in the answer to POST. With `runner create --credentials-file`, create the file before the request with mode 0600 and never overwrite a path. Save `uuid` and `oauth_client` before any other check of the response. Remove the file if no credentials were saved. Without the flag, discard the credentials and print one stderr notice that the runner cannot be installed. Never print the credentials.
+- Bitbucket returns the runner secret only in the answer to POST. With `runner create --credentials-file`, create the file before the request with mode 0600 and never overwrite a path. Save `uuid` and `oauth_client` before any other check of the response. Remove the file if no credentials were saved. Without the flag, discard the credentials and print one stderr notice that the runner cannot be installed. If the creation returns HTTP 200 but the response is unusable or does not match the request, state in the error whether the credentials were saved. Never print the credentials.
 - Require exact target and UUID confirmation for a bodyless DELETE. Only HTTP 204 confirms deletion. Never follow runner redirects or retry writes. Installation and execution are outside the CLI.
 
 ## Deployments and Environments
@@ -165,7 +166,7 @@
 - Create a Git repository with POST and require HTTP 200. Fork with POST on the parent’s `/forks` path and require HTTP 201. Send the parent workspace in `workspace.slug` and a different `name`. Both operations default to `is_private: true`.
 - Cloud PUT can create a repository. Confirm the target with a direct GET before PUT. Send `If-Match: *` and only the requested fields. Require HTTP 200 for an update. Report HTTP 201 as unexpected creation. Never attempt rollback.
 - Confirm the target with a direct GET before deletion. Send DELETE with the returned UUID, not with the name. Bitbucket resolves `NAME.git` to `NAME`.
-- Verify the returned repository identity. A rename or fork can return a new `Location`. Report a safe link without fetching it. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
+- Verify the returned repository identity. A rename or fork can return a new `Location`. For a fork, report a safe link without fetching it. For a confirmed update, omit the link, because Bitbucket sends an address that returns HTTP 410 after a rename. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
 
 ## Workspace Projects
 - Infer the workspace from the Bitbucket origin when `--workspace` is omitted, except for `delete`, `permission` and `deploy-key`. Reject repository selectors.

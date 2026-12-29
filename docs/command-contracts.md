@@ -176,12 +176,12 @@ Use ASCII letters, digits, `-` or `_` in workspace IDs. Use a [Cloud slug](https
 | `create` | Create a Git repository at the explicit target. If you omit `--project-key`, Bitbucket selects the oldest project in the workspace. |
 | `update` (alias `edit`) | Supply at least one change. Use `--name SLUG` to rename the repository and change its URL. Pass `--description ""` to clear the description. Omitted settings stay unchanged. |
 | `delete --confirm WORKSPACE/REPO` | Repeat the exact explicit target, for example `bb repo delete -R acme/obsolete --confirm acme/obsolete`. Deletion is irreversible and runs without a prompt. The token needs `read:repository:bitbucket` and `delete:repository:bitbucket`. Forks remain intact. |
-| `fork create --name SLUG` | Select the parent with the repository flags. Choose a different name in the same workspace, for example `bb repo fork create -R acme/widgets --name widgets-fork`. [Cloud limits new forks to the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/) as of July 1, 2026. |
+| `fork create --name SLUG` | Select the parent with the repository flags. Choose a different name in the same workspace, for example `bb repo fork create -R acme/widgets --name widgets-fork`. [Cloud limits new forks to the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/) as of July 1, 2026. A new fork can answer HTTP 403 or 404 for about 1 second after its creation. An HTTP 404 in this period does not show that the fork is missing. Wait and read it again before you create another fork. |
 | `fork list` | List every fork Bitbucket returns for the selected parent. The CLI does not filter results by workspace. The first page is the default. Use `--all` to follow `next`. The query flags and output formats match `repo list`. |
 
 - `create`, `update` and `fork create` take `--description`, `--project-key` and either `--public` or `--private`. New repositories and forks default to private. The parent’s policy can prevent a public fork.
 - `get`, `list` and `fork list` accept `--output json --json-fields` with `description`, `full_name`, `is_private`, `links`, `mainbranch`, `name`, `project`, `scm`, `slug`, `updated_on` or `uuid`.
-- Single-object commands default to `--output text`. Details include the full name, visibility, description, project, main branch and web URL when available. JSON preserves the API object. For a rename or fork, the CLI adds `location` when the response has a safe `Location` header. It never fetches that URL. The CLI omits links with credentials, the configured token, a query or a fragment.
+- Single-object commands default to `--output text`. Details include the full name, visibility, description, project, main branch and web URL when available. JSON preserves the API object. For a fork, the CLI adds `location` when the response has a safe `Location` header. It never fetches that URL. The CLI omits links with credentials, the configured token, a query or a fragment. For a confirmed update, the CLI omits `Location`, because Bitbucket sends an address that returns HTTP 410 after a rename. The full name shows the new slug.
 - Deletion first reads the target. The CLI then sends DELETE with the UUID from that response. It skips DELETE if the lookup fails, redirects, has no UUID or identifies a different repository. Bitbucket [resolves `NAME.git` to `NAME`](https://jira.atlassian.com/browse/BCLOUD-23982), so a DELETE by name can remove the wrong repository.
 - Only HTTP 204 confirms deletion. Text names the deleted repository. JSON for the example above is `{"workspace":"acme","repo":"obsolete","action":"deleted","ok":true}`.
 - A missing `--confirm` or fork `--name`, conflicting flags or `-R` with `repo list` exits 2. An invalid name, missing explicit target, mismatched confirmation, empty update or unsupported output exits 1 before HTTP.
@@ -325,6 +325,7 @@ All snippet commands accept `--workspace <workspace>` and fall back to the works
 - `GET /snippets/{workspace}` returns the first server page by default. `--all` follows the API's `next` links.
 - `--role owner|contributor|member` filters by the caller's role. The endpoint has no `--q`, `--sort` or `--fields` flag.
 - `--output table` (default) shows `ID`, `TITLE` and `VISIBILITY`. `--output json` prints an array.
+- Bitbucket answers HTTP 200 with a text notice in `values` for a workspace on the Free plan, because that plan does not support snippets. If a value is not an object, the command exits 1 without partial output. The error shows the text of the notice.
 
 ### `bb snippet get <id>` (alias `view`)
 
@@ -962,6 +963,7 @@ Select a target for every command, even inside a clone. Use `-R WORKSPACE/REPO` 
 - The CLI expects HTTP 200 for reads, creation and updates. It reads the runner before PUT. Bitbucket can answer a successful PUT with the previous name and labels. The CLI then reads the runner once more and reports success only if that read shows the change. A concurrent edit between GET and PUT can be overwritten. Check the runner before retrying an unconfirmed write.
 - `--credentials-file` contains one JSON object with `uuid` and `oauth_client`. The client has the fields `id`, `secret`, `audience` and `token_endpoint`. The CLI creates the file before the request. It refuses an existing path, including a symbolic link, and `-`. The mode is 0600 on Unix. On Windows, the file inherits the access rules of its directory. The CLI never prints the credentials. Text output adds a `Credentials` line with the path. JSON output does not change.
 - If the request fails or Bitbucket returns no credentials, the CLI removes the file. If the CLI cannot save the credentials, it exits 1 and names the runner to delete. On Unix, if another process replaces the file during the request, the CLI saves nothing and keeps the replacement. If the credentials were saved but the response does not match the request, the CLI exits 1 and keeps the file.
+- If Bitbucket answers a creation with HTTP 200 but the response is unusable or does not match the request, the runner can exist. If the CLI did not keep the credentials, the error says that this runner cannot be installed. Delete it and create another one with `--credentials-file`.
 - The CLI compares visible fields with the token and with every value in `oauth_client`. It fails if a field contains one of them. It never prints other fields. Name rules apply only to input. Tables and text output replace control characters in stored names with spaces.
 - Missing required arguments and conflicting selectors exit 2. Invalid targets, UUIDs, names, labels, credentials paths, empty updates, output formats and confirmations exit 1 before HTTP. Access denials, redirects, unexpected statuses and invalid or conflicting responses exit 1 without partial output or server messages.
 
@@ -973,7 +975,7 @@ Select the repository with `-R WORKSPACE/REPO` or both `--workspace` and `--repo
 |---|---|
 | `list` | Show `UUID`, `STATE`, `STATUS`, `ENVIRONMENT` and `RELEASE`. |
 | `get UUID` (alias `view`) | Show one deployment. The status gives the outcome of a completed deployment. |
-| `environment list` | Show `UUID`, `NAME` and `TYPE`. |
+| `environment list` | Show `UUID`, `NAME` and `TYPE`. The list can be out of date for a short time after a creation or a deletion. |
 | `environment get UUID` (alias `view`) | Show one environment. |
 | `environment create --name NAME --type TYPE` | Create an environment. Use `TEST`, `STAGING` or `PRODUCTION`, case-insensitive. |
 | `environment update UUID --input FILE` (alias `edit`) | Submit a change to `POST /environments/{environment_uuid}/changes`. Use `-` for stdin. |
