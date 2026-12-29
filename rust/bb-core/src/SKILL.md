@@ -198,7 +198,7 @@ Use `step start` only for a `PENDING` step with `state.stage.name` set to `PAUSE
 
 Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` or both `--workspace` and `--repo` for a repository. Use `--workspace` alone for the workspace. Find the runner UUID with `runner list --all`. JSON includes only `uuid`, `name`, `labels` and `state.status` for reads and saves.
 
-`runner create` requires `--name` and discards one-time registration credentials, so that runner can never be installed. Do not use it to install a runner. Bitbucket's setup flow creates a separate runner for that. Repeat `--label` for each distinct label using lowercase letters, digits and dots. The limits are 10 custom labels, one platform label and a name of 50 characters. On update, supplying labels replaces custom labels. A new platform label replaces the current one. Omit `--label` to keep all labels. Omit `--name` to keep the name. For deletion, repeat the exact target and UUID in `--confirm WORKSPACE/REPO/UUID` or `--confirm WORKSPACE/UUID`. Check the runner before retrying any failed write.
+`runner create` requires `--name`. Bitbucket returns the runner credentials only once. Pass `--credentials-file PATH` to save them in a new JSON file with mode 0600. Without the flag, the CLI discards them and that runner can never be installed. Do not print or commit the file. The path must not exist. Repeat `--label` for each distinct label using lowercase letters, digits and dots. The limits are 10 custom labels, one platform label and a name of 50 characters. On update, supplying labels replaces custom labels. A new platform label replaces the current one. Omit `--label` to keep all labels. Omit `--name` to keep the name. For deletion, repeat the exact target and UUID in `--confirm WORKSPACE/REPO/UUID` or `--confirm WORKSPACE/UUID`. Check the runner before retrying any failed write.
 
 ### deployment
 
@@ -403,7 +403,7 @@ cat build.yml | bb pipeline run -R acme/widgets --branch main --custom test --ya
 bb pipeline run -R acme/widgets --pr 3 --source topic --commit 1a372fc --destination main --destination-commit 9f848b7
 bb pipeline stop 14588 --workspace acme --repo widgets --output json
 bb pipeline step start 14588 --step "{step-uuid}" -R acme/widgets --output json
-bb pipeline runner create -R acme/widgets --name Builder --label self.hosted --label linux --label ci.fast
+bb pipeline runner create -R acme/widgets --name Builder --label self.hosted --label linux --label ci.fast --credentials-file builder.json
 bb pipeline runner update b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets --name Builder2
 bb commit report put --workspace acme --repo widgets --commit 110daa97 --id mysystem-001 --input ./report.json
 bb commit report annotation put -R acme/widgets --commit 110daa97 --id lint --annotation-id lint-42 --input ./finding.json

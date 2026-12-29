@@ -138,7 +138,7 @@ pub fn pipeline_usage() -> &'static str {
 }
 
 pub fn pipeline_runner_usage() -> &'static str {
-    "Pipeline runners\n\nUsage:\n  bb pipeline runner <command> [options]\n\nCommands:\n  list [--all]          List runners (first page by default)\n  get (view) UUID       Show a runner's status and labels\n  create --name NAME    Create a runner record with optional --label values\n  update (edit) UUID    Change --name or replace custom labels with repeated --label\n  delete UUID           Repeat the exact target and UUID with --confirm TARGET/UUID\n\nUse -R WORKSPACE/REPO or both --workspace and --repo for a repository.\nUse --workspace alone for the workspace. The CLI discards registration credentials.\n"
+    "Pipeline runners\n\nUsage:\n  bb pipeline runner <command> [options]\n\nCommands:\n  list [--all]          List runners (first page by default)\n  get (view) UUID       Show a runner's status and labels\n  create --name NAME    Create a runner with optional --label values\n                        Keep its credentials with --credentials-file PATH\n  update (edit) UUID    Change --name or replace custom labels with repeated --label\n  delete UUID           Repeat the exact target and UUID with --confirm TARGET/UUID\n\nUse -R WORKSPACE/REPO or both --workspace and --repo for a repository.\nUse --workspace alone for the workspace. Bitbucket returns credentials only at creation.\n"
 }
 
 pub fn pipeline_step_usage() -> &'static str {
@@ -243,7 +243,13 @@ pub fn bash_completion_script() -> &'static str {
       *:--output) choices="text json";;
       list:*) choices+=" --all --output";;
       get:*|view:*) choices+=" --output";;
-      create:*|update:*|edit:*) choices+=" --name --label --output";;
+      create:--credentials-file)
+        local file
+        COMPREPLY=()
+        while IFS= read -r file; do COMPREPLY+=("$file"); done < <(compgen -f -- "$cur")
+        return;;
+      create:*) choices+=" --name --label --credentials-file --output";;
+      update:*|edit:*) choices+=" --name --label --output";;
       delete:*) choices+=" --confirm --output";;
       *) choices+=" list get view create update edit delete";;
     esac
@@ -782,7 +788,9 @@ _bb() {
       *:--output) subcmds=(text json);;
       list:*) subcmds+=(--all --output);;
       get:*|view:*) subcmds+=(--output);;
-      create:*|update:*|edit:*) subcmds+=(--name --label --output);;
+      create:--credentials-file) _files; return;;
+      create:*) subcmds+=(--name --label --credentials-file --output);;
+      update:*|edit:*) subcmds+=(--name --label --output);;
       delete:*) subcmds+=(--confirm --output);;
       *) subcmds+=(list get view create update edit delete);;
     esac
@@ -1069,6 +1077,7 @@ complete -c bb -f -n '__bb_repo_at pipeline runner:list' -l all
 complete -c bb -n '__bb_repo_at pipeline runner:list' -x -l output -a "table json"
 complete -c bb -n '__bb_repo_at pipeline runner:get runner:view runner:create runner:update runner:edit runner:delete' -x -l output -a "text json"
 complete -c bb -n '__bb_repo_at pipeline runner:create runner:update runner:edit' -x -l name -l label
+complete -c bb -n '__bb_repo_at pipeline runner:create' -r -F -l credentials-file
 complete -c bb -n '__bb_repo_at pipeline runner:delete' -x -l confirm
 complete -c bb -n '__bb_repo_at pipeline log' -x -l uuid -l build -l step -l log-uuid -l range -l workspace -l repo -s R -l repository -l profile
 complete -c bb -n '__bb_repo_at pipeline log' -x -l output -a "text json"
@@ -1368,12 +1377,14 @@ pub fn powershell_completion_script() -> &'static str {
     $choices = $subcmds['pipeline']
   } elseif ($group -eq 'pipeline' -and $action -eq 'runner') {
     $choices = '--workspace','--repo','-R','--repository','--profile','--help'
+    if ($previous.Extent.Text -eq '--credentials-file') { return }
     if ($previous.Extent.Text -eq '--output') {
       $choices = if ($sub -eq 'list') { 'table','json' } else { 'text','json' }
     } elseif ($sub -in 'list','get','view','create','update','edit','delete') {
       $choices += '--output'
       if ($sub -eq 'list') { $choices += '--all' }
       if ($sub -in 'create','update','edit') { $choices += '--name','--label' }
+      if ($sub -eq 'create') { $choices += '--credentials-file' }
       if ($sub -eq 'delete') { $choices += '--confirm' }
     } else {
       $choices += 'list','get','view','create','update','edit','delete'
