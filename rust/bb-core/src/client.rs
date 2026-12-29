@@ -871,7 +871,7 @@ impl Client {
                 let limit = if upload { UPLOAD_TIMEOUT } else { REQUEST_TIMEOUT };
                 let mut body = transport_message(error, limit);
                 if sent && upload {
-                    body.push_str(". The upload is not confirmed. The server may have rejected it, for example because of its size, or completed it. Check the result before retrying");
+                    body.push_str(". The upload is not confirmed. The connection may have failed, or the server may have rejected it, for example because of its size, or completed it. Check the result before retrying");
                 } else if sent && write {
                     body.push_str(UNCONFIRMED_WRITE);
                 }
