@@ -177,6 +177,9 @@ Operational UX:
   - GET returns HTTP 200 with a page of subscriptions. POST returns HTTP 201. Append `/{uid}` for GET or PUT (HTTP 200) and DELETE (HTTP 204).
   - The operation examples and `webhook_subscription` schema describe `url`, `description`, `active` and a nonempty array of unique `events`. [Event discovery](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-webhooks/) uses `GET /hook_events/{subject_type}`. This lookup is public. Bitbucket answers HTTP 403 to an API token on it, with the message "This resource does not support authentication using the provided token" (observed in December 2026). Bitbucket requires a publicly reachable callback URL.
   - [PUT preserves the signing key](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-hooks-uid-put) when the request omits `secret`. Null and empty strings clear the key. The CLI never sends `secret` or `secret_set`. A new webhook has no signing key.
+  - Live checks on 2026-12-29 found that Bitbucket applies the default of `skip_cert_verification` when PUT omits the field. A PUT with `url`, `description`, `active` and `events` changed the value from true to false. A PUT that also had `"skip_cert_verification": true` kept true. A PUT with null gave false. The CLI therefore reads the webhook before every PUT and sends the boolean from the lookup.
+  - Bitbucket accepted `history_enabled` on PUT without an error (checked 2026-12-29). It is not verified whether PUT resets an omitted `history_enabled`, because the value could not be set to true through the API. The CLI sends the boolean from the lookup as well.
+  - Responses of repository webhooks had `subject.type` and no `subject_type` field (checked 2026-12-29). Responses of workspace webhooks are not verified.
 - `GET /snippets/{workspace}`
 - `GET /snippets/{workspace}/{encoded_id}`
 - `GET /snippets/{workspace}/{encoded_id}/files/{path}`

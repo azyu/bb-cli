@@ -20,7 +20,7 @@
 - Delete a repository by the UUID from a direct GET of the target. Bitbucket resolves `NAME.git` to `NAME`, so a DELETE by name can remove another repository.
 - Search code with `POST /workspaces/{workspace}/codesearch`. Preserve `query` and its filter order across pages. Send `request_id` and `pagination.next_cursor` for the next page.
 - Use `/repositories/{workspace}/{repo_slug}/hooks` or `/workspaces/{workspace}/hooks` for webhook GET (HTTP 200 with `next`) and POST (HTTP 201). Append `/{uid}` for GET or PUT (HTTP 200) and DELETE (HTTP 204).
-- Merge partial webhook updates with a direct GET. Send only `url`, `description`, `active` and `events`. Omit `secret` to preserve the signing key. Never follow redirects, visit callback URLs or print them.
+- Read the webhook with a direct GET before every PUT. Send `url`, `description`, `active` and `events`. Also send `skip_cert_verification` and `history_enabled` if the GET response has a boolean there. Bitbucket sets an omitted `skip_cert_verification` to false. Omit `secret` to preserve the signing key. Never follow redirects, visit callback URLs or print them.
 - List or create workspace snippets with `GET|POST /snippets/{workspace}`
 - Get, update or delete a snippet with `GET|PUT|DELETE /snippets/{workspace}/{encoded_id}`
 - Read a snippet file with `GET /snippets/{workspace}/{encoded_id}/files/{path}`
