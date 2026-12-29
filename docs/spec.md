@@ -74,6 +74,7 @@
 - `bb api --input` reads JSON. `bb api --file` selects multipart uploads to repository source or Downloads. The two inputs are mutually exclusive. `--paginate` requires GET without input and returns JSON.
 - `bb api` success output follows the response `Content-Type`: pretty-printed JSON when the MIME subtype is `json` or ends with `+json`, otherwise the raw response body verbatim. Empty bodies print nothing.
 - `bb api` runtime failures still emit JSON error envelopes.
+- `bb snippet list` fails if an item of `values` is not an object. Bitbucket answers HTTP 200 with a text notice there for the Free plan. Show the notice in the error.
 - `bb snippet file` preserves the response bytes for every content type. Encode each path segment separately and follow only same-origin redirects. Spool raw downloads before writing to stdout so a failed download leaves it empty.
 - `--fields` is Bitbucket API query passthrough.
 - `--json-fields` is local client-side JSON projection, requires `--output json`, and uses command-specific allowlists defined by the implementation and described in `docs/command-contracts.md`.

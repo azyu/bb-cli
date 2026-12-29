@@ -147,7 +147,7 @@ bb version
 
 ### snippet
 
-- `list` returns the first server page. Use `--all` for every page or `--role owner|contributor|member` to filter.
+- `list` returns the first server page. Use `--all` for every page or `--role owner|contributor|member` to filter. On the Free plan, which does not support snippets, it exits 1 with the notice from Bitbucket.
 - `get <id>` (alias `view`) returns metadata and file names. `--fields` selects API fields. Both `list` and `get` support `--output json --json-fields id,title`.
 - `file <id> <path>` streams the original bytes, including JSON. Redirect stdout to save a file. Errors go to stderr.
 - Reads require `read:snippet:bitbucket`. Use `--workspace` or the workspace inferred from Git.

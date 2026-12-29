@@ -324,6 +324,7 @@ All snippet commands accept `--workspace <workspace>` and fall back to the works
 - `GET /snippets/{workspace}` returns the first server page by default. `--all` follows the API's `next` links.
 - `--role owner|contributor|member` filters by the caller's role. The endpoint has no `--q`, `--sort` or `--fields` flag.
 - `--output table` (default) shows `ID`, `TITLE` and `VISIBILITY`. `--output json` prints an array.
+- Bitbucket answers HTTP 200 with a text notice in `values` for a workspace on the Free plan, because that plan does not support snippets. If a value is not an object, the command exits 1 without partial output. The error shows the text of the notice.
 
 ### `bb snippet get <id>` (alias `view`)
 

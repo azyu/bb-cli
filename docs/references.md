@@ -178,6 +178,7 @@ Operational UX:
   - The operation examples and `webhook_subscription` schema describe `url`, `description`, `active` and a nonempty array of unique `events`. [Event discovery](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-webhooks/) uses `GET /hook_events/{subject_type}`. This lookup is public. Bitbucket answers HTTP 403 to an API token on it, with the message "This resource does not support authentication using the provided token" (observed in December 2026). Bitbucket requires a publicly reachable callback URL.
   - [PUT preserves the signing key](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-repositories/#api-repositories-workspace-repo-slug-hooks-uid-put) when the request omits `secret`. Null and empty strings clear the key. The CLI never sends `secret` or `secret_set`. A new webhook has no signing key.
 - `GET /snippets/{workspace}`
+  - The Free plan does not support snippets. For such a workspace, Bitbucket answers HTTP 200 with a text notice as the only item in `values` (checked 2026-12-29).
 - `GET /snippets/{workspace}/{encoded_id}`
 - `GET /snippets/{workspace}/{encoded_id}/files/{path}`
 - `POST /snippets/{workspace}`
