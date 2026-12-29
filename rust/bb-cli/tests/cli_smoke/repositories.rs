@@ -143,7 +143,7 @@ fn create_posts_private_git_by_default_and_accepts_explicit_visibility() {
 }
 
 #[test]
-fn update_checks_the_target_then_sends_only_explicit_fields_and_reports_rename_location() {
+fn update_checks_the_target_then_sends_only_explicit_fields_and_omits_the_rename_location() {
     let server = MockServer::start();
     let check = server.mock(|when, then| {
         when.method(GET).path(REPO).matches(no_query_or_body);
@@ -161,15 +161,16 @@ fn update_checks_the_target_then_sends_only_explicit_fields_and_reports_rename_l
         then.status(200)
             .json_body(json!({"full_name":TARGET,"description":"","is_private":false}));
     });
-    let location = "/2.0/repositories/acme/new-name";
+    let renamed = json!({"full_name":"acme/new-name","uuid":"{original}","is_private":true,
+        "links":{"html":{"href":"https://bitbucket.org/acme/new-name"}}});
     let rename = server.mock(|when, then| {
         when.method(PUT)
             .path(REPO)
             .header("if-match", "*")
             .json_body(json!({"name":"new-name","is_private":true}));
         then.status(200)
-            .header("Location", location)
-            .json_body(json!({"full_name":"acme/new-name","uuid":"{original}","is_private":true}));
+            .header("Location", "/api/1.0/repositories/acme/new-name")
+            .json_body(renamed.clone());
     });
     let extra = server.mock(|_, then| {
         then.status(500);
@@ -179,15 +180,10 @@ fn update_checks_the_target_then_sends_only_explicit_fields_and_reports_rename_l
         json!({"full_name":TARGET,"description":"","is_private":false})
     );
     let args = &["repo", "update", "--name", "new-name", "--private"];
+    assert_eq!(as_json(&server, args), renamed);
     assert_eq!(
-        as_json(&server, args),
-        json!({"full_name":"acme/new-name","uuid":"{original}",
-        "is_private":true,"location":location})
-    );
-    let text = success(run_write(&server, args, "text"));
-    assert!(
-        text.contains("Updated repository acme/new-name") && text.contains(location),
-        "{text}"
+        success(run_write(&server, args, "text")),
+        "Updated repository acme/new-name\nVisibility: private\nURL: https://bitbucket.org/acme/new-name\n"
     );
     check.assert_hits(3);
     clear.assert();

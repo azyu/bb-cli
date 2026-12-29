@@ -166,7 +166,7 @@
 - Create a Git repository with POST and require HTTP 200. Fork with POST on the parent’s `/forks` path and require HTTP 201. Send the parent workspace in `workspace.slug` and a different `name`. Both operations default to `is_private: true`.
 - Cloud PUT can create a repository. Confirm the target with a direct GET before PUT. Send `If-Match: *` and only the requested fields. Require HTTP 200 for an update. Report HTTP 201 as unexpected creation. Never attempt rollback.
 - Confirm the target with a direct GET before deletion. Send DELETE with the returned UUID, not with the name. Bitbucket resolves `NAME.git` to `NAME`.
-- Verify the returned repository identity. A rename or fork can return a new `Location`. Report a safe link without fetching it. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
+- Verify the returned repository identity. A rename or fork can return a new `Location`. For a fork, report a safe link without fetching it. For a confirmed update, omit the link, because Bitbucket sends an address that returns HTTP 410 after a rename. Only HTTP 204 confirms deletion. HTTP 202 leaves completion unconfirmed. Never follow a write redirect or replay a request.
 
 ## Workspace Projects
 - Infer the workspace from the Bitbucket origin when `--workspace` is omitted, except for `delete`, `permission` and `deploy-key`. Reject repository selectors.
