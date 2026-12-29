@@ -316,6 +316,19 @@ fn ref_completions_match_the_help_of_each_command() {
 }
 
 #[test]
+fn runner_completions_match_the_help_of_each_command() {
+    let mut cases = vec![
+        case("bb pipeline runner create --cr", "--credentials-file"),
+        case("bb pipeline runner create --credentials-file ", "body.json"),
+        case("bb pipeline runner update --cr", ""),
+    ];
+    for action in ["list", "get", "create", "update", "delete"] {
+        cases.push(options_case(&format!("bb pipeline runner {action}")));
+    }
+    assert_completions(&cases);
+}
+
+#[test]
 fn global_options_before_the_action_accept_an_equals_sign() {
     let mut cases = Vec::new();
     for kind in ["branch", "tag"] {

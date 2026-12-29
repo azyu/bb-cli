@@ -300,29 +300,32 @@ fn only_writes_without_an_answer_say_that_they_may_have_completed() {
 
 #[test]
 fn a_write_that_never_connected_does_not_say_that_it_may_have_completed() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/2.0", listener.local_addr().unwrap());
-    drop(listener);
+    let output = run_at(REFUSED, &["api", "items", "--method", "POST"]);
+    assert_write_error(&output, "json", 0);
+    let message = text(&output);
+    assert!(!message.contains("completed"), "{message}");
+}
+
+#[test]
+fn an_upload_that_never_connected_mentions_the_connection() {
     let temp = tempdir().unwrap();
-    let file = temp.path().join("data");
-    fs::write(&file, "data").unwrap();
-    let downloads = "repositories/acme/widgets/downloads";
-    for args in [
-        &["api", "items", "--method", "POST"][..],
+    let file = temp.path().join("large");
+    // The HTTP client reports a failed connection as a body error if the body is not sent yet.
+    fs::write(&file, vec![b'x'; 1 << 20]).unwrap();
+    let output = run_at(
+        REFUSED,
         &[
             "api",
-            downloads,
+            "repositories/acme/widgets/downloads",
             "--method",
             "POST",
             "--file",
             file.to_str().unwrap(),
         ],
-    ] {
-        let output = run_at(&url, args);
-        assert_write_error(&output, "json", 0);
-        let message = text(&output);
-        assert!(!message.contains("completed"), "{message}");
-    }
+    );
+    assert_write_error(&output, "json", 0);
+    let message = text(&output);
+    assert!(message.contains("connection may have failed"), "{message}");
 }
 
 #[test]

@@ -833,11 +833,8 @@ fn echoed_credentials_are_not_printed_in_text_tables_or_json() {
     for (field, value) in [
         ("name", json!("prefix hidden.id suffix")),
         ("name", json!("hidden.client")),
-        ("name", json!("hidden.command")),
         ("name", json!("token-123")),
         ("labels", json!(["hidden.secret"])),
-        ("labels", json!(["hidden.registration"])),
-        ("labels", json!(["hidden.metadata"])),
         ("labels", json!(["hidden.audience"])),
         ("state", json!({"status":"hidden.secret"})),
     ] {
@@ -932,6 +929,303 @@ fn create_rejects_an_echo_even_when_the_public_fields_match_the_request() {
         assert!(!String::from_utf8_lossy(&output.stdout).contains("Builder"));
         create.assert();
     }
+}
+
+// Bitbucket returns the secret once, in the answer to POST.
+fn new_runner() -> Value {
+    json!({
+        "uuid":BRACED, "name":"Builder", "labels":["self.hosted","linux"],
+        "state":{"status":"UNREGISTERED"},
+        "oauth_client":{"id":"hidden.id","secret":"hidden.secret","audience":"hidden.audience",
+                        "token_endpoint":"https://hidden.endpoint"}
+    })
+}
+
+fn create_with_file(server: &MockServer, path: &std::path::Path, mode: &str) -> Output {
+    let path = path.to_str().unwrap();
+    let args = ["create", "-R", "acme/widgets", "--name", "Builder"];
+    run(
+        server,
+        &[&args[..], &["--credentials-file", path, "--output", mode]].concat(),
+    )
+}
+
+#[test]
+fn create_saves_the_one_time_credentials_in_a_new_private_file() {
+    for mode in ["text", "json"] {
+        let server = MockServer::start();
+        let create = server.mock(|when, then| {
+            when.method(POST)
+                .path(REPO)
+                .json_body(json!({"name":"Builder","labels":[]}));
+            then.json_body(new_runner());
+        });
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("runner.json");
+        let text = success(create_with_file(&server, &path, mode));
+        if mode == "text" {
+            assert!(text.contains(path.to_str().unwrap()), "{text}");
+        } else {
+            let value: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(value["uuid"], BRACED);
+        }
+        let saved = fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&saved).unwrap(),
+            json!({"uuid":BRACED,"oauth_client":new_runner()["oauth_client"]})
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+        create.assert();
+    }
+}
+
+#[test]
+fn create_checks_the_credentials_file_before_the_request() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.json_body(new_runner());
+    });
+    let temp = tempdir().unwrap();
+    let existing = temp.path().join("existing");
+    fs::write(&existing, "keep").unwrap();
+    let mut paths = vec![
+        existing.clone(),
+        temp.path().join("missing/runner.json"),
+        temp.path().to_owned(),
+        "-".into(),
+        temp.path().join("new/"),
+        temp.path().join("new/."),
+    ];
+    #[cfg(unix)]
+    {
+        let link = temp.path().join("link");
+        std::os::unix::fs::symlink(temp.path().join("target"), &link).unwrap();
+        paths.push(link);
+    }
+    for path in &paths {
+        let output = create_with_file(&server, path, "json");
+        assert_eq!(output.status.code(), Some(1), "{path:?} {output:?}");
+        let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let message = error["error"]["message"].as_str().unwrap();
+        assert!(message.contains("--credentials-file"), "{message}");
+    }
+    assert_eq!(fs::read_to_string(&existing).unwrap(), "keep");
+    assert!(!temp.path().join("target").exists());
+    assert!(!temp.path().join("new").exists());
+    any.assert_hits(0);
+}
+
+#[test]
+fn create_leaves_no_file_without_credentials() {
+    let mut no_secret = new_runner();
+    no_secret["oauth_client"]
+        .as_object_mut()
+        .unwrap()
+        .remove("secret");
+    for (status, body, expected) in [
+        (400, json!({}).to_string(), "Bad Request"),
+        (200, "[]".into(), "Check the runner"),
+        (200, no_secret.to_string(), "returned no credentials"),
+    ] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST).path(REPO);
+            then.status(status).body(&body);
+        });
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("runner.json");
+        let output = create_with_file(&server, &path, "json");
+        assert_write_error(&output, "json", status);
+        let message = String::from_utf8(output.stdout).unwrap();
+        assert!(message.contains(expected), "{message}");
+        assert_eq!(message.contains(ID), body.contains(ID), "{message}");
+        assert!(!path.exists());
+    }
+}
+
+#[test]
+fn create_keeps_the_credentials_when_the_settings_are_unconfirmed() {
+    for patch in [
+        json!({"name":"different"}),
+        json!({"labels":["unexpected"]}),
+        json!({"state":{"status":"NEW"}}),
+    ] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST).path(REPO);
+            let mut value = new_runner();
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            then.json_body(value);
+        });
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("runner.json");
+        let output = create_with_file(&server, &path, "json");
+        assert_write_error(&output, "json", 200);
+        let message = String::from_utf8(output.stdout).unwrap();
+        assert!(message.contains("credentials were saved"), "{message}");
+        assert!(
+            fs::read_to_string(&path).unwrap().contains("hidden.secret"),
+            "{patch}"
+        );
+    }
+}
+
+#[test]
+fn create_keeps_the_secret_when_the_client_id_is_missing() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(POST).path(REPO);
+        let mut value = new_runner();
+        value["oauth_client"].as_object_mut().unwrap().remove("id");
+        then.json_body(value);
+    });
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("runner.json");
+    let output = create_with_file(&server, &path, "json");
+    assert_write_error(&output, "json", 200);
+    let message = String::from_utf8(output.stdout).unwrap();
+    assert!(message.contains("no OAuth client ID"), "{message}");
+    assert!(fs::read_to_string(&path).unwrap().contains("hidden.secret"));
+}
+
+#[test]
+fn create_never_shows_a_uuid_that_repeats_the_secret() {
+    for (mode, secret) in [
+        ("text", ID.into()),
+        ("json", ID.into()),
+        ("json", format!("{{{ID}}}")),
+    ] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(POST).path(REPO);
+            let mut value = new_runner();
+            value["uuid"] = json!(format!("{{{ID}}}"));
+            value["oauth_client"] = json!({"secret":secret});
+            then.json_body(value);
+        });
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("runner.json");
+        let output = create_with_file(&server, &path, mode);
+        assert_write_error(&output, mode, 200);
+        for stream in [&output.stdout, &output.stderr] {
+            assert!(!String::from_utf8_lossy(stream).contains(ID), "{output:?}");
+        }
+        assert!(fs::read_to_string(&path).unwrap().contains(ID));
+    }
+}
+
+/// Runs `change` after the CLI has sent the request and before it receives the answer.
+fn create_while(
+    path: &std::path::Path,
+    status: u16,
+    answer: Value,
+    change: impl FnOnce() + Send,
+) -> Output {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/2.0", listener.local_addr().unwrap());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            change();
+            let body = answer.to_string();
+            write!(
+                &stream,
+                "HTTP/1.1 {status} Status\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let _ = std::io::copy(&mut reader, &mut std::io::sink());
+        });
+        let path = path.to_str().unwrap();
+        let args = ["create", "-R", "acme/widgets", "--name", "Builder"];
+        run_at(
+            &url,
+            &[&args[..], &["--credentials-file", path, "--output", "json"]].concat(),
+        )
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn create_leaves_a_file_that_replaced_the_reserved_file() {
+    for (status, answer) in [(200, new_runner()), (400, json!({}))] {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("runner.json");
+        let moved = temp.path().join("moved.json");
+        let output = create_while(&path, status, answer, || {
+            fs::rename(&path, &moved).unwrap();
+            fs::write(&path, "other").unwrap();
+        });
+        assert_write_error(&output, "json", status);
+        if status == 200 {
+            let message = String::from_utf8(output.stdout).unwrap();
+            assert!(message.contains("could not save"), "{message}");
+            assert!(message.contains(ID), "{message}");
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "other");
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "");
+    }
+}
+
+#[test]
+fn create_saves_valid_json_when_another_process_wrote_to_the_reserved_file() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("runner.json");
+    success(create_while(&path, 200, new_runner(), || {
+        fs::write(&path, "x".repeat(4096)).unwrap();
+    }));
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["oauth_client"], new_runner()["oauth_client"]);
+}
+
+#[test]
+fn unrecognized_fields_and_stored_names_do_not_hide_the_list() {
+    let server = MockServer::start();
+    let mut with_platform = runner();
+    with_platform["platform"] = json!("linux");
+    with_platform["name"] = json!("see https://example.org/builder");
+    let mut other = runner();
+    other["uuid"] = json!(OTHER);
+    other["name"] = json!("two\nlines\u{1b}[31m");
+    server.mock(|when, then| {
+        when.method(GET).path(WORKSPACE);
+        then.json_body(json!({"values":[with_platform, other]}));
+    });
+    let list = as_json(&server, &["list", "--workspace", "acme"]);
+    assert_eq!(list[0]["name"], "see https://example.org/builder");
+    assert_eq!(list[0].as_object().unwrap().len(), 4);
+    assert_eq!(list[1]["name"], "two\nlines\u{1b}[31m");
+    let table = success(run(&server, &["list", "--workspace", "acme"]));
+    assert_eq!(table.lines().count(), 3, "{table}");
+    assert!(!table.contains('\u{1b}'));
+
+    let get = server.mock(|when, then| {
+        when.method(GET).path(format!(
+            "{WORKSPACE}/%7B{}%7D",
+            OTHER.trim_matches(['{', '}'])
+        ));
+        then.json_body(other.clone());
+    });
+    let text = success(run(&server, &["get", OTHER, "--workspace", "acme"]));
+    assert_eq!(text.lines().count(), 4, "{text}");
+    assert!(!text.contains('\u{1b}'));
+    get.assert();
 }
 
 #[test]
@@ -1063,7 +1357,7 @@ fn runner_help_and_completions_describe_the_lifecycle() {
                     .any(|line| line.split_whitespace().next() == Some(action))
             );
         }
-        assert!(help.contains("discards registration credentials"));
+        assert!(help.contains("--credentials-file"));
     }
     for action in ["list", "get", "create", "update", "delete"] {
         let help = text(&["pipeline", "runner", action, "--help"]);
@@ -1080,6 +1374,7 @@ fn runner_help_and_completions_describe_the_lifecycle() {
             matches!(action, "create" | "update")
         );
         assert_eq!(help.contains("--confirm"), action == "delete");
+        assert_eq!(help.contains("--credentials-file"), action == "create");
     }
     for shell in ["bash", "zsh", "fish", "powershell"] {
         let script = text(&["completion", shell]).replace("-l ", "--");

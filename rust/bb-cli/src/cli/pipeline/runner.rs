@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bb_core::{PipelineRequest, RunnerAction, RunnerRequest};
 use clap::{Args, Subcommand};
 
@@ -34,13 +36,13 @@ enum RunnerCommand {
     /// Show one runner's status and labels
     #[command(visible_alias = "view")]
     Get(Item),
-    /// Create a runner record. The CLI discards one-time registration credentials
+    /// Create a runner. Use --credentials-file to keep its one-time credentials
     #[command(after_help = "\
-This runner cannot be installed later, because Bitbucket shows its credentials only once.
-To install a runner, use the Bitbucket setup flow. That flow creates a separate runner.
+Bitbucket returns the credentials only once. Without --credentials-file, the CLI discards them
+and the runner can never be installed. The file contains the runner UUID and its OAuth client.
 
 Example
-  bb pipeline runner create -R acme/widgets --name Builder --label self.hosted --label linux --label ci.fast")]
+  bb pipeline runner create -R acme/widgets --name Builder --label self.hosted --label linux --credentials-file builder.json")]
     Create {
         /// Nonblank runner name of at most 50 characters
         #[arg(long)]
@@ -48,6 +50,9 @@ Example
         /// Repeat per label. Use one platform label and up to 10 custom labels of lowercase letters, digits and dots
         #[arg(long = "label", value_name = "LABEL")]
         labels: Vec<String>,
+        /// Save the one-time credentials in a new file that only you can read (mode 0600 on Unix)
+        #[arg(long, value_name = "PATH")]
+        credentials_file: Option<PathBuf>,
         #[arg(long, value_name = "text|json", default_value = "text")]
         output: String,
     },
@@ -86,8 +91,16 @@ pub(super) fn map_request(args: RunnerArgs, profile: Option<String>) -> Pipeline
         Some(RunnerCommand::Create {
             name,
             labels,
+            credentials_file,
             output,
-        }) => (RunnerAction::Create { name, labels }, output),
+        }) => (
+            RunnerAction::Create {
+                name,
+                labels,
+                credentials_file,
+            },
+            output,
+        ),
         Some(RunnerCommand::Update { item, name, labels }) => (
             RunnerAction::Update {
                 uuid: item.uuid,

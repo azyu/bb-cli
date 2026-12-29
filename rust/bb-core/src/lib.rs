@@ -762,6 +762,7 @@ pub enum RunnerAction {
     Create {
         name: String,
         labels: Vec<String>,
+        credentials_file: Option<PathBuf>,
     },
     Update {
         uuid: String,

@@ -381,12 +381,7 @@ fn rejects_malformed_or_echoed_created_responses() {
 fn transport_errors_omit_the_request_url_and_query() {
     let temp = tempdir().unwrap();
     let config = temp.path().join("config.json");
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    write_config(
-        &config,
-        &format!("http://{}/2.0", listener.local_addr().unwrap()),
-    );
-    drop(listener);
+    write_config(&config, REFUSED);
     let output = from_stdin(
         &config,
         &[

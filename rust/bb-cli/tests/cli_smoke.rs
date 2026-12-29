@@ -14,6 +14,9 @@ fn bb_command() -> Command {
     Command::new(env!("CARGO_BIN_EXE_bb"))
 }
 
+/// Nothing listens on port 1. A parallel test can take a port that was bound and then released.
+const REFUSED: &str = "http://127.0.0.1:1";
+
 fn write_config(config_path: &std::path::Path, base_url: &str) {
     fs::write(
         config_path,

@@ -294,10 +294,13 @@ Choose the target explicitly. Use `-R acme/widgets` or `--workspace acme --repo 
 bb pipeline runner list --workspace acme --all --output json
 bb pipeline runner list -R acme/widgets --all
 bb pipeline runner get b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets
+bb pipeline runner create -R acme/widgets --name Builder --label self.hosted --label linux --credentials-file builder.json
 bb pipeline runner update b0aa2ab8-41ee-44c9-b211-6449464f9e31 -R acme/widgets --name Builder2
 ```
 
-`runner create --name NAME` creates a record and discards one-time registration credentials. That runner cannot be installed later. To install a runner, use Bitbucket's setup flow, which creates a separate runner. Repeat `--label` for each label. You can add up to 10 custom labels using lowercase letters, digits and dots. A runner has one platform label. On update, supplying labels replaces the custom set and keeps the system labels. A new platform label replaces the current one. Omit `--label` to keep all labels.
+`runner create --name NAME` creates a runner. Bitbucket returns its credentials only once. Pass `--credentials-file PATH` to save the runner UUID and OAuth client in a new JSON file that only you can read. On Windows, the file inherits the access rules of its directory. Without the flag, the CLI discards the credentials and the runner can never be installed. A runner also needs the UUID of its workspace, and a repository runner needs the UUID of its repository. `bb api repositories/acme/widgets --fields uuid,workspace.uuid` shows both.
+
+Repeat `--label` for each label. You can add up to 10 custom labels using lowercase letters, digits and dots. A runner has one platform label. On update, supplying labels replaces the custom set and keeps the system labels. A new platform label replaces the current one. Omit `--label` to keep all labels.
 
 To delete a runner, use its UUID from `list`. Repeat the exact target and UUID in `--confirm WORKSPACE/REPO/UUID` or `--confirm WORKSPACE/UUID`. Deletion runs without another prompt.
 
