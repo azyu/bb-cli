@@ -156,10 +156,8 @@ impl CredentialsFile {
             ),
         };
         let client = &runner["oauth_client"];
-        if ["id", "secret"]
-            .iter()
-            .any(|key| client[key].as_str().is_none_or(str::is_empty))
-        {
+        let missing = |key: &str| client[key].as_str().is_none_or(str::is_empty);
+        if missing("secret") {
             return Err(failed("returned no credentials"));
         }
         let body = json!({"uuid":runner["uuid"], "oauth_client":client});
@@ -171,7 +169,17 @@ impl CredentialsFile {
                     "the CLI could not save its credentials ({})",
                     error.kind()
                 ))
-            })
+            })?;
+        // Later reads show the ID but never the secret.
+        if missing("id") {
+            return Err(CliError::Api {
+                status: 200,
+                body: format!(
+                    "Bitbucket created {label}, but returned no OAuth client ID. The secret was saved in --credentials-file"
+                ),
+            });
+        }
+        Ok(())
     }
 }
 

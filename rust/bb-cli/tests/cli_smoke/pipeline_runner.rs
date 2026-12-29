@@ -1080,6 +1080,24 @@ fn create_keeps_the_credentials_when_the_settings_are_unconfirmed() {
 }
 
 #[test]
+fn create_keeps_the_secret_when_the_client_id_is_missing() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(POST).path(REPO);
+        let mut value = new_runner();
+        value["oauth_client"].as_object_mut().unwrap().remove("id");
+        then.json_body(value);
+    });
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("runner.json");
+    let output = create_with_file(&server, &path, "json");
+    assert_write_error(&output, "json", 200);
+    let message = String::from_utf8(output.stdout).unwrap();
+    assert!(message.contains("no OAuth client ID"), "{message}");
+    assert!(fs::read_to_string(&path).unwrap().contains("hidden.secret"));
+}
+
+#[test]
 fn unrecognized_fields_and_stored_names_do_not_hide_the_list() {
     let server = MockServer::start();
     let mut with_platform = runner();
