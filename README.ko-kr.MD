@@ -174,12 +174,11 @@ bb project permission remove --workspace acme --key APP --group devs --confirm p
 bb ssh-key list --user 557058:abc123 --all
 bb ssh-key add --user 557058:abc123 --input laptop.pub --label Laptop
 cat build.pub | bb repo deploy-key add -R acme/widgets --input - --label CI
-bb repo deploy-key update 25 -R acme/widgets --comment "Build runner"
 bb project deploy-key list --workspace acme --key APP --output json
 bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25
 ```
 
-사용자 키는 `--label`로 이름을 바꿀 수 있습니다. 저장소 배포 키는 `--comment`로 주석도 수정할 수 있습니다. 주석을 지우려면 `--comment ""`를 입력하세요. 프로젝트 배포 키는 수정할 수 없습니다. 삭제할 때는 대상을 다시 묻지 않으므로 소유자와 키 ID를 확인한 뒤 `--confirm`에 그대로 입력하세요.
+사용자 키는 `--label`로 이름을 바꿀 수 있습니다. Bitbucket에서는 배포 키를 수정할 수 없습니다. 배포 키의 라벨이나 주석을 바꾸려면 키를 삭제한 뒤 다시 추가하세요. 삭제할 때는 대상을 다시 묻지 않으므로 소유자와 키 ID를 확인한 뒤 `--confirm`에 그대로 입력하세요.
 
 #### 브랜치와 태그
 
@@ -408,8 +407,8 @@ bb completion zsh
 | `bb repo fork` | `list`, `create` |
 | `bb project` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb repo permission`, `bb project permission` | `list`, `get`, `set`, `remove` |
-| `bb ssh-key`, `bb repo deploy-key` | `list`, `get` (`view`), `add`, `update` (`edit`), `delete` |
-| `bb project deploy-key` | `list`, `get` (`view`), `add`, `delete` |
+| `bb ssh-key` | `list`, `get` (`view`), `add`, `update` (`edit`), `delete` |
+| `bb repo deploy-key`, `bb project deploy-key` | `list`, `get` (`view`), `add`, `delete` |
 | `bb webhook` | `list`, `get` (`view`), `create`, `update` (`edit`), `delete` |
 | `bb branch`, `bb tag` | `list`, `get` (`view`), `create`, `delete` |
 | `bb search` | `code` |
@@ -548,7 +547,7 @@ bb auth status --profile work
 | `bb ssh-key add/update` | `read:ssh-key:bitbucket`, `write:ssh-key:bitbucket` |
 | `bb ssh-key delete` | `delete:ssh-key:bitbucket` |
 | `bb repo deploy-key list/get` | `admin:repository:bitbucket` |
-| `bb repo deploy-key add/update` | `admin:repository:bitbucket`, `write:ssh-key:bitbucket` |
+| `bb repo deploy-key add` | `admin:repository:bitbucket`, `write:ssh-key:bitbucket` |
 | `bb repo deploy-key delete` | `admin:repository:bitbucket`, `delete:ssh-key:bitbucket` |
 | `bb project deploy-key list/get` | `admin:project:bitbucket` |
 | `bb project deploy-key add` | `admin:project:bitbucket`, `write:ssh-key:bitbucket` |

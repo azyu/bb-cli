@@ -249,7 +249,7 @@ const SHORT_RSA: &str =
 const SECURITY_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAABHNzaDo=";
 
 #[test]
-fn stored_keys_that_input_rejects_stay_visible_and_editable() {
+fn stored_keys_that_input_rejects_stay_visible() {
     let stored = [
         json!({"id":1,"key":KEY,"label":"Private key of CI","comment":"build\trunner"}),
         json!({"id":2,"key":SHORT_RSA,"label":"Old \u{1b}[31mserver","comment":"old"}),
@@ -276,77 +276,21 @@ fn stored_keys_that_input_rejects_stay_visible_and_editable() {
     assert!(!table.contains(['\t', '\u{1b}']), "{table:?}");
     list.assert_hits(2);
 
-    for (item, key) in [
-        (&stored[0], format!("{KEY} build\trunner")),
-        (&stored[1], format!("{SHORT_RSA} old")),
-        (&stored[2], SECURITY_KEY.to_owned()),
-        (&stored[3], format!("{KEY} inline")),
-    ] {
+    for item in &stored {
         let server = MockServer::start();
-        let path = format!("{REPO}/{}", item["id"]);
+        let id = item["id"].to_string();
         let get = server.mock(|when, then| {
-            when.method(GET).path(&path);
+            when.method(GET).path(format!("{REPO}/{id}"));
             then.json_body(item.clone());
         });
-        let put = server.mock(|when, then| {
-            when.method(PUT)
-                .path(&path)
-                .json_body(json!({"key":key,"label":"New"}));
-            let mut saved = item.clone();
-            saved["label"] = json!("New");
-            then.json_body(saved);
-        });
-        let id = item["id"].to_string();
-        let args = [
-            "repo",
-            "deploy-key",
-            "update",
-            &id,
-            "-R",
-            "acme/widgets",
-            "--label",
-            "New",
-        ];
+        let args = ["repo", "deploy-key", "get", &id, "-R", "acme/widgets"];
+        assert_eq!(&as_json(&server, &args, ""), item);
         let text = success(run(&server, &args, ""));
         assert!(
-            text.contains("Label: New") && !text.contains('\t'),
+            text.contains("Label: ") && !text.contains(['\t', '\u{1b}']),
             "{text:?}"
         );
-        get.assert();
-        put.assert();
-    }
-}
-
-#[test]
-fn a_comment_that_cannot_be_preserved_needs_a_new_one() {
-    for (key, comment) in [
-        (format!("{KEY} inline"), "other"),
-        (KEY.to_owned(), "two\nlines"),
-    ] {
-        let server = MockServer::start();
-        let stored = json!({"id":5,"key":key,"comment":comment,"label":"CI"});
-        let get = server.mock(|when, then| {
-            when.method(GET).path(format!("{REPO}/5"));
-            then.json_body(stored);
-        });
-        let put = server.mock(|when, then| {
-            when.method(PUT)
-                .path(format!("{REPO}/5"))
-                .json_body(json!({"key":format!("{KEY} runner"),"label":"CI"}));
-            then.json_body(json!({"id":5,"key":KEY,"comment":"runner","label":"CI"}));
-        });
-        let args = ["repo", "deploy-key", "update", "5", "-R", "acme/widgets"];
-        let output = run(&server, &[&args[..], &["--label", "New"]].concat(), "");
-        assert_eq!(output.status.code(), Some(1), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("Pass --comment"));
-        put.assert_hits(0);
-        success(run(
-            &server,
-            &[&args[..], &["--comment", "runner"]].concat(),
-            "",
-        ));
         get.assert_hits(2);
-        put.assert();
     }
 }
 
@@ -416,7 +360,7 @@ fn an_accepted_write_with_an_unreadable_body_advises_checking_the_key() {
 }
 
 #[test]
-fn another_key_owner_or_an_old_comment_cannot_confirm_an_update() {
+fn another_key_owner_or_comment_cannot_confirm_a_write() {
     let account = "{98765432-1234-1234-1234-123456789abc}";
     let other = "{00000000-0000-4000-8000-000000000000}";
     let user_path =
@@ -438,28 +382,21 @@ fn another_key_owner_or_an_old_comment_cannot_confirm_an_update() {
     }
 
     let server = MockServer::start();
-    let current = json!({"id":25,"key":KEY,"comment":"old","label":"CI"});
-    let get = server.mock(|when, then| {
-        when.method(GET).path(format!("{REPO}/25"));
-        then.json_body(current.clone());
-    });
-    let put = server.mock(|when, then| {
-        when.method(PUT).path(format!("{REPO}/25"));
-        then.json_body(current.clone());
+    let post = server.mock(|when, then| {
+        when.method(POST).path(REPO);
+        then.json_body(json!({"id":25,"key":KEY,"comment":"old"}));
     });
     let args = [
         "repo",
         "deploy-key",
-        "update",
-        "25",
+        "add",
         "-R",
         "acme/widgets",
-        "--comment",
-        "new",
+        "--input",
+        "-",
     ];
-    assert_write_error(&run(&server, &args, ""), "text", 200);
-    get.assert();
-    put.assert();
+    assert_write_error(&run(&server, &args, &format!("{KEY} new")), "text", 200);
+    post.assert();
 }
 
 #[test]
@@ -505,45 +442,6 @@ fn user_update_sends_only_the_label_and_braces_the_key_uuid() {
     assert!(result.contains("Laptop") && result.contains(UUID) && !result.contains(KEY));
     put.assert();
     extra.assert_hits(0);
-}
-
-#[test]
-fn repo_update_preserves_the_public_key_and_omitted_fields() {
-    for (args, label, comment) in [
-        (&["--label", "New label"][..], "New label", "old comment"),
-        (&["--comment", "new comment"], "Old label", "new comment"),
-        (&["--label", "New label", "--comment", ""], "New label", ""),
-    ] {
-        let server = MockServer::start();
-        let get = server.mock(|when,then| {
-            when.method(GET).path(format!("{REPO}/25")).matches(empty_request);
-            then.json_body(json!({"id":25,"key":KEY,"comment":"old comment","label":"Old label","extra":"hidden-extra"}));
-        });
-        let put = server.mock(|when, then| {
-            let key = if comment.is_empty() {
-                KEY.to_string()
-            } else {
-                format!("{KEY} {comment}")
-            };
-            when.method(PUT)
-                .path(format!("{REPO}/25"))
-                .json_body(json!({"label":label,"key":key}));
-            then.json_body(json!({"id":25,"key":KEY,"label":label,"comment":comment}));
-        });
-        let result = as_json(
-            &server,
-            &[
-                &["-R", "acme/widgets", "repo", "deploy-key", "update", "25"][..],
-                args,
-            ]
-            .concat(),
-            "",
-        );
-        assert_eq!(result["label"], label);
-        assert_eq!(result["comment"], comment);
-        get.assert();
-        put.assert();
-    }
 }
 
 #[test]
@@ -644,16 +542,6 @@ fn invalid_or_ambiguous_selectors_and_labels_fail_before_http_even_in_a_clone() 
         ],
         &["repo", "deploy-key", "get", "25", "-R", "../widgets"],
         &["repo", "deploy-key", "get", "25", "-R", "acme/.."],
-        &[
-            "repo",
-            "deploy-key",
-            "update",
-            "25",
-            "-R",
-            "acme/widgets",
-            "--comment",
-            "hidden-\nextra",
-        ],
         &["project", "deploy-key", "list", "--key", "APP"],
         &[
             "project",
@@ -758,7 +646,6 @@ fn invalid_or_ambiguous_selectors_and_labels_fail_before_http_even_in_a_clone() 
             "--workspace",
             "acme",
         ],
-        &["repo", "deploy-key", "update", "25", "-R", "acme/widgets"],
         &[
             "-Rother/repo",
             "repo",
@@ -788,18 +675,6 @@ fn invalid_or_ambiguous_selectors_and_labels_fail_before_http_even_in_a_clone() 
             "APP",
             "--workspace",
             "acme",
-        ],
-        &[
-            "project",
-            "deploy-key",
-            "update",
-            "25",
-            "--workspace",
-            "acme",
-            "--key",
-            "APP",
-            "--label",
-            "New",
         ],
     ];
     for args in parse_errors {
@@ -907,22 +782,16 @@ fn only_direct_expected_statuses_confirm_keys_and_server_details_are_suppressed(
 }
 
 #[test]
-fn invalid_repository_lookup_cannot_trigger_put() {
+fn an_invalid_or_conflicting_lookup_prints_no_key() {
     for (status, body) in [
         (302, json!({})),
         (403, json!({"error":{"message":KEY}})),
-        (200, json!({"id":25})),
         (200, json!({"id":26,"key":KEY})),
         (
             200,
             json!({"id":25,"key":KEY,"repository":{"full_name":"other/widgets"}}),
         ),
         (200, json!({"id":25,"key":"hidden-invalid"})),
-        (200, json!({"id":25,"key":KEY,"comment":"hidden-\nextra"})),
-        (
-            200,
-            json!({"id":25,"key":format!("{KEY} inline"),"comment":"different"}),
-        ),
     ] {
         let server = MockServer::start();
         let get = server.mock(|when, then| {
@@ -934,20 +803,8 @@ fn invalid_repository_lookup_cannot_trigger_put() {
         let other = server.mock(|_, then| {
             then.status(500);
         });
-        let output = run(
-            &server,
-            &[
-                "repo",
-                "deploy-key",
-                "update",
-                "25",
-                "-R",
-                "acme/widgets",
-                "--label",
-                "New",
-            ],
-            "",
-        );
+        let args = ["-R", "acme/widgets", "repo", "deploy-key", "get", "25"];
+        let output = run(&server, &args, "");
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
         get.assert();
@@ -1079,43 +936,27 @@ fn private_and_multiple_key_files_are_rejected_locally() {
 }
 
 #[test]
-fn repository_update_never_replays_a_failed_put() {
-    for status in [201, 307, 403] {
-        let server = MockServer::start();
-        let get = server.mock(|when, then| {
-            when.method(GET)
-                .path(format!("{REPO}/25"))
-                .matches(empty_request);
-            then.json_body(json!({"id":25,"key":format!("{KEY} keep this")}));
-        });
-        let put = server.mock(|when, then| {
-            when.method(PUT)
-                .path(format!("{REPO}/25"))
-                .json_body(json!({"key":format!("{KEY} keep this"),"label":"New"}));
-            then.status(status)
-                .header("location", "/hidden-redirect")
-                .json_body(json!({"error":{"message":format!("hidden-body {KEY}")}}));
-        });
-        let extra = server.mock(|_, then| {
-            then.status(200);
-        });
-        let args = [
-            "repo",
-            "deploy-key",
-            "edit",
-            "25",
-            "-R",
-            "acme/widgets",
-            "--label",
-            "New",
-            "--output",
-            "json",
-        ];
-        assert_write_error(&run(&server, &args, ""), "json", status);
-        get.assert();
-        put.assert();
-        extra.assert_hits(0);
+fn deploy_keys_reject_update_and_edit_before_http() {
+    let server = MockServer::start();
+    let http = server.mock(|_, then| {
+        then.status(500);
+    });
+    for (group, target) in [
+        ("repo", &["-R", "acme/widgets"][..]),
+        ("project", &["--workspace", "acme", "--key", "APP"]),
+    ] {
+        for action in ["update", "edit"] {
+            let command = [group, "deploy-key", action, "25", "--label", "New"];
+            let output = run(&server, &[&command[..], target].concat(), "");
+            assert_eq!(output.status.code(), Some(2), "{command:?} {output:?}");
+            let error = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                error.contains(&format!("unrecognized subcommand '{action}'")),
+                "{error}"
+            );
+        }
     }
+    http.assert_hits(0);
 }
 
 #[test]
@@ -1128,8 +969,11 @@ fn help_and_completions_expose_only_supported_key_actions() {
         &["project", "deploy-key"],
     ] {
         let help = text(&[group, &["--help"]].concat());
+        let rule = "Bitbucket cannot change a deploy key";
+        assert!(text(group).contains(rule));
+        assert_eq!(help.contains(rule), group[0] != "ssh-key", "{help}");
         for action in ["list", "get", "add", "update", "delete"] {
-            let supported = group[0] != "project" || action != "update";
+            let supported = group[0] == "ssh-key" || action != "update";
             assert_eq!(
                 help.lines()
                     .any(|line| line.split_whitespace().next() == Some(action)),
@@ -1147,7 +991,7 @@ fn help_and_completions_expose_only_supported_key_actions() {
                 ("--repository", group[0] == "repo"),
                 ("--input", action == "add"),
                 ("--label", matches!(action, "add" | "update")),
-                ("--comment", group[0] == "repo" && action == "update"),
+                ("--comment", false),
                 ("--confirm", action == "delete"),
                 ("--all", action == "list"),
                 ("--output", true),
@@ -1158,15 +1002,15 @@ fn help_and_completions_expose_only_supported_key_actions() {
     }
     for shell in ["bash", "zsh", "fish", "powershell"] {
         let script = text(&["completion", shell]).replace("-l ", "--");
-        for word in [
-            "ssh-key",
-            "deploy-key",
-            "--input",
-            "--label",
-            "--comment",
-            "--confirm",
-        ] {
+        for word in ["ssh-key", "deploy-key", "--input", "--label", "--confirm"] {
             assert!(script.contains(word), "{shell} missing {word}");
         }
+        let words = |c: char| !c.is_ascii_alphanumeric() && c != '-';
+        assert!(!script.split(words).any(|word| word == "--comment"));
     }
+    // The completion tests skip fish if it is not installed.
+    let fish = text(&["completion", "fish"]);
+    assert!(!fish.contains("deploy-key:update") && !fish.contains("deploy-key:edit"));
+    let actions = "'__bb_repo_at repo,project deploy-key' -a \"list get view add delete\"";
+    assert!(fish.contains(actions), "missing {actions}");
 }
