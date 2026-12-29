@@ -178,7 +178,7 @@ bb project deploy-key list --workspace acme --key APP --output json
 bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25
 ```
 
-You can change a user's key label with `--label`. Bitbucket cannot change a deploy key. To change its label or comment, delete the key and add it again. Deletion runs without a prompt. Verify the owner and key ID before repeating them in `--confirm`.
+You can change a user's key label with `--label`. Bitbucket cannot change a deploy key. To change its label or comment, delete the key and add it again. `bb` cannot add some stored keys again, such as RSA keys under 2048 bits. Add and test a new key before you delete such a key. Deletion runs without a prompt. Verify the owner and key ID before repeating them in `--confirm`.
 
 #### Branches and tags
 

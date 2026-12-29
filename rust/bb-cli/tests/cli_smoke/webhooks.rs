@@ -148,6 +148,7 @@ fn get_validates_identity_and_hides_callback_credentials_in_both_formats() {
             .matches(no_query_or_body);
         let mut body = hook();
         body["subject_type"] = json!("repository");
+        body["subject"] = json!({"type":"repository","full_name":"hidden-subject"});
         body["url"] = json!("https://hidden-user:hidden-password@example.org/hidden-path");
         then.json_body(body);
     });
@@ -1039,20 +1040,17 @@ fn incomplete_conflicting_or_redirected_lookup_never_reaches_put() {
         let extra = server.mock(|_, then| {
             then.status(200).json_body(hook());
         });
-        let output = run(
-            &server,
-            &[
-                "update",
-                ID,
-                "-R",
-                "acme/widgets",
-                "--description",
-                "Changed",
-            ],
-        );
-        assert_eq!(output.status.code(), Some(1), "{status} {field}");
-        assert!(output.stdout.is_empty());
-        lookup.assert();
+        let mut updates = vec![&["--description", "Changed"][..]];
+        // A full update has its own callback URL, so it does not need the stored one.
+        if !(status == 200 && field == "url") {
+            updates.push(SETTINGS);
+        }
+        for changes in &updates {
+            let output = run(&server, &[&["update", ID], REPO, changes].concat());
+            assert_eq!(output.status.code(), Some(1), "{status} {field}");
+            assert!(output.stdout.is_empty());
+        }
+        lookup.assert_hits(updates.len());
         extra.assert_hits(0);
     }
 }

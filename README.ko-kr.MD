@@ -178,7 +178,7 @@ bb project deploy-key list --workspace acme --key APP --output json
 bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25
 ```
 
-사용자 키는 `--label`로 이름을 바꿀 수 있습니다. Bitbucket에서는 배포 키를 수정할 수 없습니다. 배포 키의 라벨이나 주석을 바꾸려면 키를 삭제한 뒤 다시 추가하세요. 삭제할 때는 대상을 다시 묻지 않으므로 소유자와 키 ID를 확인한 뒤 `--confirm`에 그대로 입력하세요.
+사용자 키는 `--label`로 이름을 바꿀 수 있습니다. Bitbucket에서는 배포 키를 수정할 수 없습니다. 배포 키의 라벨이나 주석을 바꾸려면 키를 삭제한 뒤 다시 추가하세요. 2048비트 미만 RSA 키처럼 `bb`로 다시 추가할 수 없는 키도 있습니다. 이런 키는 새 키를 먼저 추가하고 접속을 확인한 뒤 삭제하세요. 삭제할 때는 대상을 다시 묻지 않으므로 소유자와 키 ID를 확인한 뒤 `--confirm`에 그대로 입력하세요.
 
 #### 브랜치와 태그
 

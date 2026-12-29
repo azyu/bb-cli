@@ -277,7 +277,7 @@ pub(super) fn handle_key(
         && !matches!(request.target, KeyTarget::User(_))
     {
         return Err(CliError::InvalidInput(
-            "Bitbucket cannot change a deploy key. Delete the key and add it again".into(),
+            "Bitbucket cannot change a deploy key".into(),
         ));
     }
     if let KeyAction::Delete { id, confirm } = &request.action

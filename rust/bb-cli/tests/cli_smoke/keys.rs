@@ -249,7 +249,7 @@ const SHORT_RSA: &str =
 const SECURITY_KEY: &str = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAABHNzaDo=";
 
 #[test]
-fn stored_keys_that_input_rejects_stay_visible() {
+fn stored_keys_that_input_rejects_stay_visible_but_cannot_be_added() {
     let stored = [
         json!({"id":1,"key":KEY,"label":"Private key of CI","comment":"build\trunner"}),
         json!({"id":2,"key":SHORT_RSA,"label":"Old \u{1b}[31mserver","comment":"old"}),
@@ -291,6 +291,26 @@ fn stored_keys_that_input_rejects_stay_visible() {
             "{text:?}"
         );
         get.assert_hits(2);
+    }
+
+    // The help tells the user to replace such a key before the deletion.
+    for key in [SHORT_RSA, SECURITY_KEY] {
+        let server = MockServer::start();
+        let post = server.mock(|_, then| {
+            then.status(500);
+        });
+        let args = [
+            "repo",
+            "deploy-key",
+            "add",
+            "-R",
+            "acme/widgets",
+            "--input",
+            "-",
+        ];
+        let output = run(&server, &args, key);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        post.assert_hits(0);
     }
 }
 

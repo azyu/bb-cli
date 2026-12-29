@@ -253,7 +253,7 @@ Account IDs allow 1–128 ASCII letters, digits, `-` or `:` with at least one le
 | `list [--all]` | Return the first page by default. Follow `next` with `--all`. The default table shows `UUID` or `ID`, `LABEL` and `COMMENT`. JSON returns an array. |
 | `get KEY_ID` (alias `view`) | Read one public key. |
 | `add --input FILE [--label TEXT]` | Use `-` for stdin. Send the public key line and optional label. Adding a user key requires HTTP 201. Adding a repository or project deploy key requires HTTP 200. |
-| `update KEY_ID --label TEXT` (alias `edit`) | Change the label of a user key. Repositories and projects have no update command, because Bitbucket cannot change a deploy key. To change the label or comment of a deploy key, delete the key and add it again. |
+| `update KEY_ID --label TEXT` (alias `edit`) | Change the label of a user key. Repositories and projects have no update command, because Bitbucket cannot change a deploy key. To change the label or comment of a deploy key, delete the key and add it again. `add` rejects some stored keys. Add and test a new key before you delete such a key. |
 | `delete KEY_ID --confirm TARGET/KEY_ID` | Delete the confirmed key without a prompt. Only HTTP 204 confirms deletion. For example, `bb repo deploy-key delete 25 -R acme/widgets --confirm repo/acme/widgets/25 --output json` returns `{"target":"repo/acme/widgets/25","action":"deleted","ok":true}`. |
 
 - Supply one UTF-8 OpenSSH public key line up to 64 KiB, including any final LF or CRLF. Use Ed25519, ECDSA, RSA or DSA. The optional comment follows the Base64 field. Labels are nonblank single-line strings. Never supply private key material. These rules apply to input. Lists and reads also show stored keys that they reject, such as a short RSA key.

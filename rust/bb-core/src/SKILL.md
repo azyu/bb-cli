@@ -113,7 +113,7 @@ bb version
 
 - Use `list --all` for all pages. For deploy keys, use the ID from the matching repository or project. JSON output can include the public key.
 - Read one OpenSSH public key line from a file or stdin (`--input -`). Never read private keys or modify local SSH configuration.
-- Deploy keys have no update command, because Bitbucket cannot change a deploy key. To change the label or comment, save the public key, delete the deploy key and add it again.
+- Deploy keys have no update command, because Bitbucket cannot change a deploy key. To change the label or comment, save the public key, delete the deploy key and add it again. `add` accepts only Ed25519, ECDSA, RSA (at least 2048 bits) and DSA keys. For any other stored key, add and test a new key before the deletion.
 - Add `write:ssh-key:bitbucket` for additions or updates. Deletion requires `delete:ssh-key:bitbucket` and the resource admin scope for deploy keys. Verify the full target and get approval before deleting. No prompt follows. Inspect the key before retrying any unconfirmed change.
 
 ### branch
@@ -136,7 +136,7 @@ bb version
 - `list` returns the first page unless you pass `--all`. For `get UUID` (alias `view`), use a hyphenated webhook UUID with or without braces. Both output modes omit callback URLs, signing keys and links.
 - The CLI displays `[redacted]` for descriptions that expose callback details or credentials, including percent-encoded values. Omit `--description` to keep the original description on update.
 - `create` requires `--url`, `--description`, `--active true|false` and at least one `--event`. Use a public HTTP(S) URL without credentials or a fragment. The CLI creates a hook without a signing key. Keep secrets out of command arguments.
-- `update UUID` (alias `edit`) takes one or more of the same settings. Repeat `--event` for every event you want to keep. Omit `--event` to preserve the whole list, including event keys that the CLI does not accept as input. Every update reads the current settings first. The signing key and the certificate verification setting stay unchanged.
+- `update UUID` (alias `edit`) takes one or more of the same settings. Repeat `--event` for every event you want to keep. Omit `--event` to preserve the whole list, including event keys that the CLI does not accept as input. Every update reads the current settings first. The signing key stays unchanged. The CLI sends the certificate verification setting back if the lookup returns it.
 - `delete UUID` requires `--confirm WORKSPACE/UUID` or `--confirm WORKSPACE/REPO/UUID`, including any braces in your arguments. Verify the exact target first. No prompt follows.
 
 ### search
