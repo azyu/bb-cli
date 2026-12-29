@@ -290,7 +290,7 @@ pub fn bash_completion_script() -> &'static str {
       list:*) choices+=" --all";;
       get:*|view:*) ;;
       add:*) choices+=" --input --label";;
-      update:*|edit:*) choices+=" --label";;
+      update:*|edit:*) [[ "$group" == ssh-key ]] && choices+=" --label";;
       delete:*) choices+=" --confirm";;
       *) choices="list get view add delete"; [[ "$group" == ssh-key ]] && choices+=" update edit";;
     esac
@@ -605,7 +605,7 @@ _bb() {
       list:*) subcmds+=(--all);;
       get:*|view:*) ;;
       add:*) subcmds+=(--input --label);;
-      update:*|edit:*) subcmds+=(--label);;
+      update:*|edit:*) [[ $group == ssh-key ]] && subcmds+=(--label);;
       delete:*) subcmds+=(--confirm);;
       *) subcmds=(list get view add delete); [[ $group == ssh-key ]] && subcmds+=(update edit);;
     esac
@@ -1196,7 +1196,7 @@ pub fn powershell_completion_script() -> &'static str {
       }
       if ($sub -eq 'list') { $choices += '--all' }
       if ($sub -eq 'add') { $choices += '--input','--label' }
-      if ($sub -in 'update','edit') { $choices += '--label' }
+      if ($group -eq 'ssh-key' -and $sub -in 'update','edit') { $choices += '--label' }
       if ($sub -eq 'delete') { $choices += '--confirm' }
     }
   } elseif ($group -in 'repo','project' -and $action -eq 'permission') {

@@ -393,7 +393,7 @@ fn partial_update_redacts_previous_secrets_and_both_callbacks_only_in_output() {
 }
 
 #[test]
-fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
+fn full_writes_redact_the_submitted_callback_and_the_previous_signing_key() {
     let callback = "https://hooks.example.invalid/build%2Fchannel?sig=marker+pair";
     let mut mismatches = 0;
     for (target, collection) in [(REPO, REPO_HOOKS), (WORKSPACE, WORKSPACE_HOOKS)] {
@@ -406,6 +406,7 @@ fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
                 "build/channel",
             ),
             (&["update", ID], PUT, path(collection), 200, "marker%2Bpair"),
+            (&["update", ID], PUT, path(collection), 200, "prior%2bkey"),
         ] {
             let server = MockServer::start();
             let write = server.mock(|when, then| {
@@ -421,7 +422,9 @@ fn full_writes_redact_the_submitted_callback_when_the_response_omits_it() {
                 when.method(GET)
                     .path(path(collection))
                     .matches(no_query_or_body);
-                then.json_body(hook());
+                let mut current = hook();
+                current["secret"] = json!("prior+key");
+                then.json_body(current);
             });
             let extra = server.mock(|_, then| {
                 then.status(500);
@@ -678,8 +681,10 @@ fn update_sends_certificate_and_history_booleans_from_the_lookup_without_printin
                     base.as_object_mut().unwrap().extend(fields);
                     base
                 };
+                let defaults = json!({"skip_cert_verification":false,"history_enabled":false});
                 for saved in [
                     merge(hook(), &sent),
+                    merge(merge(hook(), &defaults), &sent),
                     merge(hook(), &json!({"skip_cert_verification":null})),
                     hook(),
                 ] {
@@ -775,37 +780,36 @@ fn reads_accept_any_certificate_or_history_value_without_printing_it() {
 }
 
 #[test]
-fn partial_update_checks_the_result_including_existing_signing_key_state() {
-    for (field, value) in [
-        ("uuid", json!(OTHER)),
-        ("active", json!(false)),
-        ("url", json!("https://example.org/hidden-other")),
-        ("description", json!("Other")),
-        ("events", json!(["repo:push"])),
-        ("secret_set", json!(false)),
-        ("error", json!({"message":"hidden-error"})),
-    ] {
-        let server = MockServer::start();
-        let get = server.mock(|when, then| {
-            when.method(GET).path(path(REPO_HOOKS));
-            then.json_body(hook());
-        });
-        let put = server.mock(|when, then| {
-            let mut body = settings();
-            body["active"] = json!(true);
-            when.method(PUT).path(path(REPO_HOOKS)).json_body(body);
-            let mut response = hook();
-            response["active"] = json!(true);
-            response[field] = value;
-            then.json_body(response);
-        });
-        let output = run(
-            &server,
-            &["update", ID, "-R", "acme/widgets", "--active", "true"],
-        );
-        assert_write_error(&output, "text", 200);
-        get.assert();
-        put.assert();
+fn update_checks_the_result_including_existing_signing_key_state() {
+    for (active, changes) in [(true, &["--active", "true"][..]), (false, SETTINGS)] {
+        for (field, value) in [
+            ("uuid", json!(OTHER)),
+            ("active", json!(!active)),
+            ("url", json!("https://example.org/hidden-other")),
+            ("description", json!("Other")),
+            ("events", json!(["repo:push"])),
+            ("secret_set", json!(false)),
+            ("error", json!({"message":"hidden-error"})),
+        ] {
+            let server = MockServer::start();
+            let get = server.mock(|when, then| {
+                when.method(GET).path(path(REPO_HOOKS));
+                then.json_body(hook());
+            });
+            let put = server.mock(|when, then| {
+                let mut body = settings();
+                body["active"] = json!(active);
+                when.method(PUT).path(path(REPO_HOOKS)).json_body(body);
+                let mut response = hook();
+                response["active"] = json!(active);
+                response[field] = value;
+                then.json_body(response);
+            });
+            let output = run(&server, &[&["update", ID], REPO, changes].concat());
+            assert_write_error(&output, "text", 200);
+            get.assert();
+            put.assert();
+        }
     }
 }
 

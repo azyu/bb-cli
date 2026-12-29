@@ -340,6 +340,7 @@ fn key_completions_match_the_help_of_each_command() {
         cases.push(case(&format!("{command} up"), ""));
         cases.push(case(&format!("{command} ed"), ""));
         cases.push(case(&format!("{command} update --co"), ""));
+        cases.push(case(&format!("{command} update --la"), ""));
     }
     for command in ["bb ssh-key", "bb repo deploy-key", "bb project deploy-key"] {
         for action in ["list", "get", "add", "delete"] {

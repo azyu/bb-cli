@@ -34,7 +34,8 @@ bb adds the hash if a nested selector such as values.build_number leaves it out.
     #[command(after_help = "\
 Choose a target explicitly. Use -R WORKSPACE/REPO or both --workspace and --repo
 for a repository. Use --workspace alone for the workspace. Git inference is disabled.
-The CLI discards registration credentials, including one-time secrets.
+Bitbucket returns the credentials of a runner once, at creation. Save them with
+create --credentials-file PATH. Otherwise the CLI discards them.
 
 Examples
   bb pipeline runner list -R acme/widgets --all
