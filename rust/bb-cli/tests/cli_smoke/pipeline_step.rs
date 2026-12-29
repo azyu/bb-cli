@@ -1,8 +1,12 @@
 use super::*;
 use serde_json::Value;
 
-const STEP: &str = "/2.0/repositories/acme/widgets/pipelines/%7Bpipe-1%7D/steps/%7Bstep-2%7D";
-const TARGET: &[&str] = &["{pipe-1}", "--step", "{step-2}"];
+const STEP: &str = "/2.0/repositories/acme/widgets/pipelines/%7Bpipe-1%7D/steps/%7B5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093%7D";
+const TARGET: &[&str] = &[
+    "{pipe-1}",
+    "--step",
+    "{5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093}",
+];
 
 fn run(server: &MockServer, args: &[&str]) -> std::process::Output {
     let (_temp, config) = report_config(server);
@@ -36,9 +40,10 @@ fn get_resolves_build_and_shows_pending_stage_or_full_step() {
         then.json_body(json!({"uuid":"{pipe-1}","build_number":17}));
     });
     let step = json!({
-        "uuid":"{step-2}", "name":"Deploy",
+        "uuid":"{5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093}", "name":"Deploy",
         "state":{"name":"PENDING","stage":{"name":"HALTED"}},
-        "image":{"name":"example/build"}, "extra":{"key":1}
+        "image":{"name":"example/build"}, "extra":{"key":1},
+        "services":[{"name":"db","image":{"name":"example/db","username":"ci"}}]
     });
     let get = server.mock(|when, then| {
         when.method(GET).path(STEP).matches(|r| query_is(r, &[]));
@@ -46,16 +51,38 @@ fn get_resolves_build_and_shows_pending_stage_or_full_step() {
         let canary = json!("registry-canary");
         response["image"]["password"] = canary.clone();
         response["image"]["auth"] = json!({"type":"BASIC","username":"ci","password":canary});
+        response["image"]["aws"] = json!({"access-key":canary,"secret-key":canary});
+        response["services"][0]["image"]["password"] = canary.clone();
+        response["services"][0]["image"]["aws"] = json!({"secret-key":canary});
         then.json_body(response);
     });
-    let text = success(&server, &["get", "17", "--step", "step-2"]);
-    for field in ["{step-2}", "Deploy", "State: PENDING", "Stage: HALTED"] {
+    let text = success(
+        &server,
+        &[
+            "get",
+            "17",
+            "--step",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+        ],
+    );
+    for field in [
+        "{5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093}",
+        "Deploy",
+        "State: PENDING",
+        "Stage: HALTED",
+    ] {
         assert!(text.contains(field), "{text}");
     }
     assert_eq!(
         json_output(
             &server,
-            &["get", "--uuid", "pipe-1", "--step", "%7Bstep-2%7D"]
+            &[
+                "get",
+                "--uuid",
+                "pipe-1",
+                "--step",
+                "%7B5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093%7D"
+            ]
         ),
         step
     );
@@ -215,18 +242,39 @@ fn invalid_identifiers_and_conflicts_fail_before_even_a_build_lookup() {
     });
     for args in [
         &["start", "17"][..],
-        &["start", "0", "--step", "step-2"],
-        &["start", "--uuid", "../other", "--step", "step-2"],
+        &[
+            "start",
+            "0",
+            "--step",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+        ],
+        &[
+            "start",
+            "--uuid",
+            "../other",
+            "--step",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+        ],
         &["start", "17", "--step", r"..\other"],
-        &["get", "17", "--step", "{step-2"],
+        &[
+            "get",
+            "17",
+            "--step",
+            "{5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+        ],
         &["test-report", "17", "--step", "a/b"],
         &["test-cases", "17", "--step", "%7B%7D"],
-        &["test-case-reasons", "17", "--step", "step-2"],
         &[
             "test-case-reasons",
             "17",
             "--step",
-            "step-2",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+        ],
+        &[
+            "test-case-reasons",
+            "17",
+            "--step",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
             "--test-case",
             "x%2Fy",
         ],
@@ -234,7 +282,7 @@ fn invalid_identifiers_and_conflicts_fail_before_even_a_build_lookup() {
             "test-case-reasons",
             "17",
             "--step",
-            "step-2",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
             "--test-case",
             "{bad}x",
         ],
@@ -245,19 +293,83 @@ fn invalid_identifiers_and_conflicts_fail_before_even_a_build_lookup() {
         assert_eq!(body["error"]["code"], "invalid_input", "{args:?}");
     }
     for args in [
-        &["get", "17", "--uuid", "{pipe-1}", "--step", "step-2"][..],
         &[
-            "start", "--build", "17", "--uuid", "pipe-1", "--step", "step-2",
+            "get",
+            "17",
+            "--uuid",
+            "{pipe-1}",
+            "--step",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+        ][..],
+        &[
+            "start",
+            "--build",
+            "17",
+            "--uuid",
+            "pipe-1",
+            "--step",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
         ],
-        &["start", "17", "--step", "step-2", "--test-case", "case-3"],
-        &["test-report", "17", "--step", "step-2", "--all"],
+        &[
+            "start",
+            "17",
+            "--step",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+            "--test-case",
+            "case-3",
+        ],
+        &[
+            "test-report",
+            "17",
+            "--step",
+            "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+            "--all",
+        ],
     ] {
         assert_eq!(run(&server, args).status.code(), Some(2), "{args:?}");
     }
     for (cmd, mode) in [("start", "table"), ("test-cases", "text")] {
-        let output = run(&server, &[cmd, "17", "--step", "step-2", "--output", mode]);
+        let output = run(
+            &server,
+            &[
+                cmd,
+                "17",
+                "--step",
+                "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+                "--output",
+                mode,
+            ],
+        );
         assert_eq!(output.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported output"));
+    }
+    any.assert_hits(0);
+}
+
+#[test]
+fn every_command_rejects_a_step_that_is_not_a_uuid_before_any_request() {
+    let server = MockServer::start();
+    let any = server.mock(|_, then| {
+        then.status(500);
+    });
+    for command in [
+        &["get"][..],
+        &["test-report"],
+        &["test-cases"],
+        &["test-case-reasons", "--test-case", "case-3"],
+        &["start"],
+    ] {
+        for step in ["build", "{build}", "%7Bbuild%7D", "2"] {
+            let args = [command, &["17", "--step", step, "--output=json"]].concat();
+            let output = run(&server, &args);
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+            let body: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(body["error"]["code"], "invalid_input", "{args:?}");
+            assert_eq!(
+                body["error"]["message"], "--step must be a Bitbucket UUID",
+                "{args:?}"
+            );
+        }
     }
     any.assert_hits(0);
 }
@@ -278,7 +390,13 @@ fn start_never_posts_after_a_mismatched_build_or_unsafe_lookup_uuid() {
         });
         let output = run(
             &server,
-            &["start", "17", "--step", "step-2", "--output=json"],
+            &[
+                "start",
+                "17",
+                "--step",
+                "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+                "--output=json",
+            ],
         );
         assert_eq!(output.status.code(), Some(1));
         assert!(serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"].is_object());
@@ -289,7 +407,10 @@ fn start_never_posts_after_a_mismatched_build_or_unsafe_lookup_uuid() {
 
 #[test]
 fn start_reports_only_acceptance_and_optional_location_without_polling() {
-    for location in [Some("/steps/%7Bstep-2%7D?view=full"), None] {
+    for location in [
+        Some("/steps/%7B5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093%7D?view=full"),
+        None,
+    ] {
         let server = MockServer::start();
         let lookup = server.mock(|when, then| {
             when.method(GET).path(format!("{PIPELINES_PATH}/17"));
@@ -315,14 +436,23 @@ fn start_reports_only_acceptance_and_optional_location_without_polling() {
         assert_eq!(
             text,
             format!(
-                "Start request accepted for step {{step-2}} in pipeline {{pipe-1}} (HTTP 202)\n{link}"
+                "Start request accepted for step {{5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093}} in pipeline {{pipe-1}} (HTTP 202)\n{link}"
             )
         );
-        let body = json_output(&server, &["start", "--build", "17", "--step", "step-2"]);
+        let body = json_output(
+            &server,
+            &[
+                "start",
+                "--build",
+                "17",
+                "--step",
+                "5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093",
+            ],
+        );
         assert_eq!(
             body,
             json!({
-                "pipeline_uuid":"{pipe-1}", "step_uuid":"{step-2}",
+                "pipeline_uuid":"{pipe-1}", "step_uuid":"{5f0c6a1e-3b7d-4c52-9a8e-2d41f7b6c093}",
                 "http_status":202, "location":location
             })
         );

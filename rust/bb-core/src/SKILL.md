@@ -39,6 +39,8 @@ bb version
 - For PR lists and PR activity, let `bb api --paginate` select `pagelen=50`. An explicit `pagelen` passes through unchanged. Values above 50 can cause HTTP 400 on these routes. Use `bb pr list --limit N` for a total across pages.
 - For GET requests with `--all`, `--limit` or `--paginate`, omit `--fields` or include `next` without exclusions, e.g. `--fields values.id,next`.
 - On HTTP 429, wait for the indicated delay if present. Check whether a write took effect before retrying.
+- If an error says that a write may have completed, check the result before retrying. The CLI adds this after HTTP 504 or a lost response.
+- An error can include the Bitbucket error code in parentheses, for example `(BRANCH_ALREADY_EXISTS)`. It also says when the CLI hid the server message.
 - `bb pipeline get`, `steps`, `step` subcommands, `log` and `stop` (alias `cancel`) take one pipeline selector. Pass a build number or `{pipeline-uuid}` positionally, or use `--build <number>` or `--uuid <UUID>`. Braces are optional for UUID flags.
 - `bb pipeline list` defaults to the first API page, newest first (`sort=-created_on`). Override the order with `--sort`. Use `--limit N` for up to N matches or `--all` for every page.
 - `bb pipeline list --commit <SHA>` requires 40 hexadecimal characters. The CLI requests 100 pipelines on the first page and compares hashes locally, ignoring case. A stored short hash of at least 7 characters matches as a prefix. A commit with fewer than 10 pipelines makes the default search read every page. Use `--limit 1` for the latest pipeline only.
@@ -68,7 +70,7 @@ bb version
 - Personal API tokens support Basic with the Atlassian account email or Bearer with the token alone. For Bearer, omit `--username` and unset `BITBUCKET_USERNAME` before login. Use Bearer for repository, project and workspace access tokens.
 - `status` checks the selected profile offline. `Token: configured` only indicates local availability. Use `bb auth status --verify` to send one `GET /user` to that profile's API. Success confirms current-user access only. This command uses text output. Check the exit code and stderr.
 - HTTP 401 means authentication was rejected. A valid repository, project or workspace access token also fails here, because `GET /user` does not support it. Test such a token on its own resource. For HTTP 403, check the token type and scope (`read:user:bitbucket` for API tokens, `account` for OAuth). Do not infer expiry from a denied user lookup.
-- `list` - List saved profiles and mark the active one.
+- `list` - List saved profiles and mark the active one. Unsafe names, usernames and base URLs appear as `[redacted]`. Never pass `[redacted]` to `--profile`.
 - `switch --profile <name>` - Set the active profile without re-entering credentials.
 - `logout` - Remove the selected profile and its Keychain entry, if any.
 
@@ -117,7 +119,7 @@ bb version
 
 - `list` returns the first page. Use `--all` for all pages. Both branch and tag lists support `--q`, `--sort` and `--fields`.
 - `get <NAME>` (alias `view`) reads a remote branch. Use short names such as `feature/one`. Omit `refs/heads/` and pass `/`, `#` and `%` literally. The CLI encodes the name.
-- `create <NAME> --target <REVISION>` requires an explicit revision. Prefer a full commit hash. Check the ref before retrying a failed write.
+- `create <NAME> --target <REVISION>` requires an explicit revision. Prefer a full commit hash. Branch and tag names must not contain `;`, because Bitbucket cannot read or delete such a ref. Check the ref before retrying a failed write.
 - `delete <NAME>` deletes one remote branch without prompting. Check the repository and exact name first.
 
 ### tag
@@ -174,9 +176,9 @@ Use `bb pr mergeability <PR_ID> --output json` for merge checks. `bb pr checks` 
 
 For `pr merge`, HTTP 200 returns the completed PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or returns `state: "PENDING"` and the requested `id`. Check `status_url` if available or look up the PR before continuing. Do not resubmit the merge.
 
-Pass the last path segment of `status_url` to `bb pr merge-status <PR_ID> --task-id <TASK_ID> --output json`. The merge task ID can contain letters. This command checks once. `task_status: "PENDING"` can include `queued_pullrequest` or mean an unknown or expired task. Only `SUCCESS` with the requested merged PR in `merge_result` confirms completion. A failed task exits 1.
+Pass the last path segment of `status_url` to `bb pr merge-status <PR_ID> --task-id <TASK_ID> --output json`. The merge task ID can contain letters. This command checks once. `task_status: "PENDING"` can include `queued_pullrequest` or mean an unknown or expired task. Only `SUCCESS` with the requested merged PR in `merge_result` confirms completion. A failed task exits 1. A failed lookup, such as HTTP 401, 429, 500 or 503, also exits 1. It does not mean that the merge failed. Check the PR before merging again.
 
-Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-uuid <UUID>` to `merge-queue get` and all `merge-queue entry` commands. Use `entry list` for ranks and statuses or `entry get <PR_ID>` for one PR. Both lists take `--all`. Only `entry remove <PR_ID>` requests removal. HTTP 202 means removal is pending. Inspect the queue before retrying.
+Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-uuid <UUID>` to `merge-queue get` and all `merge-queue entry` commands. Use `entry list` for ranks and statuses or `entry get <PR_ID>` for one PR. Both lists take `--all`. Exit 1 with `incomplete list` means that Bitbucket did not return every item. Merge queues need a Standard or Premium plan, Pipelines and a matching `merge-queues` definition in `bitbucket-pipelines.yml`. Only `entry remove <PR_ID>` requests removal. HTTP 202 means removal is pending. Inspect the queue before retrying.
 
 ### pipeline
 
@@ -186,7 +188,9 @@ Use `bb pr merge-queue list` with an optional `--target-branch`. Pass `--queue-u
 - `list --status` accepts `PARSING`, `PENDING`, `PAUSED`, `HALTED`, `BUILDING`, `ERROR`, `PASSED`, `FAILED`, `STOPPED` or `UNKNOWN`. Use `PASSED` for successful pipelines.
 - `list --trigger-type` accepts `PUSH`, `MANUAL`, `SCHEDULED` or `PARENT_STEP`.
 
-Use the UUID from `bb pipeline steps` for `--step`. Get the test case UUID for `--test-case` from `step test-cases --all`. Without `--all`, only the first page is returned. An empty report can succeed. HTTP 404 remains an error.
+Use the UUID from `bb pipeline steps` for `--step`. The `step` commands reject any other value before a request. JSON from `steps` and `step get` omits registry credentials. JSON from `list`, `get` and `run` omits `variables`. Get the test case UUID for `--test-case` from `step test-cases --all`. Without `--all`, only the first page is returned. An empty report can succeed. HTTP 404 remains an error.
+
+`step test-cases` lists failed cases only. Bitbucket keeps at most 100 of them per step, even with `--all`. The list can be incomplete shortly after a step finishes. An empty list does not prove that no test failed. Always compare the list with the counts from `step test-report`.
 
 Use `bb pipeline log` for the whole step log. For `--log-uuid`, supply the step UUID for the build container or a service container UUID for its log. The step details do not list service container UUIDs. Request one byte range with `--range 0-4095` (inclusive), `--range 4096-` (to the end) or `--range=-4096` (last 4096 bytes). Use text output for exact bytes. JSON fails if the range splits a UTF-8 character. A server that ignores the range or returns HTTP 416 causes an error.
 
@@ -208,13 +212,13 @@ Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` 
 
 - `list` covers all branches and tags. Pass `--revision` with a hash or an unencoded short ref name such as `feature/widgets`. `get <SHA>` (alias `view`) requires a hexadecimal hash.
 - `diff`, `diffstat` and `patch` take one revision against its first parent or `SOURCE..DESTINATION`. Put the source changes first, opposite to `git diff`. Use hashes for a reproducible comparison.
-- `diff` and `diffstat` accept `--topic true` for the merge base or `--topic false` to compare directly with the destination. Only `diff` documents a default of `true`.
+- `diff` and `diffstat` accept `--topic true` for the merge base or `--topic false` to compare directly with the destination. Atlassian documents a default of `true` only for `diff`. The live `diffstat` default is the same.
 - `list` and `diffstat` fetch one page by default. Use `--all` or `--limit N`. Both commands and `get` support `--output json`, `--fields` and `--json-fields`.
 - Redirect `diff` and `patch` to files. Both write the original bytes and reject `--output`. A patch series contains source-side commits.
 - `comment list`, `comment get` (alias `view`), `comment create`, `comment update` (alias `edit`), `comment delete`. Use `--commit <hex>`. Get the positive `--comment-id` for lookup, update or deletion from `comment list --all`. The default list shows only the first page, oldest first. Deletion needs no confirmation. A deleted parent can remain visible with `deleted: true`.
 - For creation and updates, use `--content` (alias `--body`) or `--input <file>` for plain UTF-8 text. Use `--input -` to preserve stdin, including trailing newlines. Add `--parent <id>` only when creating a reply. Both writes can return HTTP 201 with an empty body. JSON then includes `ok: true` and a nullable `location`. Do not repeat the write to get an ID.
-- `approve` and `unapprove` affect only your approval of `--commit <hex>`. PR approvals are separate. Commit review writes reject redirects. Check the commit before retrying an unconfirmed write.
-- API tokens need `read:repository:bitbucket` for commit comments, `read:repository:bitbucket` and `write:repository:bitbucket` for approval, and `write:repository:bitbucket` to withdraw approval.
+- `approve` and `unapprove` affect only your approval of `--commit <hex>`. PR approvals are separate. A second `approve` returns HTTP 409, and a second `unapprove` returns HTTP 404. Both exit 1. Commit review writes, including comment writes, first look up a hash with fewer than 40 characters. They exit 1 without a write if a branch name matches instead. Prefer the full hash. Commit review writes reject redirects. Check the commit before retrying an unconfirmed write.
+- API tokens need `read:repository:bitbucket` for commit comments, `read:repository:bitbucket` and `write:repository:bitbucket` for approval, and `write:repository:bitbucket` to withdraw approval. Withdrawal with a short hash also needs `read:repository:bitbucket`.
 - `report list`, `report get`, `report put`, `report delete` - Code Insights reports on a commit.
 - `report annotation list|get|put|bulk|delete` requires `--commit <hex>` and `--id <REPORT_ID>` for the existing report. Use `list --all` to find annotation IDs across pages. Pass `--annotation-id` for `get`, `put` and `delete`. Use the external ID, or a UUID in braces. Deletion needs no confirmation and also succeeds for an unknown ID.
 - `put` reads one JSON object with `--input <file|->`. `bulk` reads a bare array of 1–100 objects with distinct `external_id` values. Each finding needs `annotation_type` and `summary`. Add a repository-relative `path` for a file and a positive `line` for a specific line. Check the report before retrying a failed write. New annotations can take a few seconds to appear in `list`.
@@ -222,9 +226,10 @@ Choose a runner target explicitly, even inside a clone. Use `-R WORKSPACE/REPO` 
 
 ### api
 
-- For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch, so check the spelling first. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
+- `bb api` prints responses without redaction. A response can contain credentials, such as pipeline variables or registry passwords. Select safe fields with `--fields`, or do not copy the output into logs or messages.
+- For a source commit, use `--method POST` on `repositories/<workspace>/<repo>/src`. Repeat `--file REMOTE=LOCAL` for each regular file. Remote paths start at the repository root. Omit the leading slash. The CLI rejects a path that starts with a Windows drive letter. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch, so check the spelling first. Supply a commit message with `--message`. Uploads create regular files without symlink or executable attributes.
 - For repository Downloads, use `--method POST` on `repositories/<workspace>/<repo>/downloads`. Repeat `--file LOCAL`. Each basename replaces any existing download with that name. Pipeline artifacts are separate step outputs.
-- Both uploads require `write:repository:bitbucket`. Use an endpoint without a query string. Omit `--input` and `--paginate`. An empty HTTP 201 prints nothing. Check the exit code and verify the repository before retrying a failed write.
+- Both uploads require `write:repository:bitbucket`. Use an endpoint without a query string. Omit `--input` and `--paginate`. An empty HTTP 201 prints nothing on stdout. A `/src` upload reports the new commit hash on stderr. Unchanged content creates an empty commit, so do not repeat an upload that succeeded. Check the exit code and verify the repository before retrying a failed write. If the connection closes during an upload, the server may have rejected the file size.
 
 ### completion
 

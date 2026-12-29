@@ -103,6 +103,12 @@ pub(super) fn handle_ref(request: &RefRequest, stdout: &mut impl Write) -> Resul
             message,
         } => {
             let output = named_output(name)?;
+            // Bitbucket creates such a ref but answers HTTP 400 to any path that contains it.
+            if name.contains(';') {
+                return Err(CliError::InvalidInput(format!(
+                    "a {kind} name must not contain ';', because Bitbucket cannot read or delete that {kind} through its API"
+                )));
+            }
             if !valid_ref_name(target) {
                 return Err(CliError::InvalidInput(
                     "--target requires a commit hash or a Git ref name".into(),

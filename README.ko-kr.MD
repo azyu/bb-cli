@@ -36,6 +36,8 @@ brew install azyu/tap/bb
 | Windows x64 | `bb_0.x.y_windows_x64.zip` |
 | Windows arm64 | `bb_0.x.y_windows_arm64.zip` |
 
+v0.7.0의 Linux 바이너리에는 glibc 2.39 이상이 필요합니다. v0.7.0 이후 릴리스에는 glibc 2.34 이상이 필요합니다. Ubuntu 22.04와 Debian 12는 v0.7.0 이후 릴리스의 조건을 충족합니다. 설치된 버전은 `ldd --version`으로 확인하세요.
+
 ### 소스에서 빌드
 
 Rust 1.93 이상이 필요합니다.
@@ -79,10 +81,12 @@ HTTP 401은 Bitbucket이 인증을 거부했다는 뜻입니다. 저장소, 프�
 > bb pr list --profile personal  # 이 명령에만 적용 (활성 프로필은 유지)
 > bb --profile personal pr list  # 같은 동작 (--profile은 서브커맨드 앞뒤 어디든 가능)
 > ```
+>
+> `bb auth list`는 인증 정보를 노출할 수 있는 이름, 사용자 이름, 기본 URL을 `[redacted]`로 표시합니다.
 
 ### 3. 자주 쓰는 명령 실행
 
-SSH 주소는 `ssh.bitbucket.org`와 `bitbucket.org`를 지원합니다. HTTPS 주소는 `bitbucket.org`를 지원합니다.
+SSH 주소는 `bitbucket.org`, `ssh.bitbucket.org`, `altssh.bitbucket.org`를 지원합니다. HTTPS 주소는 `bitbucket.org`를 지원합니다.
 
 로컬 Bitbucket 저장소 안에서 실행하면 `bb`가 `remote.origin.url`을 읽어 `--workspace`와 `--repo`를 자동으로 추론합니다.
 `repo`, `branch`, `tag`, `pr`, `pipeline`, `deployment`, `commit` 명령에서 저장소 1개를 직접 지정하려면 `-R <workspace>/<repo>`를 쓰세요. `-R`은 `--workspace`나 `--repo`와 함께 쓸 수 없습니다. `repo list`와 `snippet`에는 `--workspace`를 쓰세요. `bb api`에서는 엔드포인트 경로에 저장소를 지정하세요.
@@ -190,7 +194,7 @@ bb tag create v1.0 --target 1234abcd --message "Release 1.0"
 bb tag get v1.0
 ```
 
-이름에 `/`, `#`, `%`가 있어도 Bitbucket에 표시된 그대로 입력하세요. 짧은 해시는 여러 커밋과 일치할 수 있습니다. 브랜치나 태그를 만들 때는 가급적 전체 커밋 해시를 쓰세요. `bb branch delete <NAME>`과 `bb tag delete <NAME>`은 확인 없이 삭제합니다. 브랜치와 태그에 같은 이름을 쓸 수 있습니다. 삭제 전에 저장소와 대상 종류를 확인하세요.
+이름에 `/`, `#`, `%`가 있어도 Bitbucket에 표시된 그대로 입력하세요. `create`는 `;`가 있는 이름을 거부합니다. Bitbucket API로는 그런 이름을 조회하거나 삭제할 수 없기 때문입니다. 짧은 해시는 여러 커밋과 일치할 수 있습니다. 브랜치나 태그를 만들 때는 가급적 전체 커밋 해시를 쓰세요. `bb branch delete <NAME>`과 `bb tag delete <NAME>`은 확인 없이 삭제합니다. 브랜치와 태그에 같은 이름을 쓸 수 있습니다. 삭제 전에 저장소와 대상 종류를 확인하세요.
 
 #### 저장소와 워크스페이스 웹훅
 
@@ -236,7 +240,7 @@ bb commit approve --commit 110daa97
 
 새 댓글을 쓰려면 `--parent`를 생략하세요. `--input -`는 stdin에서 UTF-8 텍스트를 읽습니다. 마지막 줄바꿈도 그대로 전송합니다. 댓글 작성과 수정에 성공하면 HTTP 201 응답의 본문이 비어 있을 수 있습니다. 이때 `--output json`은 `ok: true`와 `location`을 표시합니다. 링크가 없으면 `location`은 `null`입니다. 쓰기 요청을 다시 보내기 전에 커밋을 확인하세요.
 
-`bb commit comment delete`는 `--comment-id`로 지정한 댓글을 확인 없이 삭제합니다. `bb commit unapprove`는 본인의 커밋 승인을 취소합니다. PR 승인에는 영향을 주지 않습니다.
+`bb commit comment delete`는 `--comment-id`로 지정한 댓글을 확인 없이 삭제합니다. `bb commit unapprove`는 본인의 커밋 승인을 취소합니다. PR 승인에는 영향을 주지 않습니다. 댓글이나 승인을 쓸 때는 가급적 40자 해시를 쓰세요. 더 짧은 해시를 쓰면 CLI가 먼저 커밋을 조회합니다. 해시 대신 브랜치 이름과 일치하면 쓰지 않고 멈춥니다.
 
 #### Code Insights 리포트에 주석 추가
 
@@ -358,10 +362,10 @@ bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 ```
 
-- `/src`는 `원격경로=로컬경로`로 지정한 파일을 한 번에 커밋합니다. 원격 경로의 기준은 저장소 루트입니다. `--branch`를 생략하면 기본 브랜치에 커밋합니다. 없는 브랜치 이름을 지정하면 기본 브랜치에서 새 브랜치를 만듭니다. 같은 경로에 심볼릭 링크나 실행 파일이 있어도 일반 파일로 덮어씁니다.
+- `/src`는 `원격경로=로컬경로`로 지정한 파일을 한 번에 커밋합니다. 원격 경로의 기준은 저장소 루트입니다. 원격 경로는 앞에 슬래시를 붙이지 말고 쓰세요. `--branch`를 생략하면 기본 브랜치에 커밋합니다. 없는 브랜치 이름을 지정하면 기본 브랜치에서 새 브랜치를 만듭니다. 같은 경로에 심볼릭 링크나 실행 파일이 있어도 일반 파일로 덮어씁니다.
 - `/downloads`는 로컬 파일 이름으로 저장소의 Downloads에 파일을 올립니다. 이름이 같으면 기존 파일을 덮어씁니다. 파이프라인 아티팩트는 파이프라인 단계별로 따로 관리합니다.
 
-디스크에 있는 일반 파일만 지정하세요. 업로드할 때는 `--input`과 `--paginate`를 생략하세요. HTTP 201 응답에 본문이 없으면 아무것도 출력하지 않습니다. 종료 코드를 확인하세요. 쓰기 요청이 실패하면 다시 보내기 전에 저장소에서 처리 결과를 확인하세요.
+디스크에 있는 일반 파일만 지정하세요. 업로드할 때는 `--input`과 `--paginate`를 생략하세요. HTTP 201 응답에 본문이 없으면 표준 출력에는 아무것도 출력하지 않습니다. `/src` 업로드는 새 커밋을 표준 오류에 표시합니다. 내용이 바뀌지 않은 파일을 올리면 빈 커밋이 생깁니다. 종료 코드를 확인하세요. 쓰기 요청이 실패하면 다시 보내기 전에 저장소에서 처리 결과를 확인하세요.
 
 #### 워크스페이스 스니펫
 
@@ -441,14 +445,14 @@ bb completion zsh
 | 종료 코드 | 의미 | 확인할 내용 |
 |---|---|---|
 | 0 | 성공 또는 요청 접수 | `pr merge`는 HTTP 200 응답에서 요청한 PR 번호와 `state: "MERGED"`를 확인해야 병합 완료로 처리합니다. HTTP 202이면 텍스트에 `Merge pending`이 표시됩니다. JSON에는 `state: "PENDING"`, 요청한 PR의 `id`, `status_url`이 표시됩니다. 링크가 없으면 `status_url`은 `null`입니다. 링크나 `bb pr get`으로 완료 여부를 확인하세요. 병합 요청을 다시 보내지 마세요. |
-| 1 | 실행 오류 | 텍스트 모드에서는 표준 오류를 확인하세요. JSON 모드와 `bb api`에서는 표준 출력의 `error.code`와 `error.message`를 확인하세요. HTTP 오류에는 상태 코드가 표시됩니다. 안전한 짧은 메시지가 있으면 함께 표시됩니다. 429이면 안내된 시간만큼 기다리세요. 쓰기 요청을 다시 보내기 전에 처리 결과를 확인하세요. |
+| 1 | 실행 오류 | 텍스트 모드에서는 표준 오류를 확인하세요. JSON 모드와 `bb api`에서는 표준 출력의 `error.code`와 `error.message`를 확인하세요. HTTP 오류에는 상태 코드가 표시됩니다. 오류 코드와 안전한 짧은 메시지가 있으면 함께 표시됩니다. CLI가 서버 메시지를 숨기면 그 사실을 알려 줍니다. 쓰기 요청이 완료되었을 수 있다는 오류가 나오면 다시 보내기 전에 결과를 확인하세요. 429이면 안내된 시간만큼 기다리세요. 쓰기 요청을 다시 보내기 전에 처리 결과를 확인하세요. |
 | 2 | 인자 오류 | JSON을 요청했어도 표준 오류에 텍스트가 표시됩니다. 예를 들어 `auth switch`에는 `--profile <name>`이 필요합니다. |
 
 `bb pr checks`는 커밋 상태를 조회합니다. 병합 검사 결과는 `bb pr mergeability`로 확인하세요. 종료 코드 0은 조회 성공을 뜻합니다. 검사에 실패해도 `blocking`이 `true`일 때만 해당 검사가 병합을 차단합니다. 목록이 비어 있거나 결과를 알 수 없으면 병합 가능 여부를 판단할 수 없습니다.
 
-병합이 대기 중이면 `status_url` 경로의 마지막 부분을 `bb pr merge-status <id> --task-id <task_id>`에 전달하세요. 명령을 실행할 때마다 상태를 1번 조회합니다. Bitbucket은 알 수 없거나 만료된 작업에도 `PENDING`을 반환할 수 있습니다. 병합이 끝나면 `task_status`가 `SUCCESS`로 바뀝니다. `merge_result`에서 병합된 PR을 확인하세요.
+병합이 대기 중이면 `status_url` 경로의 마지막 부분을 `bb pr merge-status <id> --task-id <task_id>`에 전달하세요. 명령을 실행할 때마다 상태를 1번 조회합니다. Bitbucket은 알 수 없거나 만료된 작업에도 `PENDING`을 반환할 수 있습니다. 병합이 끝나면 `task_status`가 `SUCCESS`로 바뀝니다. `merge_result`에서 병합된 PR을 확인하세요. 병합이 실패하거나 조회가 실패하면 종료 코드는 1입니다. 다시 병합하기 전에 PR을 확인하세요.
 
-`bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
+병합 대기열을 쓰려면 Standard 또는 Premium 플랜과 Pipelines가 필요합니다. `bitbucket-pipelines.yml`에는 대기열 이름과 일치하는 `merge-queues` 정의가 필요합니다. `bb pr merge-queue list`로 대기열 UUID를 찾으세요. `bb pr merge-queue entry list --queue-uuid <UUID> --all`로 대기 중인 PR을 조회하세요. `entry remove <id> --queue-uuid <UUID>`로 대기열에서 PR을 빼도록 요청할 수 있습니다. HTTP 202는 제거 요청을 접수했다는 뜻입니다.
 
 `repo delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete`, `snippet delete`는 HTTP 204에서만 성공합니다. 이때 JSON에 `ok: true`가 표시됩니다.
 
@@ -582,7 +586,7 @@ bb auth status --profile work
 | `bb commit status list/get/create/update` | `read:repository` |
 | [`bb commit comment list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit approve` | `read:repository:bitbucket`, `write:repository:bitbucket` |
-| `bb commit unapprove` | `write:repository:bitbucket` |
+| `bb commit unapprove` | `write:repository:bitbucket`. 짧은 해시에는 `read:repository:bitbucket`도 필요 |
 | `bb api` | 호출하는 엔드포인트에 따라 다름 |
 | `bb completion`, `bb version`, `bb skill` | 필요 없음 |
 

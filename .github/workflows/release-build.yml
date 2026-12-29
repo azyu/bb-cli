@@ -21,18 +21,22 @@ jobs:
   build:
     name: Build ${{ matrix.label }}
     runs-on: ${{ matrix.runs_on }}
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: linux-amd64
             runs_on: ubuntu-latest
+            # Building on the runner would require the glibc version of the runner image.
+            container: rust:1-bookworm
             target: x86_64-unknown-linux-gnu
             platform_id: linux_amd64
             artifact_name: bb_linux_amd64
             binary_name: bb
           - label: linux-arm64
             runs_on: ubuntu-24.04-arm
+            container: rust:1-bookworm
             target: aarch64-unknown-linux-gnu
             platform_id: linux_arm64
             artifact_name: bb_linux_arm64
@@ -80,6 +84,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+          key: ${{ matrix.container }}
 
       - name: Build binary
         shell: bash
@@ -87,12 +92,23 @@ jobs:
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
           BUILD_STARTED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          # The checkout belongs to another user in a container, so git needs safe.directory.
           # github.sha is the dispatching branch head on workflow_dispatch; stamp the tag's commit.
-          BB_BUILD_COMMIT="$(git rev-parse HEAD)" \
+          BB_BUILD_COMMIT="$(git -c safe.directory='*' rev-parse HEAD)" \
           BB_BUILD_VERSION="${VERSION}" \
           BB_BUILD_DATE="${BUILD_STARTED_AT}" \
             cargo build --manifest-path rust/Cargo.toml -p bb-cli --bin bb --release --target "${{ matrix.target }}"
           "rust/target/${{ matrix.target }}/release/${{ matrix.binary_name }}" version | grep -Fx "built: ${BUILD_STARTED_AT}"
+
+      - name: Check required glibc version
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REQUIRED="$(objdump -T "rust/target/${{ matrix.target }}/release/${{ matrix.binary_name }}" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)"
+          echo "Required: ${REQUIRED}"
+          # Both READMEs state this minimum version.
+          [[ "$(printf '%s\n' "${REQUIRED}" GLIBC_2.34 | sort -V | tail -n 1)" == GLIBC_2.34 ]]
 
       - name: Package archive (unix)
         if: runner.os != 'Windows'

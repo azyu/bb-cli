@@ -174,6 +174,9 @@ fn auth_storage_unsupported_keychain_leaves_file_profile_alone() {
 #[path = "cli_smoke/auth_status.rs"]
 mod auth_status;
 
+#[path = "cli_smoke/auth_list.rs"]
+mod auth_list;
+
 #[test]
 fn auth_status_without_login_writes_error_to_stderr() {
     let temp = tempdir().unwrap();
@@ -352,6 +355,9 @@ fn run_with_origin(server: &MockServer, origin: &str, args: &[&str]) -> std::pro
         .output()
         .unwrap()
 }
+
+#[path = "cli_smoke/git_origin.rs"]
+mod git_origin;
 
 #[test]
 fn ssh_origin_infers_repository_for_pr_list() {
@@ -1180,9 +1186,9 @@ fn pr_list_repeats_states_in_order_only_on_the_first_page() {
         then.json_body(json!({"values":[{"id":9}], "next":"/next?cursor=abc"}));
     });
     let next = server.mock(|when, then| {
-        when.method(GET)
-            .path("/next")
-            .matches(|request| query_is(request, &[("cursor", "abc")]));
+        when.method(GET).path("/next").matches(|request| {
+            query_is(request, &[("cursor", "abc"), ("fields", "values.id,next")])
+        });
         then.json_body(json!({"values":[{"id":3}]}));
     });
     let (_temp, config) = report_config(&server);
@@ -1666,6 +1672,9 @@ fn run_api(server: &MockServer, args: &[&str]) -> std::process::Output {
 #[path = "cli_smoke/api_upload.rs"]
 mod api_upload;
 
+#[path = "cli_smoke/client_errors.rs"]
+mod client_errors;
+
 #[test]
 fn pagination_rejects_non_get_before_network() {
     let server = MockServer::start();
@@ -1868,16 +1877,23 @@ fn pagination_partial_fields_preserve_opaque_next() {
     let second = server.mock(|when, then| {
         when.method(GET)
             .path("/opaque")
-            .matches(|req| query_is(req, &[("cursor", "a+b=")]));
+            .matches(|req| query_is(req, &[("cursor", "a+b="), ("fields", "values.id,next")]));
         then.json_body(json!({
             "values": (51..=100).map(|id| json!({"id":id})).collect::<Vec<_>>(),
             "next": "?cursor=last&pagelen=10"
         }));
     });
     let third = server.mock(|when, then| {
-        when.method(GET)
-            .path("/opaque")
-            .matches(|req| query_is(req, &[("cursor", "last"), ("pagelen", "10")]));
+        when.method(GET).path("/opaque").matches(|req| {
+            query_is(
+                req,
+                &[
+                    ("cursor", "last"),
+                    ("pagelen", "10"),
+                    ("fields", "values.id,next"),
+                ],
+            )
+        });
         then.json_body(json!({"values":[{"id":101},{"id":102}]}));
     });
     let (_temp, config) = report_config(&server);
@@ -2681,7 +2697,8 @@ fn pipeline_list_commit_requests_the_hash_only_when_fields_leave_it_out() {
         let second = server.mock(|when, then| {
             when.method(GET)
                 .path(PIPELINES_PATH)
-                .matches(|r| query_is(r, &[("cursor", "a+b")]));
+                .query_param("cursor", "a+b")
+                .query_param("fields", sent);
             then.json_body(json!({"values": [pipeline_for_commit(7, PIPELINE_HASH)]}));
         });
         let output = run_pipeline_list(
@@ -2802,7 +2819,8 @@ fn pipeline_list_combines_filters_and_follows_only_the_opaque_next_link() {
             when.method(GET)
                 .path("/opaque")
                 .query_param("cursor", "a+b=")
-                .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(1));
+                .query_param("fields", fields)
+                .matches(|req| req.query_params.as_ref().map(Vec::len) == Some(2));
             then.json_body(json!({"values": [
                 pipeline_for_commit(8, &PIPELINE_HASH.to_ascii_uppercase()),
                 pipeline_for_commit(7, PIPELINE_HASH)
@@ -2942,6 +2960,36 @@ fn pipeline_get_json_reads_config_and_calls_server() {
     assert_eq!(body["uuid"], "{pipe-123}");
     assert_eq!(body["build_number"], 17);
     pipeline.assert();
+}
+
+#[test]
+fn pipeline_get_and_list_json_omit_variables() {
+    let server = MockServer::start();
+    let expected = json!({"uuid":"{pipe-1}", "build_number":17, "has_variables":true});
+    let mut pipeline = expected.clone();
+    pipeline["variables"] = json!([{"key":"TOKEN","value":"quiet-canary"}]);
+    let get = server.mock(|when, then| {
+        when.method(GET)
+            .path(format!("{PIPELINES_PATH}/%7Bpipe-1%7D"));
+        then.json_body(pipeline.clone());
+    });
+    let list = server.mock(|when, then| {
+        when.method(GET).path(PIPELINES_PATH);
+        then.json_body(json!({"values":[pipeline]}));
+    });
+    for (args, expected) in [
+        (&["pipeline", "get", "{pipe-1}"][..], expected.clone()),
+        (&["pipeline", "list"], json!([expected])),
+    ] {
+        let output = run_write(&server, args, "json");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            expected
+        );
+    }
+    get.assert();
+    list.assert();
 }
 
 #[test]
@@ -4662,11 +4710,11 @@ fn write_outcome_delete_requires_204() {
                         assert_eq!(body["ok"], true);
                     }
                 } else {
-                    assert_write_error(&output, mode, 200);
+                    assert_write_error(&output, mode, status);
                 }
             }
             delete.assert_hits(2);
-            login.assert_hits(if status == 303 { 2 } else { 0 });
+            login.assert_hits(0);
         }
     }
 }
@@ -5827,6 +5875,9 @@ mod commit_review;
 #[path = "cli_smoke/commit_annotations.rs"]
 mod commit_annotations;
 
+#[path = "cli_smoke/completions.rs"]
+mod completions;
+
 const REPORT_PATH: &str =
     "/2.0/repositories/acme/widgets/commit/110daa97/reports/pr-risk-tier-trial";
 
@@ -6298,7 +6349,7 @@ fn pipeline_run_sends_exact_tag_commit_and_pinned_ref_targets() {
             &["--branch", "main", "--commit", "Ce5b743"],
             json!({
                 "type":"pipeline_ref_target", "ref_type":"branch", "ref_name":"main",
-                "commit":{"type":"commit","hash":"Ce5b743"}
+                "commit":{"type":"commit","hash":"ce5b743"}
             }),
         ),
         (
@@ -6319,7 +6370,9 @@ fn pipeline_run_sends_exact_tag_commit_and_pinned_ref_targets() {
                 .header("authorization", "Bearer token-123")
                 .matches(|req| req.query_params.as_ref().is_none_or(Vec::is_empty))
                 .json_body(json!({"target":target}));
-            then.status(201).json_body(pipeline.clone());
+            let mut response = pipeline.clone();
+            response["variables"] = json!([{"key":"K","value":"quiet-canary"}]);
+            then.status(201).json_body(response);
         });
         let mut command = vec!["pipeline", "run"];
         command.extend_from_slice(args);
@@ -6341,11 +6394,11 @@ const PR_RUN: &[&str] = &[
     "--source",
     "feature/widgets",
     "--commit",
-    "1a372fc",
+    "1A372fc",
     "--destination",
     "main",
     "--destination-commit",
-    "9f848b7",
+    "9F848b7",
 ];
 
 #[test]
@@ -6563,6 +6616,25 @@ fn pipeline_run_posts_file_and_stdin_variables_once_and_hides_echoes() {
 }
 
 #[test]
+fn pipeline_run_with_variables_omits_an_unknown_state_name() {
+    let uuid = "{12345678-1234-1234-1234-1234567890ab}";
+    let server = MockServer::start();
+    let post = server.mock(|when, then| {
+        when.method(POST).path(PIPELINES_PATH);
+        then.status(201)
+            .json_body(json!({"uuid":uuid, "state":{"name":"quiet-canary"}}));
+    });
+    let input = r#"[{"key":"K","value":"quiet-canary","secured":true}]"#;
+    let output = run_with_variables(&server, "json", input, true);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        json!({"uuid":uuid})
+    );
+    post.assert();
+}
+
+#[test]
 fn pipeline_run_rejects_malformed_and_duplicate_variables_without_echoing_input() {
     let server = MockServer::start();
     let unexpected = server.mock(|_, then| {
@@ -6573,6 +6645,7 @@ fn pipeline_run_rejects_malformed_and_duplicate_variables_without_echoing_input(
         "invalid",
         "null",
         "{}",
+        r#""quiet-canary""#,
         r#"[["K","quiet-canary",true]]"#,
         r#"[{"key":"K","value":"quiet-canary""#,
         r#"[{"key":"K","value":"quiet-canary","secured":"true"}]"#,
@@ -6654,12 +6727,17 @@ fn pipeline_run_rejects_echoed_or_missing_identifiers_in_created_responses() {
 fn pipeline_run_rejects_unconfirmed_writes_and_never_replays_or_echoes_variables() {
     for status in [200, 201, 307, 308, 400, 429, 503] {
         let server = MockServer::start();
+        let mut body = json!({"error":{"message":"Invalid value quiet-canary."}});
+        if status == 200 {
+            // Only the status may cause the rejection.
+            body["uuid"] = json!("{12345678-1234-1234-1234-1234567890ab}");
+        }
         let post = server.mock(|when, then| {
             when.method(POST).path(PIPELINES_PATH);
             then.status(status)
                 .header("location", "/retry")
                 .header("retry-after", "17")
-                .json_body(json!({"error":{"message":"Invalid value quiet-canary."}}));
+                .json_body(body.clone());
         });
         let retry = server.mock(|when, then| {
             when.path("/retry");
@@ -6813,11 +6891,11 @@ fn pipeline_stop_rejects_path_traversal_uuid_before_any_request() {
 }
 
 #[test]
-fn pipeline_stop_rejects_redirected_200_response() {
+fn pipeline_stop_rejects_redirects() {
     let server = MockServer::start();
     let login = server.mock(|when, then| {
         when.method(GET).path("/login");
-        then.status(200).body("<html>login</html>");
+        then.status(204);
     });
     let stop = server.mock(|when, then| {
         when.method(POST)
@@ -6841,11 +6919,11 @@ fn pipeline_stop_rejects_redirected_200_response() {
         .output()
         .expect("command should run");
 
-    assert!(!output.status.success(), "redirected 200 must fail");
+    assert!(!output.status.success(), "a redirect must fail");
     let body: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json error");
     assert_eq!(body["error"]["code"], "api_error");
     stop.assert();
-    login.assert();
+    login.assert_hits(0);
 }
 
 const STATUS_BUILD_PATH: &str =

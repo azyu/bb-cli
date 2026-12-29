@@ -1,4 +1,7 @@
-use super::{Client, expect_status, redirect_target, response_error};
+use super::{
+    Client, ErrorDetails, REQUEST_TIMEOUT, expect_status, redirect_target, response_error,
+    transport_message,
+};
 use crate::error::CliError;
 use reqwest::blocking::Response;
 use reqwest::{Method, StatusCode, Url, header};
@@ -177,13 +180,16 @@ impl Client {
                     .header(header::RANGE, range)
                     .header(header::ACCEPT_ENCODING, "identity");
             }
-            let response = request.send().map_err(|error| CliError::Api {
-                status: 0,
-                body: if external {
-                    format!("log storage: {}", error.without_url())
-                } else {
-                    error.without_url().to_string()
-                },
+            let response = request.send().map_err(|error| {
+                let message = transport_message(error, REQUEST_TIMEOUT);
+                CliError::Api {
+                    status: 0,
+                    body: if external {
+                        format!("log storage: {message}")
+                    } else {
+                        message
+                    },
+                }
             })?;
             let status = response.status();
             if status.is_success() {
@@ -197,7 +203,7 @@ impl Client {
                 });
             }
             let Some(next) = redirect_target(&response) else {
-                return Err(response_error(response, &self.token, true));
+                return Err(response_error(response, &self.token, ErrorDetails::Show));
             };
             if next.origin() != self.base_url.origin() && !self.is_storage_url(&next) {
                 return Err(CliError::Api {

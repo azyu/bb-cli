@@ -13,6 +13,12 @@ use crate::error::CliError;
 mod log_range;
 pub(crate) use log_range::LogRange;
 
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+const HIDDEN_MESSAGE: &str =
+    ". The CLI hid the server message because it can contain sensitive data";
+const UNCONFIRMED_WRITE: &str = ". The write may have completed. Check the result before retrying";
+
 #[derive(Debug, Deserialize)]
 struct ListPage {
     values: Vec<Value>,
@@ -37,8 +43,17 @@ enum RequestBody {
     Json(Value),
     UpdateIfExists(Value),
     SensitiveJson(Value),
+    EnvironmentChange(Value),
     Yaml(Vec<u8>),
     Multipart(Form),
+}
+
+/// The parts of a server error that a message can include.
+#[derive(Clone, Copy, PartialEq)]
+enum ErrorDetails {
+    Show,
+    CodeOnly,
+    Hide,
 }
 
 pub struct Client {
@@ -83,6 +98,7 @@ impl Client {
                 .user_agent("bb-cli/dev")
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
+                .timeout(REQUEST_TIMEOUT)
                 .build()
                 .map_err(|error| CliError::Internal(error.to_string()))?,
         })
@@ -114,7 +130,7 @@ impl Client {
             .map_err(network_error)?;
         let status = response.status();
         if status != StatusCode::OK {
-            let mut error = response_error(response, &self.token, false);
+            let mut error = response_error(response, &self.token, ErrorDetails::Hide);
             if let CliError::Api { body, .. } = &mut error {
                 body.push_str(match status {
                     StatusCode::UNAUTHORIZED => ". GET /user: authentication rejected. Check the saved credentials. This endpoint does not accept repository, project or workspace access tokens, even if they work on their own resource.",
@@ -165,9 +181,10 @@ impl Client {
             None => response,
         };
         let page_url = response.url().clone();
-        let bytes = response
-            .bytes()
-            .map_err(|_| CliError::Internal("could not read page".to_string()))?;
+        let bytes = response.bytes().map_err(|error| {
+            body_timeout(&error, REQUEST_TIMEOUT)
+                .unwrap_or_else(|| CliError::Internal("could not read page".to_string()))
+        })?;
         let invalid_page =
             || CliError::Internal("expected a JSON object with a values array".to_string());
         // Serde also accepts positional arrays for structs.
@@ -310,7 +327,7 @@ impl Client {
             url = page_url
                 .join(&next)
                 .map_err(|_| CliError::Internal("invalid pagination link".to_string()))?;
-            repair_report_link(&mut url, &page_url);
+            repair_next_link(&mut url, &page_url);
         }
 
         Ok(values)
@@ -358,7 +375,7 @@ impl Client {
         raw_out: &mut W,
     ) -> Result<ApiResponse, CliError> {
         let response = self.send_request(method, path, query, body.map(RequestBody::Json))?;
-        Self::api_response(response, raw_out)
+        Self::api_response(response, raw_out, REQUEST_TIMEOUT)
     }
 
     pub(crate) fn repository_upload_url(
@@ -382,22 +399,32 @@ impl Client {
         self.request_url(path, query)
     }
 
+    /// Returns `Location` even if the body is unusable, because HTTP 201 confirms the upload.
     pub(crate) fn post_repository_upload(
         &self,
         url: Url,
         form: Form,
         raw_out: &mut impl Write,
-    ) -> Result<ApiResponse, CliError> {
+    ) -> Result<(Result<ApiResponse, CliError>, Option<String>), CliError> {
         let response = self.send_url_with_redirects(
             Method::POST,
             url,
             Some(RequestBody::Multipart(form)),
             false,
         )?;
-        Self::api_response(expect_status(response, StatusCode::CREATED)?, raw_out)
+        let response = expect_status(response, StatusCode::CREATED)?;
+        let location = self.safe_location(&response);
+        Ok((
+            Self::api_response(response, raw_out, UPLOAD_TIMEOUT),
+            location,
+        ))
     }
 
-    fn api_response(response: Response, raw_out: &mut impl Write) -> Result<ApiResponse, CliError> {
+    fn api_response(
+        response: Response,
+        raw_out: &mut impl Write,
+        limit: Duration,
+    ) -> Result<ApiResponse, CliError> {
         let is_json = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -405,13 +432,14 @@ impl Client {
             .is_some_and(is_json_content_type);
 
         if !is_json {
-            copy_raw(response, raw_out)?;
+            copy_raw(response, raw_out, limit)?;
             return Ok(ApiResponse::Raw);
         }
 
-        let bytes = response
-            .bytes()
-            .map_err(|error| CliError::Internal(format!("decode response: {error}")))?;
+        let bytes = response.bytes().map_err(|error| {
+            body_timeout(&error, limit)
+                .unwrap_or_else(|| CliError::Internal(format!("decode response: {error}")))
+        })?;
         if bytes.is_empty() {
             return Ok(ApiResponse::Raw);
         }
@@ -430,7 +458,11 @@ impl Client {
         url.path_segments_mut()
             .expect("HTTP(S) URL")
             .extend(path.split('/'));
-        copy_raw(self.send_url(Method::GET, url, None)?, stdout)
+        copy_raw(
+            self.send_url(Method::GET, url, None)?,
+            stdout,
+            REQUEST_TIMEOUT,
+        )
     }
 
     pub(crate) fn get_raw(
@@ -440,7 +472,11 @@ impl Client {
         stdout: &mut impl Write,
     ) -> Result<(), CliError> {
         let response = self.send_request(Method::GET, path, query, None)?;
-        copy_raw(expect_status(response, StatusCode::OK)?, stdout)
+        copy_raw(
+            expect_status(response, StatusCode::OK)?,
+            stdout,
+            REQUEST_TIMEOUT,
+        )
     }
 
     pub fn request_text(
@@ -461,7 +497,8 @@ impl Client {
         path: &str,
         query: &[(String, String)],
     ) -> Result<(), CliError> {
-        let response = self.send_request(method, path, query, None)?;
+        let response =
+            self.send_url_with_redirects(method, self.request_url(path, query)?, None, false)?;
         expect_status(response, StatusCode::NO_CONTENT)?;
         Ok(())
     }
@@ -489,7 +526,7 @@ impl Client {
         let response = self.send_url_with_redirects(
             Method::POST,
             self.request_url(path, &[])?,
-            Some(RequestBody::SensitiveJson(body)),
+            Some(RequestBody::EnvironmentChange(body)),
             false,
         )?;
         expect_status(response, StatusCode::ACCEPTED)?;
@@ -572,7 +609,8 @@ impl Client {
         method: Method,
         path: &str,
         body: Value,
-    ) -> Result<(Option<Value>, Option<String>), CliError> {
+    ) -> Result<(StatusCode, Option<Value>, Option<String>), CliError> {
+        let update = method == Method::PUT;
         let response = self.send_url_with_redirects(
             method,
             self.request_url(path, &[])?,
@@ -580,28 +618,47 @@ impl Client {
             false,
         )?;
         // Cloud documents a 201 with Location and no response schema for both POST and PUT.
-        let response = expect_status(response, StatusCode::CREATED)?;
+        // The live PUT returns 200 with the comment (checked 2026-12-27).
+        let status = response.status();
+        let response = if update && status == StatusCode::OK {
+            response
+        } else {
+            expect_status(response, StatusCode::CREATED)?
+        };
         let location = self.safe_location(&response);
         let invalid = || CliError::Api {
-            status: 201,
+            status: status.as_u16(),
             body: "could not read the comment. Check the commit before retrying".into(),
         };
         let bytes = response.bytes().map_err(|_| invalid())?;
-        let comment = if bytes.is_empty() {
+        let comment = if bytes.is_empty() && status == StatusCode::CREATED {
             None
         } else {
             Some(serde_json::from_slice(&bytes).map_err(|_| invalid())?)
         };
-        Ok((comment, location))
+        Ok((status, comment, location))
     }
 
     pub(crate) fn run_pipeline(&self, path: &str, body: Value) -> Result<Value, CliError> {
-        let payload = if body.get("variables").is_some() {
+        let variables = body.get("variables").is_some();
+        let payload = if variables {
             RequestBody::SensitiveJson(body)
         } else {
             RequestBody::Json(body)
         };
-        let response = self.send_request(Method::POST, path, &[], Some(payload))?;
+        let response = self
+            .send_request(Method::POST, path, &[], Some(payload))
+            .map_err(|mut error| {
+                if variables
+                    && let CliError::Api {
+                        status: 400 | 404,
+                        body,
+                    } = &mut error
+                {
+                    body.push_str(". Check the custom pipeline name, ref and commit");
+                }
+                error
+            })?;
         Self::created_pipeline(response)
     }
 
@@ -643,7 +700,7 @@ impl Client {
         let response =
             self.send_url_with_redirects(Method::POST, self.request_url(path, &[])?, None, false)?;
         let response = expect_status(response, StatusCode::ACCEPTED)?;
-        Ok(response_location(&response))
+        Ok(self.safe_location(&response))
     }
 
     pub(crate) fn merge_pull_request(
@@ -663,7 +720,7 @@ impl Client {
                     })
             }
             reqwest::StatusCode::ACCEPTED => {
-                Ok(MergeResponse::Pending(response_location(&response)))
+                Ok(MergeResponse::Pending(self.safe_location(&response)))
             }
             status => Err(CliError::Api {
                 status: status.as_u16(),
@@ -682,14 +739,8 @@ impl Client {
                 body: "expected a merge task status".into(),
             })?;
         if task["type"] == "error" || task.get("error").is_some() {
-            let mut body = "merge task failed".to_string();
-            if let Some(message) = task["error"]["message"]
-                .as_str()
-                .and_then(|message| safe_message(message.trim(), &self.token))
-            {
-                body.push_str(": ");
-                body.push_str(&message);
-            }
+            let details = error_details(&task, &self.token, ErrorDetails::Show);
+            let body = format!("merge task failed{details}");
             return Err(CliError::Api { status: 200, body });
         }
         Ok(task)
@@ -785,18 +836,22 @@ impl Client {
         follow_redirects: bool,
     ) -> Result<Response, CliError> {
         let upload = matches!(body, Some(RequestBody::Multipart(_)));
+        let write = is_write(&method, &url);
         // Even a short error message can echo values from a sensitive request.
-        let allow_summary = !self.sensitive
-            && !matches!(
-                body,
-                Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_))
-            );
+        let details = match body {
+            _ if self.sensitive => ErrorDetails::Hide,
+            Some(RequestBody::SensitiveJson(_) | RequestBody::Yaml(_)) => ErrorDetails::Hide,
+            Some(RequestBody::EnvironmentChange(_)) => ErrorDetails::CodeOnly,
+            _ => ErrorDetails::Show,
+        };
         for _ in 0..=10 {
             let request = self.authenticated_request(method.clone(), url)?;
             let request = match body.take() {
-                Some(RequestBody::Json(payload) | RequestBody::SensitiveJson(payload)) => {
-                    request.json(&payload)
-                }
+                Some(
+                    RequestBody::Json(payload)
+                    | RequestBody::SensitiveJson(payload)
+                    | RequestBody::EnvironmentChange(payload),
+                ) => request.json(&payload),
                 Some(RequestBody::UpdateIfExists(payload)) => {
                     request.header(header::IF_MATCH, "*").json(&payload)
                 }
@@ -812,9 +867,13 @@ impl Client {
                 request
             };
             let response = request.send().map_err(|error| {
-                let mut body = error.without_url().to_string();
-                if upload {
-                    body.push_str(". The upload is not confirmed. Bitbucket may have rejected it early or completed it. Check the result before retrying");
+                let sent = !error.is_builder() && !error.is_connect();
+                let limit = if upload { UPLOAD_TIMEOUT } else { REQUEST_TIMEOUT };
+                let mut body = transport_message(error, limit);
+                if sent && upload {
+                    body.push_str(". The upload is not confirmed. The server may have rejected it, for example because of its size, or completed it. Check the result before retrying");
+                } else if sent && write {
+                    body.push_str(UNCONFIRMED_WRITE);
                 }
                 CliError::Api { status: 0, body }
             })?;
@@ -838,7 +897,11 @@ impl Client {
                 url = next;
                 continue;
             }
-            return Err(response_error(response, &self.token, allow_summary));
+            let mut error = response_error(response, &self.token, details);
+            if write && let CliError::Api { status: 504, body } = &mut error {
+                body.push_str(UNCONFIRMED_WRITE);
+            }
+            return Err(error);
         }
         Err(CliError::Api {
             status: 0,
@@ -847,10 +910,20 @@ impl Client {
     }
 }
 
-/// Bitbucket's `next` links for commit reports and annotations use `/commits/{sha}/reports`,
+/// The `next` links of some lists omit the `fields` parameter of the previous page.
+/// The links for commit reports and annotations also use `/commits/{sha}/reports`,
 /// which returns HTTP 404. Both collections exist only under `/commit/{sha}/reports`.
-/// These links also drop the `fields` parameter of the previous page.
-fn repair_report_link(url: &mut Url, previous: &Url) {
+fn repair_next_link(url: &mut Url, previous: &Url) {
+    repair_report_path(url);
+    // The path can differ from the previous one, because links use UUIDs for the repository.
+    if !url.query_pairs().any(|(key, _)| key == "fields")
+        && let Some((_, fields)) = previous.query_pairs().find(|(key, _)| key == "fields")
+    {
+        url.query_pairs_mut().append_pair("fields", &fields);
+    }
+}
+
+fn repair_report_path(url: &mut Url) {
     let mut parts: Vec<&str> = url.path().split('/').collect();
     let index = match parts.as_slice() {
         [head @ .., "commits", sha, "reports"]
@@ -864,10 +937,37 @@ fn repair_report_link(url: &mut Url, previous: &Url) {
     parts[index] = "commit";
     let path = parts.join("/");
     url.set_path(&path);
-    if !url.query_pairs().any(|(key, _)| key == "fields")
-        && let Some((_, fields)) = previous.query_pairs().find(|(key, _)| key == "fields")
-    {
-        url.query_pairs_mut().append_pair("fields", &fields);
+}
+
+fn is_write(method: &Method, url: &Url) -> bool {
+    // Bitbucket code search reads with POST.
+    let search = method == Method::POST
+        && url.path_segments().is_some_and(|parts| {
+            matches!(
+                parts.collect::<Vec<_>>().as_slice(),
+                [.., "workspaces", _, "codesearch"]
+            )
+        });
+    !method.is_safe() && !search
+}
+
+fn timeout_message(limit: Duration) -> String {
+    format!("request timed out (limit: {} seconds)", limit.as_secs())
+}
+
+/// The error for a response body that stops before the request limit.
+fn body_timeout(error: &reqwest::Error, limit: Duration) -> Option<CliError> {
+    error.is_timeout().then(|| CliError::Api {
+        status: 0,
+        body: timeout_message(limit),
+    })
+}
+
+fn transport_message(error: reqwest::Error, limit: Duration) -> String {
+    if error.is_timeout() {
+        timeout_message(limit)
+    } else {
+        error.without_url().to_string()
     }
 }
 
@@ -882,8 +982,8 @@ fn expect_status(response: Response, expected: StatusCode) -> Result<Response, C
 }
 
 fn with_upload_timeout(request: RequestBuilder) -> RequestBuilder {
-    // The client default of 30 seconds covers the whole upload and the reply.
-    request.timeout(Duration::from_secs(60 * 60))
+    // The client default covers the whole upload and the reply.
+    request.timeout(UPLOAD_TIMEOUT)
 }
 
 fn redirect_target(response: &Response) -> Option<Url> {
@@ -909,16 +1009,22 @@ fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T, CliError> {
         .map_err(|error| CliError::Internal(format!("decode response: {error}")))
 }
 
-fn copy_raw(mut source: impl Read, out: &mut impl Write) -> Result<(), CliError> {
+fn copy_raw(mut source: impl Read, out: &mut impl Write, limit: Duration) -> Result<(), CliError> {
     // A failed download must leave stdout untouched, including when it carries a JSON error.
     let mut spool = tempfile::tempfile()?;
-    std::io::copy(&mut source, &mut spool)?;
+    std::io::copy(&mut source, &mut spool).map_err(|error| {
+        error
+            .get_ref()
+            .and_then(|source| source.downcast_ref())
+            .and_then(|error| body_timeout(error, limit))
+            .unwrap_or_else(|| error.into())
+    })?;
     spool.seek(SeekFrom::Start(0))?;
     std::io::copy(&mut spool, out)?;
     Ok(())
 }
 
-fn response_error(response: Response, token: &str, allow_summary: bool) -> CliError {
+fn response_error(response: Response, token: &str, details: ErrorDetails) -> CliError {
     let status = response.status();
     let mut body = status
         .canonical_reason()
@@ -937,7 +1043,7 @@ fn response_error(response: Response, token: &str, allow_summary: bool) -> CliEr
             body.push_str(". Try again later");
         }
         body.push_str(". Check write status before retrying");
-    } else if allow_summary {
+    } else {
         let mime = response
             .headers()
             .get(header::CONTENT_TYPE)
@@ -947,11 +1053,8 @@ fn response_error(response: Response, token: &str, allow_summary: bool) -> CliEr
             .unwrap_or_default()
             .trim();
         let json = is_json_content_type(mime);
-        if (json || mime.is_empty() || mime.eq_ignore_ascii_case("text/plain"))
-            && let Some(summary) = error_summary(response, token, json)
-        {
-            body.push_str(": ");
-            body.push_str(&summary);
+        if json || mime.is_empty() || mime.eq_ignore_ascii_case("text/plain") {
+            body.push_str(&error_summary(response, token, json, details));
         }
     }
     CliError::Api {
@@ -960,28 +1063,66 @@ fn response_error(response: Response, token: &str, allow_summary: bool) -> CliEr
     }
 }
 
-fn error_summary(response: impl Read, token: &str, expect_json: bool) -> Option<String> {
+fn error_summary(
+    response: impl Read,
+    token: &str,
+    expect_json: bool,
+    details: ErrorDetails,
+) -> String {
     const MAX_BYTES: u64 = 4096;
     let mut bytes = Vec::new();
-    response.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if response
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return String::new();
+    }
     if bytes.len() as u64 > MAX_BYTES {
-        return None;
+        return HIDDEN_MESSAGE.into();
     }
 
-    let body = std::str::from_utf8(&bytes).ok()?.trim();
-    let parsed: Value;
-    let message = if expect_json || body.starts_with('{') {
-        parsed = serde_json::from_str(body).ok()?;
-        parsed
-            .pointer("/error/message")
-            .or_else(|| parsed.get("message"))?
-            .as_str()?
-            .trim()
+    let body = std::str::from_utf8(&bytes).unwrap_or_default().trim();
+    if expect_json || body.starts_with('{') {
+        serde_json::from_str(body)
+            .map(|value| error_details(&value, token, details))
+            .unwrap_or_default()
     } else {
-        body
-    };
+        message_details(body, token, details)
+    }
+}
 
-    safe_message(message, token)
+fn error_details(value: &Value, token: &str, details: ErrorDetails) -> String {
+    let code = value
+        .pointer("/error/code")
+        .and_then(Value::as_str)
+        .filter(|code| details != ErrorDetails::Hide && safe_code(code, token))
+        .map(|code| format!(" ({code})"))
+        .unwrap_or_default();
+    let message = value
+        .pointer("/error/message")
+        .or_else(|| value.get("message"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    code + &message_details(message.trim(), token, details)
+}
+
+fn message_details(message: &str, token: &str, details: ErrorDetails) -> String {
+    if message.is_empty() {
+        return String::new();
+    }
+    match safe_message(message, token) {
+        Some(message) if details == ErrorDetails::Show => format!(": {message}"),
+        _ => HIDDEN_MESSAGE.into(),
+    }
+}
+
+fn safe_code(code: &str, token: &str) -> bool {
+    (1..=64).contains(&code.len())
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        && !code.contains(&token.trim().to_ascii_uppercase())
 }
 
 fn safe_message(message: &str, token: &str) -> Option<String> {
@@ -1048,18 +1189,26 @@ mod tests {
 
         let mut stdout = Vec::new();
         let source = b"first chunk".as_slice().chain(InterruptedDownload);
-        assert!(copy_raw(source, &mut stdout).is_err());
+        assert!(copy_raw(source, &mut stdout, REQUEST_TIMEOUT).is_err());
         assert!(stdout.is_empty());
     }
 
     #[test]
     fn error_summary_caps_reads_even_for_streamed_bodies() {
         let mut source = std::io::Cursor::new("界".repeat(5000));
-        assert_eq!(error_summary(&mut source, "test-token", false), None);
+        assert_eq!(
+            error_summary(&mut source, "test-token", false, ErrorDetails::Show),
+            HIDDEN_MESSAGE
+        );
         assert_eq!(source.position(), 4097);
         assert_eq!(
-            error_summary(&b"Permission denied"[..], "test-token", false).as_deref(),
-            Some("Permission denied")
+            error_summary(
+                &b"Permission denied"[..],
+                "test-token",
+                false,
+                ErrorDetails::Show
+            ),
+            ": Permission denied"
         );
     }
 
@@ -1264,6 +1413,131 @@ mod tests {
     }
 
     #[test]
+    fn timeouts_are_named_and_only_a_write_may_have_completed() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = Client {
+            http: HttpClient::builder()
+                .timeout(Duration::from_millis(100))
+                .build()
+                .unwrap(),
+            ..Client::from_profile(&Profile {
+                base_url: format!("http://{}", listener.local_addr().unwrap()),
+                token: "token".into(),
+                ..Profile::default()
+            })
+            .unwrap()
+        };
+        for (method, write) in [(Method::GET, false), (Method::PUT, true)] {
+            let error = client
+                .request_value(method, "/items", &[], None)
+                .unwrap_err()
+                .message();
+            assert!(
+                error.contains("status 0: request timed out (limit: 30 seconds)"),
+                "{error}"
+            );
+            assert_eq!(error.contains(UNCONFIRMED_WRITE), write, "{error}");
+        }
+        let error = client.pipeline_log("/log", None).err().unwrap().message();
+        assert!(error.contains("timed out"), "{error}");
+    }
+
+    #[test]
+    fn a_stalled_body_names_the_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            (0..2)
+                .map(|_| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let _ = stream.read(&mut [0; 1024]).unwrap();
+                    stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{")
+                        .unwrap();
+                    stream
+                })
+                .collect::<Vec<_>>()
+        });
+        let client = Client {
+            http: HttpClient::builder()
+                .timeout(Duration::from_millis(500))
+                .build()
+                .unwrap(),
+            ..Client::from_profile(&Profile {
+                base_url: url,
+                token: "token".into(),
+                ..Profile::default()
+            })
+            .unwrap()
+        };
+        let mut stdout = Vec::new();
+        for error in [
+            client.get_page("/items", &[]).unwrap_err(),
+            client.get_raw("/diff", &[], &mut stdout).unwrap_err(),
+        ] {
+            let message = error.message();
+            assert!(
+                message.contains("request timed out (limit: 30 seconds)"),
+                "{message}"
+            );
+        }
+        assert!(stdout.is_empty());
+        drop(server.join().unwrap());
+    }
+
+    #[test]
+    fn a_stalled_upload_reply_names_the_upload_limit() {
+        for mime in ["text/plain", "application/json"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 1024]).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 201 Created\r\nContent-Type: {mime}\r\nContent-Length: 100\r\n\r\n{{"
+                )
+                .unwrap();
+                stream
+            });
+            let response = HttpClient::builder()
+                .timeout(Duration::from_millis(500))
+                .build()
+                .unwrap()
+                .post(url)
+                .send()
+                .unwrap();
+            let mut stdout = Vec::new();
+            let message = Client::api_response(response, &mut stdout, UPLOAD_TIMEOUT)
+                .err()
+                .unwrap()
+                .message();
+            assert!(
+                message.contains("request timed out (limit: 3600 seconds)"),
+                "{mime}: {message}"
+            );
+            assert!(stdout.is_empty());
+            drop(server.join().unwrap());
+        }
+    }
+
+    #[test]
+    fn only_the_workspace_code_search_is_a_read_with_post() {
+        for (method, path, write) in [
+            (Method::POST, "/2.0/workspaces/acme/codesearch", false),
+            (Method::POST, "/2.0/repositories/acme/codesearch", true),
+            (Method::DELETE, "/2.0/repositories/acme/codesearch", true),
+            (Method::OPTIONS, "/2.0/user", false),
+        ] {
+            let url = Url::parse("https://example.invalid")
+                .unwrap()
+                .join(path)
+                .unwrap();
+            assert_eq!(is_write(&method, &url), write, "{method} {path}");
+        }
+    }
+
+    #[test]
     fn json_request_preserves_content_type_query_and_body() {
         let server = MockServer::start();
         let body = json!({"title":"Notes", "is_private":false});
@@ -1451,7 +1725,7 @@ mod tests {
     }
 
     #[test]
-    fn request_no_content_requires_204_and_rejects_redirect_to_200() {
+    fn request_no_content_requires_204_and_rejects_redirects() {
         let server = MockServer::start();
         let ok_204 = server.mock(|when, then| {
             when.method(httpmock::Method::POST).path("/stop");
@@ -1459,7 +1733,7 @@ mod tests {
         });
         let login_page = server.mock(|when, then| {
             when.method(GET).path("/login");
-            then.status(200).body("<html>login</html>");
+            then.status(204);
         });
         let redirect = server.mock(|when, then| {
             when.method(httpmock::Method::POST).path("/stop-redirect");
@@ -1473,10 +1747,10 @@ mod tests {
             .expect("204 should succeed");
         let err = client
             .request_no_content(Method::POST, "/stop-redirect", &[])
-            .expect_err("redirected 200 login page must fail");
+            .expect_err("a redirect must fail");
         assert_eq!(err.code(), "api_error");
         ok_204.assert();
         redirect.assert();
-        login_page.assert();
+        login_page.assert_hits(0);
     }
 }

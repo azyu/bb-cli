@@ -68,6 +68,22 @@ fn infers_workspace_and_shows_locations_from_the_first_page_only() {
 }
 
 #[test]
+fn table_replaces_control_characters_in_paths_and_falls_back_to_the_commit_hash() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(POST).path(SEARCH);
+        then.json_body(json!({
+            "matched_files":[{"path":"src/\u{1b}[31m\na.rs", "version":"abc123"}],
+            "pagination":{"has_more":false}
+        }));
+    });
+    let table = success(&server, &["logr"]);
+    let row = table.lines().last().unwrap();
+    assert!(row.contains("src/ [31m a.rs"), "{table:?}");
+    assert!(row.contains("abc123"), "{table:?}");
+}
+
+#[test]
 fn searches_for_a_literal_flag_after_the_option_terminator() {
     let server = MockServer::start();
     let page = server.mock(|when, then| {

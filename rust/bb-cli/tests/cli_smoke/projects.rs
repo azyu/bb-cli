@@ -64,7 +64,7 @@ fn list_infers_only_the_workspace_and_follows_opaque_next_on_request() {
     let next = server.mock(|when, then| {
         when.method(GET)
             .path("/more")
-            .matches(|r| query_is(r, &[("cursor", "x/y+1")]));
+            .matches(|r| query_is(r, &[("cursor", "x/y+1"), ("fields", "values.key,next")]));
         then.json_body(json!({"values":[{"key":"WEB","extra":42}]}));
     });
     let extra = server.mock(|_, then| {

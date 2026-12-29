@@ -9,9 +9,12 @@ use super::super::support::{
     review_id,
 };
 use super::{matches_sha, valid_sha};
+use crate::client::Client;
 use crate::{
     CliError, CommitReviewAction, CommitReviewRequest, ListOutput, WriteOutput, context, render,
 };
+
+const FULL_SHA_LEN: usize = 40;
 
 fn comment_body(
     content: Option<&str>,
@@ -55,6 +58,25 @@ fn is_comment(value: &Value, commit: &str, expected: Option<u64>, partial: bool)
         }
 }
 
+/// The full hash for a write. Bitbucket also resolves branch names in this path, so a short
+/// hash such as `feed` can select the tip of a branch. Only a full hash is safe to write to.
+fn full_hash(client: &Client, commits: &str, commit: &str) -> Result<String, CliError> {
+    if commit.len() == FULL_SHA_LEN {
+        return Ok(commit.to_owned());
+    }
+    let value = client.get_for_update(&format!("{commits}/{commit}"))?;
+    match value["hash"].as_str() {
+        Some(hash)
+            if hash.len() == FULL_SHA_LEN && valid_sha(hash) && matches_sha(hash, commit) =>
+        {
+            Ok(hash.to_owned())
+        }
+        _ => Err(CliError::Internal(format!(
+            "Bitbucket did not resolve {commit} to a commit with that hash prefix. A branch can have the same name. Nothing was written. Pass the 40-character hash"
+        ))),
+    }
+}
+
 pub(super) fn handle_review(
     request: &CommitReviewRequest,
     stdin: &mut impl Read,
@@ -68,7 +90,8 @@ pub(super) fn handle_review(
     }
     let (workspace, repo) =
         context::resolve_repo_target(request.workspace.as_deref(), request.repo.as_deref(), true)?;
-    let base = format!("/repositories/{workspace}/{repo}/commit/{commit}");
+    let commits = format!("/repositories/{workspace}/{repo}/commit");
+    let base = format!("{commits}/{commit}");
     let client = || client_from_profile(request.profile.as_deref());
     match &request.action {
         CommitReviewAction::List {
@@ -147,9 +170,14 @@ pub(super) fn handle_review(
             if let Some(id) = parent {
                 body["parent"] = json!({"id":id});
             }
-            let result =
-                client()?.write_commit_comment(Method::POST, &format!("{base}/comments"), body)?;
-            return write_saved_comment(stdout, output, commit, None, result);
+            let client = client()?;
+            let hash = full_hash(&client, &commits, commit)?;
+            let result = client.write_commit_comment(
+                Method::POST,
+                &format!("{commits}/{hash}/comments"),
+                body,
+            )?;
+            return write_saved_comment(stdout, output, commit, &hash, None, result);
         }
         CommitReviewAction::Update {
             comment_id,
@@ -159,31 +187,22 @@ pub(super) fn handle_review(
             let output = parse_write_output(&request.output)?;
             let id = review_id("--comment-id", comment_id.as_deref())?;
             let body = comment_body(content.as_deref(), input.as_deref(), stdin)?;
-            // Cloud documents HTTP 201, but it returns 200 with the comment (checked 2026-12-27).
-            let comment = match client()?.request_object(
+            let client = client()?;
+            let hash = full_hash(&client, &commits, commit)?;
+            let result = client.write_commit_comment(
                 Method::PUT,
-                &format!("{base}/comments/{id}"),
-                &[],
-                Some(body),
-                StatusCode::OK,
-            ) {
-                Ok(comment) => comment,
-                Err(CliError::Internal(_)) => {
-                    return Err(CliError::Api {
-                        status: 200,
-                        body: "could not read the comment. Check the commit before retrying".into(),
-                    });
-                }
-                Err(error) => return Err(error),
-            };
-            let result = (Some(comment), None);
-            return write_saved_comment(stdout, output, commit, Some(id), result);
+                &format!("{commits}/{hash}/comments/{id}"),
+                body,
+            )?;
+            return write_saved_comment(stdout, output, commit, &hash, Some(id), result);
         }
         CommitReviewAction::Delete { comment_id } => {
             let output = parse_write_output(&request.output)?;
             let id = review_id("--comment-id", comment_id.as_deref())?;
-            client()?.delete_without_redirects(
-                &format!("{base}/comments/{id}"),
+            let client = client()?;
+            let hash = full_hash(&client, &commits, commit)?;
+            client.delete_without_redirects(
+                &format!("{commits}/{hash}/comments/{id}"),
                 StatusCode::NO_CONTENT,
             )?;
             if output == WriteOutput::Json {
@@ -198,9 +217,11 @@ pub(super) fn handle_review(
         }
         CommitReviewAction::Approve => {
             let output = parse_write_output(&request.output)?;
-            let participant = match client()?.request_object(
+            let client = client()?;
+            let hash = full_hash(&client, &commits, commit)?;
+            let participant = match client.request_object(
                 Method::POST,
-                &format!("{base}/approve"),
+                &format!("{commits}/{hash}/approve"),
                 &[],
                 None,
                 StatusCode::OK,
@@ -231,8 +252,12 @@ pub(super) fn handle_review(
         }
         CommitReviewAction::Unapprove => {
             let output = parse_write_output(&request.output)?;
-            client()?
-                .delete_without_redirects(&format!("{base}/approve"), StatusCode::NO_CONTENT)?;
+            let client = client()?;
+            let hash = full_hash(&client, &commits, commit)?;
+            client.delete_without_redirects(
+                &format!("{commits}/{hash}/approve"),
+                StatusCode::NO_CONTENT,
+            )?;
             if output == WriteOutput::Json {
                 return render::print_json(
                     stdout,
@@ -251,15 +276,16 @@ fn write_saved_comment(
     stdout: &mut impl Write,
     output: WriteOutput,
     commit: &str,
+    hash: &str,
     id: Option<u64>,
-    (comment, location): (Option<Value>, Option<String>),
+    (status, comment, location): (StatusCode, Option<Value>, Option<String>),
 ) -> Result<(), CliError> {
     let action = if id.is_some() { "Updated" } else { "Created" };
     if let Some(value) = &comment
-        && !is_comment(value, commit, id, false)
+        && !is_comment(value, hash, id, false)
     {
         return Err(CliError::Api {
-            status: if id.is_some() { 200 } else { 201 },
+            status: status.as_u16(),
             body:
                 "expected a saved comment on the selected commit. Check the commit before retrying"
                     .into(),
@@ -269,12 +295,13 @@ fn write_saved_comment(
         if let Some(value) = comment {
             return render::print_json(stdout, &value);
         }
-        return render::print_json(
-            stdout,
-            &json!({
-                "commit":commit, "action":"created", "ok":true, "location":location
-            }),
-        );
+        let mut result = json!({
+            "commit":commit, "action":action.to_lowercase(), "ok":true, "location":location
+        });
+        if let Some(id) = id {
+            result["comment_id"] = json!(id);
+        }
+        return render::print_json(stdout, &result);
     }
     let id = id.or_else(|| comment.as_ref()?["id"].as_u64());
     let label = id.map(|id| format!(" #{id}")).unwrap_or_default();

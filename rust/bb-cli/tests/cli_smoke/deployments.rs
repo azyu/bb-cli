@@ -103,7 +103,7 @@ fn lists_default_to_one_page_and_follow_only_the_opaque_next_with_all() {
         let next = server.mock(|when, then| {
             when.method(GET)
                 .path("/page")
-                .matches(|r| query_is(r, &[("opaque", "k+1/v")]));
+                .matches(|r| query_is(r, &[("opaque", "k+1/v"), ("fields", "values.uuid,next")]));
             then.json_body(json!({"values":[{"extra":true}]}));
         });
         let other = server.mock(|_, then| {

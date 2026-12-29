@@ -946,8 +946,12 @@ fn handle_pr_task<O: Write>(request: &PrTaskRequest, stdout: &mut O) -> Result<(
         } => {
             let output = parse_write_output(&request.output)?;
             let mut body = json!({"content": {"raw": task_content(content.as_deref())?}});
+            let comment_id = comment_id
+                .as_deref()
+                .map(|id| review_id("--comment-id", Some(id)))
+                .transpose()?;
             if let Some(comment_id) = comment_id {
-                body["comment"] = json!({"id": review_id("--comment-id", Some(comment_id))?});
+                body["comment"] = json!({"id": comment_id});
             }
             let value = client()?.request_object(
                 Method::POST,
@@ -957,6 +961,16 @@ fn handle_pr_task<O: Write>(request: &PrTaskRequest, stdout: &mut O) -> Result<(
                 StatusCode::CREATED,
             )?;
             let id = created_review_id(&value, "task")?;
+            if let Some(comment_id) = comment_id
+                && value["comment"]["id"].as_u64() != Some(comment_id)
+            {
+                return Err(CliError::Api {
+                    status: 201,
+                    body: format!(
+                        "expected task #{id} to be linked to comment #{comment_id}. Check the task before retrying"
+                    ),
+                });
+            }
             write_task(
                 stdout,
                 output,
@@ -981,12 +995,12 @@ fn handle_pr_task<O: Write>(request: &PrTaskRequest, stdout: &mut O) -> Result<(
             if let Some(content) = content {
                 body["content"] = json!({"raw": task_content(Some(content))?});
             }
-            if let Some(state) = state {
-                body["state"] = Value::String(normalize_pr_option(
-                    "--state",
-                    state,
-                    &["RESOLVED", "UNRESOLVED"],
-                )?);
+            let state = state
+                .as_deref()
+                .map(|state| normalize_pr_option("--state", state, &["RESOLVED", "UNRESOLVED"]))
+                .transpose()?;
+            if let Some(state) = &state {
+                body["state"] = json!(state);
             }
             let value = client()?.request_object(
                 Method::PUT,
@@ -996,6 +1010,16 @@ fn handle_pr_task<O: Write>(request: &PrTaskRequest, stdout: &mut O) -> Result<(
                 StatusCode::OK,
             )?;
             check_task_id(&value, id)?;
+            if let Some(state) = state
+                && value["state"] != state
+            {
+                return Err(CliError::Api {
+                    status: 200,
+                    body: format!(
+                        "expected task #{id} to be {state}. Check the task before retrying"
+                    ),
+                });
+            }
             write_task(
                 stdout,
                 output,

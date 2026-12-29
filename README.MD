@@ -36,6 +36,8 @@ Download the archive for your platform from [GitHub Releases](https://github.com
 | Windows x64 | `bb_0.x.y_windows_x64.zip` |
 | Windows arm64 | `bb_0.x.y_windows_arm64.zip` |
 
+The Linux binaries of v0.7.0 require glibc 2.39 or later. Releases after v0.7.0 require glibc 2.34 or later. Ubuntu 22.04 and Debian 12 meet the requirement of the later releases. Run `ldd --version` to see your version.
+
 ### From source
 
 Requires Rust 1.93 or later.
@@ -79,10 +81,12 @@ HTTP 401 means Bitbucket rejected authentication. Bitbucket gives the same answe
 > bb pr list --profile personal  # Override the profile for one command only
 > bb --profile personal pr list  # Same as above (--profile works before or after the subcommand)
 > ```
+>
+> `bb auth list` shows `[redacted]` for a name, username or base URL that can expose a credential.
 
 ### 3. Run common commands
 
-`bb` recognizes SSH remotes on `ssh.bitbucket.org` and `bitbucket.org`, and HTTPS remotes on `bitbucket.org`.
+`bb` recognizes SSH remotes on `bitbucket.org`, `ssh.bitbucket.org` and `altssh.bitbucket.org`, and HTTPS remotes on `bitbucket.org`.
 
 Inside a local Bitbucket repository, `bb` detects `--workspace` and `--repo` from `remote.origin.url`.
 Use `-R <workspace>/<repo>` to select one repository for `repo`, `branch`, `tag`, `pr`, `pipeline`, `deployment` or `commit` commands. Do not combine it with `--workspace` or `--repo`. Use `--workspace` for `repo list` and `snippet`. For `bb api`, put the repository in the endpoint path.
@@ -190,7 +194,7 @@ bb tag create v1.0 --target 1234abcd --message "Release 1.0"
 bb tag get v1.0
 ```
 
-Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
+Enter the name exactly as it appears in Bitbucket, including any `/`, `#` or `%`. `create` rejects a name with `;`, because Bitbucket cannot read or delete such a ref through its API. For creation, prefer a full commit hash to avoid an ambiguous prefix. `bb branch delete <NAME>` and `bb tag delete <NAME>` act without prompting. Check the repository and ref type first. A branch and a tag can share a name.
 
 #### Repository and workspace webhooks
 
@@ -236,7 +240,7 @@ bb commit approve --commit 110daa97
 
 For a new thread, omit `--parent`. Use `--input -` to read plain UTF-8 text from stdin, including trailing newlines. Both creation and updates can succeed with HTTP 201 and an empty body. In that case, `--output json` includes `ok: true` and a nullable `location`. Check the commit before retrying a write.
 
-`bb commit comment delete` deletes the selected `--comment-id` without prompting. `bb commit unapprove` withdraws your approval of the commit. PR approvals are separate.
+`bb commit comment delete` deletes the selected `--comment-id` without prompting. `bb commit unapprove` withdraws your approval of the commit. PR approvals are separate. For comment and approval writes, prefer the 40-character hash. The CLI looks up a shorter hash first and stops if a branch name matches instead.
 
 #### Add findings to a Code Insights report
 
@@ -358,10 +362,10 @@ bb api repositories/acme/widgets/src --method POST --file docs/guide.md=guide.md
 bb api repositories/acme/widgets/downloads --method POST --file app.zip --file checksums.txt
 ```
 
-- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
+- `/src` commits all `REMOTE=LOCAL` pairs together. Each remote path starts at the repository root. Write it without a leading slash. Omitting `--branch` targets the main branch. A branch name that does not exist creates a new branch from the main branch. Uploads create regular files and can replace existing files, including symlinks and executables.
 - `/downloads` publishes each file under its local name in the repository’s Downloads section. A matching name replaces the existing download. Pipeline artifacts belong to a pipeline step and are managed separately.
 
-Use regular files on disk. Omit `--input` and `--paginate` for uploads. An empty HTTP 201 response prints nothing. Check the exit code. If a write fails, check the repository before retrying.
+Use regular files on disk. Omit `--input` and `--paginate` for uploads. An empty HTTP 201 response prints nothing on stdout. A `/src` upload reports the new commit on stderr. An upload of unchanged content creates an empty commit. Check the exit code. If a write fails, check the repository before retrying.
 
 #### Workspace snippets
 
@@ -441,14 +445,14 @@ Check the exit code before parsing stdout. Use `--output json` where supported. 
 | Exit | Meaning | What to check |
 |---|---|---|
 | 0 | Success or acceptance | For `pr merge`, HTTP 200 must confirm the requested PR with `state: "MERGED"`. HTTP 202 prints `Merge pending` or JSON with `state: "PENDING"`, the requested `id` and a nullable `status_url`. Check the link or run `bb pr get` before continuing. Do not resubmit. |
-| 1 | Runtime failure | Read stderr in text mode. JSON mode and `bb api` return `error.code` and `error.message` on stdout. HTTP errors include the status and may include a short, filtered message. On 429, wait for the indicated delay and check write status before retrying. |
+| 1 | Runtime failure | Read stderr in text mode. JSON mode and `bb api` return `error.code` and `error.message` on stdout. HTTP errors include the status and may include an error code and a short, filtered message. The error says when the CLI hides a server message. If a write may have completed, check the result before retrying. On 429, wait for the indicated delay and check write status before retrying. |
 | 2 | Argument error | Read the text on stderr, even if you requested JSON. For example, `auth switch` requires `--profile <name>`. |
 
 `bb pr checks` lists commit statuses. Use `bb pr mergeability` to inspect merge checks. Exit 0 means the query succeeded. A failed check blocks the merge only when `blocking` is `true`. An empty list or an unknown result cannot confirm that the PR can merge.
 
-After a pending merge, pass the last path segment of `status_url` to `bb pr merge-status <id> --task-id <task_id>`. Each call checks once. Bitbucket can return `PENDING` even for an unknown or expired task. Look for `task_status: "SUCCESS"` and the merged PR in `merge_result`.
+After a pending merge, pass the last path segment of `status_url` to `bb pr merge-status <id> --task-id <task_id>`. Each call checks once. Bitbucket can return `PENDING` even for an unknown or expired task. Look for `task_status: "SUCCESS"` and the merged PR in `merge_result`. Exit 1 can mean a failed merge or a failed lookup. Check the PR before merging again.
 
-Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
+Merge queues need a Standard or Premium plan, Pipelines and a matching `merge-queues` definition in `bitbucket-pipelines.yml`. Use `bb pr merge-queue list` to find the queue UUID. Run `bb pr merge-queue entry list --queue-uuid <UUID> --all` to see queued PRs. `entry remove <id> --queue-uuid <UUID>` requests removal. HTTP 202 means removal is pending.
 
 `repo delete`, `repo permission remove`, `project permission remove`, `ssh-key delete`, `repo deploy-key delete`, `project deploy-key delete`, `webhook delete`, `branch delete`, `tag delete`, `pr unapprove`, `pr remove-request-changes`, `pr comment-reopen`, `pr comment-delete`, `pr task delete`, `commit comment delete`, `commit unapprove`, `commit report delete`, `commit report annotation delete` and `snippet delete` confirm success only on HTTP 204. JSON then includes `ok: true`.
 
@@ -582,7 +586,7 @@ Grant write scopes only when the endpoint requires them. Atlassian lists `read:p
 | `bb commit status list/get/create/update` | `read:repository` |
 | [`bb commit comment list/get/create/update/delete`](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-commits/) | `read:repository:bitbucket` |
 | `bb commit approve` | `read:repository:bitbucket`, `write:repository:bitbucket` |
-| `bb commit unapprove` | `write:repository:bitbucket` |
+| `bb commit unapprove` | `write:repository:bitbucket` plus `read:repository:bitbucket` for a short hash |
 | `bb api` | Varies by endpoint |
 | `bb completion`, `bb version`, `bb skill` | None |
 
