@@ -12,6 +12,8 @@ const SCOPES: [(&str, &[&str]); 2] = [
     (WORKSPACE, &["--workspace", "acme"]),
 ];
 
+const DISCARDED: &str = "A runner from this request cannot be installed, because the CLI did not keep its one-time credentials. Delete it and create another one with --credentials-file PATH";
+
 fn detail(collection: &str) -> String {
     format!("{collection}/%7B{ID}%7D")
 }
@@ -420,6 +422,7 @@ fn an_accepted_write_with_an_unreadable_body_advises_checking_the_runner() {
                 message.contains("Check the runner before retrying"),
                 "{message}"
             );
+            assert_eq!(message.contains(DISCARDED), !update, "{message}");
             assert_eq!(get.hits(), usize::from(update));
             write.assert();
         }
@@ -816,7 +819,9 @@ fn writes_require_matching_identity_name_and_labels_even_on_200() {
             &[args, &["--workspace", "acme", "--output", "json"]].concat(),
         );
         assert_write_error(&output, "json", 200);
-        assert!(!String::from_utf8_lossy(&output.stdout).contains("Builder"));
+        let message = String::from_utf8(output.stdout).unwrap();
+        assert!(!message.contains("Builder"));
+        assert_eq!(message.contains(DISCARDED), method == "POST", "{message}");
         // Only a valid answer for the selected runner justifies another read.
         let reads = match (method, patch.get("uuid")) {
             ("POST", _) => 0,
@@ -1030,7 +1035,8 @@ fn create_leaves_no_file_without_credentials() {
         .remove("secret");
     for (status, body, expected) in [
         (400, json!({}).to_string(), "Bad Request"),
-        (200, "[]".into(), "Check the runner"),
+        (200, "[]".into(), DISCARDED),
+        (200, "".into(), DISCARDED),
         (200, no_secret.to_string(), "returned no credentials"),
     ] {
         let server = MockServer::start();
@@ -1072,6 +1078,7 @@ fn create_keeps_the_credentials_when_the_settings_are_unconfirmed() {
         assert_write_error(&output, "json", 200);
         let message = String::from_utf8(output.stdout).unwrap();
         assert!(message.contains("credentials were saved"), "{message}");
+        assert!(!message.contains("cannot be installed"), "{message}");
         assert!(
             fs::read_to_string(&path).unwrap().contains("hidden.secret"),
             "{patch}"
@@ -1288,6 +1295,8 @@ fn strict_status_checks_never_replay_writes_or_print_api_errors_and_redirects() 
                 &[args, &["--workspace", "acme", "--output", mode]].concat(),
             );
             assert_write_error(&output, mode, status);
+            let message = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+            assert!(!message.contains("cannot be installed"), "{message}");
             assert_eq!(get.hits(), usize::from(method == "PUT"));
             assert_eq!(response.hits(), 1);
             extra.assert_hits(0);

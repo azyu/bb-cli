@@ -398,19 +398,28 @@ pub(super) fn handle(
                 .as_deref()
                 .map(CredentialsFile::create)
                 .transpose()?;
-            let value = send(name, labels)?;
+            // After HTTP 200 the runner can exist, and no later response contains its secret.
+            let explain = |error: CliError, saved: bool| match error {
+                CliError::Api {
+                    status: 200,
+                    mut body,
+                } => {
+                    body.push_str(if saved {
+                        ". The credentials were saved in --credentials-file"
+                    } else {
+                        ". A runner from this request cannot be installed, because the CLI did not keep its one-time credentials. Delete it and create another one with --credentials-file PATH"
+                    });
+                    CliError::Api { status: 200, body }
+                }
+                other => other,
+            };
+            let value = send(name, labels).map_err(|error| explain(error, false))?;
             let saved = file
                 .map(|file| file.save(&value, token))
                 .transpose()?
                 .is_some();
-            let runner =
-                confirm(&value, name, labels, &HashSet::new()).map_err(|error| match error {
-                    CliError::Api { status, body } if saved => CliError::Api {
-                        status,
-                        body: format!("{body}. The credentials were saved in --credentials-file"),
-                    },
-                    other => other,
-                })?;
+            let runner = confirm(&value, name, labels, &HashSet::new())
+                .map_err(|error| explain(error, saved))?;
             ("Created runner", runner)
         }
         RunnerAction::Update { name, labels, .. } => {
