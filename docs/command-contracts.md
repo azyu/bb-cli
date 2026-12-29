@@ -176,7 +176,7 @@ Use ASCII letters, digits, `-` or `_` in workspace IDs. Use a [Cloud slug](https
 | `create` | Create a Git repository at the explicit target. If you omit `--project-key`, Bitbucket selects the oldest project in the workspace. |
 | `update` (alias `edit`) | Supply at least one change. Use `--name SLUG` to rename the repository and change its URL. Pass `--description ""` to clear the description. Omitted settings stay unchanged. |
 | `delete --confirm WORKSPACE/REPO` | Repeat the exact explicit target, for example `bb repo delete -R acme/obsolete --confirm acme/obsolete`. Deletion is irreversible and runs without a prompt. The token needs `read:repository:bitbucket` and `delete:repository:bitbucket`. Forks remain intact. |
-| `fork create --name SLUG` | Select the parent with the repository flags. Choose a different name in the same workspace, for example `bb repo fork create -R acme/widgets --name widgets-fork`. [Cloud limits new forks to the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/) as of July 1, 2026. |
+| `fork create --name SLUG` | Select the parent with the repository flags. Choose a different name in the same workspace, for example `bb repo fork create -R acme/widgets --name widgets-fork`. [Cloud limits new forks to the parent workspace](https://support.atlassian.com/bitbucket-cloud/docs/fork-a-repository/) as of July 1, 2026. A new fork can answer HTTP 403 or 404 for about 1 second after its creation. An HTTP 404 in this period does not show that the fork is missing. Wait and read it again before you create another fork. |
 | `fork list` | List every fork Bitbucket returns for the selected parent. The CLI does not filter results by workspace. The first page is the default. Use `--all` to follow `next`. The query flags and output formats match `repo list`. |
 
 - `create`, `update` and `fork create` take `--description`, `--project-key` and either `--public` or `--private`. New repositories and forks default to private. The parent’s policy can prevent a public fork.
@@ -974,7 +974,7 @@ Select the repository with `-R WORKSPACE/REPO` or both `--workspace` and `--repo
 |---|---|
 | `list` | Show `UUID`, `STATE`, `STATUS`, `ENVIRONMENT` and `RELEASE`. |
 | `get UUID` (alias `view`) | Show one deployment. The status gives the outcome of a completed deployment. |
-| `environment list` | Show `UUID`, `NAME` and `TYPE`. |
+| `environment list` | Show `UUID`, `NAME` and `TYPE`. The list can be out of date for a short time after a creation or a deletion. |
 | `environment get UUID` (alias `view`) | Show one environment. |
 | `environment create --name NAME --type TYPE` | Create an environment. Use `TEST`, `STAGING` or `PRODUCTION`, case-insensitive. |
 | `environment update UUID --input FILE` (alias `edit`) | Submit a change to `POST /environments/{environment_uuid}/changes`. Use `-` for stdin. |
