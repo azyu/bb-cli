@@ -363,10 +363,22 @@ pub(super) fn handle_key(
             };
             ("Added public key", save(Method::POST, expected, body)?)
         }
-        KeyAction::Update { .. } => (
-            "Updated public key",
-            save(Method::PUT, StatusCode::OK, json!({"label":label}))?,
-        ),
+        KeyAction::Update { .. } => {
+            let value = client.request_object(Method::GET, &path, &[], None, StatusCode::OK)?;
+            let stored = request.target.key(value, selected, token)?;
+            let (material, comment) = stored_key(&stored).ok_or_else(invalid_key)?;
+            let comment = comment.ok_or_else(invalid_key)?;
+            let mut body = json!({"label":label});
+            // Bitbucket clears the comment unless PUT repeats it on the key line.
+            // It ignores a separate `comment` field.
+            if !comment.is_empty() {
+                body["key"] = json!(format!("{material} {comment}"));
+            }
+            (
+                "Updated public key",
+                save(Method::PUT, StatusCode::OK, body)?,
+            )
+        }
         KeyAction::Delete { confirm, .. } => {
             client.delete_without_redirects(&path, StatusCode::NO_CONTENT)?;
             if json_output {

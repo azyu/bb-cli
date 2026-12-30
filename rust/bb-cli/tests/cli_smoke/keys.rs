@@ -390,6 +390,10 @@ fn another_key_owner_or_comment_cannot_confirm_a_write() {
         json!({"uuid":UUID,"label":"Laptop","owner":{"uuid":other}}),
     ] {
         let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path(&user_path);
+            then.json_body(json!({"uuid":UUID,"key":KEY}));
+        });
         let put = server.mock(|when, then| {
             when.method(PUT).path(&user_path);
             then.json_body(body);
@@ -433,35 +437,98 @@ fn a_key_that_echoes_the_token_is_never_printed() {
 }
 
 #[test]
-fn user_update_sends_only_the_label_and_braces_the_key_uuid() {
-    let server = MockServer::start();
-    let put = server.mock(|when, then| {
-        when.method(PUT)
-            .path(format!(
-                "/2.0/users/%7B98765432-1234-1234-1234-123456789abc%7D/ssh-keys/%7B{UUID}%7D"
-            ))
-            .json_body(json!({"label":"Laptop"}));
-        then.json_body(json!({"uuid":UUID,"key":KEY,"label":"Laptop","comment":"unchanged"}));
-    });
-    let extra = server.mock(|_, then| {
-        then.status(500);
-    });
-    let result = success(run(
-        &server,
-        &[
-            "ssh-key",
-            "update",
-            &format!("{{{UUID}}}"),
-            "--user",
-            "{98765432-1234-1234-1234-123456789abc}",
-            "--label",
-            "Laptop",
-        ],
-        "",
-    ));
-    assert!(result.contains("Laptop") && result.contains(UUID) && !result.contains(KEY));
-    put.assert();
-    extra.assert_hits(0);
+fn user_update_keeps_the_stored_comment_and_braces_the_key_uuid() {
+    let path =
+        format!("/2.0/users/%7B98765432-1234-1234-1234-123456789abc%7D/ssh-keys/%7B{UUID}%7D");
+    let with_comment = json!({"label":"Laptop","key":format!("{KEY} me@old host")});
+    for (stored, comment, sent) in [
+        (KEY.to_owned(), json!("me@old host"), &with_comment),
+        (format!("{KEY} me@old host"), Value::Null, &with_comment),
+        (KEY.to_owned(), json!(""), &json!({"label":"Laptop"})),
+    ] {
+        let server = MockServer::start();
+        let get = server.mock(|when, then| {
+            when.method(GET).path(&path).matches(empty_request);
+            then.json_body(json!({"uuid":UUID,"key":stored,"label":"Old","comment":comment}));
+        });
+        let put = server.mock(|when, then| {
+            when.method(PUT).path(&path).json_body(sent.clone());
+            then.json_body(json!({"uuid":UUID,"key":stored,"label":"Laptop","comment":comment}));
+        });
+        let result = success(run(
+            &server,
+            &[
+                "ssh-key",
+                "update",
+                &format!("{{{UUID}}}"),
+                "--user",
+                "{98765432-1234-1234-1234-123456789abc}",
+                "--label",
+                "Laptop",
+            ],
+            "",
+        ));
+        assert!(result.contains("Laptop") && result.contains(UUID) && !result.contains(KEY));
+        get.assert();
+        put.assert();
+    }
+}
+
+#[test]
+fn user_update_fails_if_the_response_lost_the_comment_or_changed_the_key() {
+    let path = format!("{USER}/%7B{UUID}%7D");
+    let other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC";
+    for (key, comment) in [(KEY, ""), (KEY, "other"), (other, "me@host")] {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path(&path);
+            then.json_body(json!({"uuid":UUID,"key":KEY,"label":"Old","comment":"me@host"}));
+        });
+        let put = server.mock(|when, then| {
+            when.method(PUT).path(&path);
+            then.json_body(json!({"uuid":UUID,"key":key,"label":"Laptop","comment":comment}));
+        });
+        let args = [
+            "ssh-key", "update", UUID, "--user", ACCOUNT, "--label", "Laptop",
+        ];
+        assert_write_error(&run(&server, &args, ""), "text", 200);
+        put.assert();
+    }
+}
+
+#[test]
+fn user_update_sends_nothing_without_a_usable_stored_key() {
+    let path = format!("{USER}/%7B{UUID}%7D");
+    let other = "{00000000-0000-4000-8000-000000000000}";
+    for (status, body) in [
+        (404, json!({"error":{"message":"hidden-detail"}})),
+        (302, json!({})),
+        (200, json!({"uuid":other,"key":KEY,"comment":"me@host"})),
+        (200, json!({"uuid":UUID,"label":"Old","comment":"me@host"})),
+        (
+            200,
+            json!({"uuid":UUID,"key":format!("{KEY} one"),"comment":"two"}),
+        ),
+    ] {
+        let server = MockServer::start();
+        let get = server.mock(|when, then| {
+            when.method(GET).path(&path);
+            then.status(status)
+                .header("location", "/hidden-redirect")
+                .json_body(body);
+        });
+        let extra = server.mock(|_, then| {
+            then.status(500);
+        });
+        let args = [
+            "ssh-key", "update", UUID, "--user", ACCOUNT, "--label", "Laptop",
+        ];
+        let output = run(&server, &args, "");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        get.assert();
+        extra.assert_hits(0);
+    }
 }
 
 #[test]
@@ -789,6 +856,12 @@ fn only_direct_expected_statuses_confirm_keys_and_server_details_are_suppressed(
                     .header("location", "/hidden-redirect")
                     .json_body(json!({"error":{"message":format!("hidden-echo {KEY}")}}));
             });
+            if method == "PUT" {
+                server.mock(|when, then| {
+                    when.method(GET).path(path);
+                    then.json_body(json!({"uuid":UUID,"key":KEY}));
+                });
+            }
             let other = server.mock(|_, then| {
                 then.status(204);
             });

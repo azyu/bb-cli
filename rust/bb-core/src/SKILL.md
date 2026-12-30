@@ -106,7 +106,7 @@ bb version
 ### ssh-key
 
 - Always pass `--user ACCOUNT` with an Atlassian account ID or a brace-wrapped account UUID. Use `list` and `get UUID` (alias `view`) with `read:ssh-key:bitbucket`. The SSH key UUID is separate from the account ID.
-- Use `add --input FILE` with an optional `--label`, or `update UUID --label TEXT` (alias `edit`) for a label change. Both need read and write access to SSH keys.
+- Use `add --input FILE` with an optional `--label`, or `update UUID --label TEXT` (alias `edit`) for a label change. The update keeps the comment of the key. Both need read and write access to SSH keys.
 - Get approval before `delete UUID --confirm user/ACCOUNT/UUID`. Repeat both IDs exactly, including any braces.
 
 #### Public key handling for all three owners
