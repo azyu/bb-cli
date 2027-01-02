@@ -147,6 +147,13 @@ Rules:
 - Do not claim a fix is complete until the reproduction test passes.
 - Prefer focused crate/package tests before running the full workspace.
 
+### Local pagination diagnosis
+
+- `rust/bb-cli/tests/fixtures/pagination.json` reproduces the projections in `docs/references.md` §4.3 with synthetic data. A slug-only mock misses the UUID path and trailing slash that pipelines return. Keep the first request and the supplied continuation distinct.
+- For a sanitized GitHub Actions job, run `python3 scripts/repro.py classify < job.json` offline. Supply one job with `status`, `conclusion`, `runner_id`, `runner_name`, `started_at` and `steps`. For a failed step include its `status`, `name`, `conclusion` and one sanitized `diagnostic` such as `Cannot assign requested address` or `test pagination_fixture ... FAILED`. A cancellation alone does not establish runner assignment. A failed check identifies the symptom, not the root cause. Missing or ambiguous evidence returns `unknown` (exit 2).
+- Repeated loopback connections can exhaust ephemeral ports. For this reproduction on POSIX, warm the normal Cargo build first, then run `python3 scripts/repro.py replay` once. It runs only `pagination_fixture` offline, serially, up to 3 times in 60 seconds with 24 loopback requests total. It stops on a second failure of the same hypothesis. Change the hypothesis before another batch. Exit 1 reports a failed test and exit 2 an incomplete check. Ordinary builds and tests have no such batch limits.
+- Run `python3 -B scripts/test_repro.py` for simulated jobs, clocks and processes. Record new confirmed defects and duplicates separately per batch in the task report.
+
 ## Commit & PR Guidelines
 
 - Keep each change set focused on one goal.

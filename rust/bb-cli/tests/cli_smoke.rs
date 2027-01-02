@@ -1934,6 +1934,113 @@ fn fields_are_sent_without_spaces_around_selectors() {
 }
 
 #[test]
+fn pagination_fixture() {
+    use std::io::{BufRead, BufReader, ErrorKind, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/pagination.json")).unwrap();
+    let pipeline = &["pipeline", "list"][..];
+    for (resource, args, end) in [
+        ("pipelines", pipeline, "last"),
+        ("deployments", &["deployment", "list"], "last"),
+        (
+            "environments",
+            &["deployment", "environment", "list"],
+            "last",
+        ),
+        ("pipelines", pipeline, "malformed"),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let temp = tempdir().unwrap();
+        let config = temp.path().join("config.json");
+        write_config(&config, &format!("{origin}/2.0"));
+        let mut first = fixture[resource].clone();
+        let next = first["next"].as_str().unwrap().to_owned();
+        first["next"] = json!(format!("{origin}{next}"));
+        let sort = if resource == "pipelines" {
+            "sort=-created_on&"
+        } else {
+            ""
+        };
+        let fields = "fields=values.uuid%2Cnext";
+        let start = format!("/2.0/repositories/acme/widgets/{resource}?{sort}{fields}&pagelen=100");
+        let follow = format!("{next}&{fields}");
+        let output = thread::scope(|scope| {
+            let child = scope.spawn(|| {
+                AssertCommand::from_std(bb_command())
+                    .args(args)
+                    .args([
+                        "-R",
+                        "acme/widgets",
+                        "--all",
+                        "--fields",
+                        "values.uuid, next",
+                    ])
+                    .args(["--output", "json"])
+                    .env("BB_CONFIG_PATH", &config)
+                    .timeout(Duration::from_secs(10))
+                    .output()
+                    .unwrap()
+            });
+            // Each page consumes one connection. Closing the listener bounds even a looping client.
+            for (target, page) in [(start, &first), (follow, &fixture[end])] {
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(e) if e.kind() == ErrorKind::WouldBlock && !child.is_finished() => {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(e) => panic!("missing GET {target}: {e}"),
+                    }
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut lines = BufReader::new(&stream).lines();
+                let request = lines.next().unwrap().unwrap();
+                eprintln!("pagination-fixture: request");
+                assert_eq!(request, format!("GET {target} HTTP/1.1"));
+                while !lines.next().unwrap().unwrap().is_empty() {}
+                let body = page.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            drop(listener);
+            child.join().unwrap()
+        });
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        if end == "malformed" {
+            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(result["error"]["code"], "internal_error");
+            assert!(
+                result["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("values")
+            );
+            let uuid = first["values"][0]["uuid"].as_str().unwrap();
+            assert!(!result.to_string().contains(uuid));
+        } else {
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(
+                result,
+                json!([first["values"][0], fixture[end]["values"][0]])
+            );
+        }
+    }
+}
+
+#[test]
 fn pagination_partial_fields_preserve_opaque_next() {
     let server = MockServer::start();
     let first = server.mock(|when, then| {
